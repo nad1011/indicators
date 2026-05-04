@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 from pathlib import Path
 
 import pandas as pd
@@ -66,6 +67,7 @@ def main() -> None:
     trades_path = reports_dir / f"{suffix}_trades.csv"
     setups_path = reports_dir / f"{suffix}_setups.csv"
     chart_path = reports_dir / f"{suffix}.html"
+    latest_chart_path = reports_dir / f"{args.symbol}_fvg_latest.html"
 
     stats.drop(labels=["_strategy", "_equity_curve", "_trades"], errors="ignore").to_csv(
         stats_path,
@@ -81,6 +83,7 @@ def main() -> None:
         symbol=args.symbol,
         output_path=chart_path,
     )
+    shutil.copyfile(chart_path, latest_chart_path)
 
     print(stats.drop(labels=["_strategy", "_equity_curve", "_trades"], errors="ignore").to_string())
     print("\nLatest FVG setups:")
@@ -94,6 +97,7 @@ def main() -> None:
     print(f"Saved trades: {trades_path}")
     print(f"Saved setups: {setups_path}")
     print(f"Saved chart:  {chart_path}")
+    print(f"Latest UI:    {latest_chart_path}")
 
 
 if __name__ == "__main__":

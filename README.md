@@ -64,6 +64,7 @@ Each run writes these files to `reports/`:
 - `*_trades.csv`: executed trades.
 - `*_setups.csv`: detected FVG/IFVG setups with entry, stop loss, and take profit.
 - `*.html`: interactive chart UI with candles, FVG zones, long/short signals, trade fills, exits, stop-loss, take-profit, equity, and volume.
+- `*_latest.html`: stable link to the newest dashboard for the symbol.
 
 ## Verify
 
