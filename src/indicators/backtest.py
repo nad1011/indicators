@@ -14,6 +14,7 @@ def run_backtest(
     commission: float = 0.001,
     exclusive_orders: bool = True,
     finalize_trades: bool = True,
+    trade_on_close: bool = True,
     strategy_params: dict[str, object] | None = None,
 ) -> tuple[pd.Series, Backtest]:
     """Run a backtesting.py strategy against OHLCV data."""
@@ -24,6 +25,7 @@ def run_backtest(
         commission=commission,
         exclusive_orders=exclusive_orders,
         finalize_trades=finalize_trades,
+        trade_on_close=trade_on_close,
     )
     stats = backtest.run(**(strategy_params or {}))
     return stats, backtest

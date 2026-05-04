@@ -16,21 +16,59 @@ from indicators.strategies import FvgPullbackIfvgStrategy
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run the FVG pullback/IFVG backtest.")
     parser.add_argument("--symbol", default="AAPL", help="Ticker symbol accepted by Yahoo Finance.")
-    parser.add_argument("--start", default="2022-01-01", help="Start date, YYYY-MM-DD.")
+    parser.add_argument(
+        "--start",
+        default=None,
+        help="Start date, YYYY-MM-DD. Defaults to recent data for intraday intervals.",
+    )
     parser.add_argument(
         "--end",
         default=None,
         help="End date, YYYY-MM-DD. Defaults to latest available.",
     )
-    parser.add_argument("--interval", default="1d", help="Yahoo Finance interval, for example 1d.")
+    parser.add_argument(
+        "--period",
+        default=None,
+        help=(
+            "Yahoo Finance period. Defaults to 30d for intraday intervals "
+            "when --start is omitted."
+        ),
+    )
+    parser.add_argument("--interval", default="5m", help="Yahoo Finance interval, for example 5m.")
     parser.add_argument("--cash", type=float, default=10_000)
     parser.add_argument("--commission", type=float, default=0.001, help="Example: 0.001 = 0.1%%.")
     parser.add_argument("--risk-reward", type=float, default=2.0)
+    parser.add_argument("--risk-per-trade", type=float, default=0.01, help="Example: 0.01 = 1%%.")
+    parser.add_argument("--breakeven-r", type=float, default=1.3)
+    parser.add_argument("--max-trades-per-day", type=int, default=2)
+    parser.add_argument("--max-position-value-pct", type=float, default=1.0)
     parser.add_argument("--atr-window", type=int, default=14)
     parser.add_argument("--stop-buffer-atr", type=float, default=0.1)
     parser.add_argument("--max-wait-bars", type=int, default=30)
-    parser.add_argument("--exclusive-orders", action="store_true")
+    parser.add_argument(
+        "--exclusive-orders",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
+    parser.add_argument(
+        "--trade-on-close",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Fill market entries on the signal candle close.",
+    )
     return parser.parse_args()
+
+
+def default_start_for_interval(interval: str) -> str:
+    if interval.endswith("m") or interval.endswith("h"):
+        raise ValueError("Use --period or --start for intraday intervals.")
+    return "2022-01-01"
+
+
+def default_period_for_interval(interval: str) -> str | None:
+    if interval.endswith("m") or interval.endswith("h"):
+        return "30d"
+    return None
 
 
 def main() -> None:
@@ -38,26 +76,38 @@ def main() -> None:
     reports_dir = Path("reports")
     reports_dir.mkdir(exist_ok=True)
 
-    strategy_params = {
+    setup_params = {
         "risk_reward": args.risk_reward,
         "atr_window": args.atr_window,
         "stop_buffer_atr": args.stop_buffer_atr,
         "max_wait_bars": args.max_wait_bars,
     }
+    strategy_params = {
+        **setup_params,
+        "risk_per_trade": args.risk_per_trade,
+        "breakeven_r": args.breakeven_r,
+        "max_trades_per_day": args.max_trades_per_day,
+        "max_position_value_pct": args.max_position_value_pct,
+    }
+
+    period = args.period or (None if args.start else default_period_for_interval(args.interval))
+    start = args.start or (None if period else default_start_for_interval(args.interval))
 
     data = download_ohlcv(
         args.symbol,
-        start=args.start,
+        start=start,
         end=args.end,
         interval=args.interval,
+        period=period,
     )
-    setups = build_fvg_trade_setups(data, **strategy_params)
+    setups = build_fvg_trade_setups(data, **setup_params)
     stats, _ = run_backtest(
         data,
         FvgPullbackIfvgStrategy,
         cash=args.cash,
         commission=args.commission,
         exclusive_orders=args.exclusive_orders,
+        trade_on_close=args.trade_on_close,
         strategy_params=strategy_params,
     )
     trades = stats["_trades"]
