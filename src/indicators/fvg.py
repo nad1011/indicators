@@ -177,8 +177,9 @@ def build_fvg_trade_setups(
             if index - active_zone.created_bar > max_wait_bars:
                 active_zone = None
             else:
+                source_zone = active_zone
                 plan, active_zone = maybe_resolve_fvg(
-                    active_zone,
+                    source_zone,
                     bar_index=index,
                     high=float(data["High"].iloc[index]),
                     low=float(data["Low"].iloc[index]),
@@ -190,6 +191,7 @@ def build_fvg_trade_setups(
                 if plan is not None:
                     rows.append(
                         {
+                            "created_at": data.index[source_zone.created_bar],
                             "signal_at": data.index[index],
                             "case": plan.case,
                             "side": plan.side,
@@ -200,6 +202,11 @@ def build_fvg_trade_setups(
                             "zone_high": plan.zone_high,
                             "source_direction": plan.source_direction,
                             "bars_after_fvg": plan.bars_after_fvg,
+                            "inverted_at": (
+                                data.index[source_zone.inverted_bar]
+                                if source_zone.inverted_bar is not None
+                                else pd.NaT
+                            ),
                             "risk_reward": plan.risk_reward,
                         }
                     )

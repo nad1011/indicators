@@ -8,6 +8,7 @@ import pandas as pd
 from indicators.backtest import run_backtest
 from indicators.data import download_ohlcv
 from indicators.fvg import build_fvg_trade_setups
+from indicators.reporting import create_trade_report
 from indicators.strategies import FvgPullbackIfvgStrategy
 
 
@@ -50,7 +51,7 @@ def main() -> None:
         interval=args.interval,
     )
     setups = build_fvg_trade_setups(data, **strategy_params)
-    stats, backtest = run_backtest(
+    stats, _ = run_backtest(
         data,
         FvgPullbackIfvgStrategy,
         cash=args.cash,
@@ -58,6 +59,7 @@ def main() -> None:
         exclusive_orders=args.exclusive_orders,
         strategy_params=strategy_params,
     )
+    trades = stats["_trades"]
 
     suffix = f"{args.symbol}_fvg_{pd.Timestamp.now(tz='UTC'):%Y%m%d_%H%M%S}"
     stats_path = reports_dir / f"{suffix}_stats.csv"
@@ -69,9 +71,16 @@ def main() -> None:
         stats_path,
         header=["value"],
     )
-    stats["_trades"].to_csv(trades_path, index=False)
+    trades.to_csv(trades_path, index=False)
     setups.to_csv(setups_path, index=False)
-    backtest.plot(filename=str(chart_path), open_browser=False)
+    create_trade_report(
+        data=data,
+        setups=setups,
+        trades=trades,
+        stats=stats,
+        symbol=args.symbol,
+        output_path=chart_path,
+    )
 
     print(stats.drop(labels=["_strategy", "_equity_curve", "_trades"], errors="ignore").to_string())
     print("\nLatest FVG setups:")

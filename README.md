@@ -37,14 +37,13 @@ From PowerShell:
 
 ```powershell
 cd C:\Dev\indicators
-.\.venv\Scripts\Activate.ps1
-python scripts\run_backtest.py --symbol AAPL --start 2023-01-01 --end 2024-01-01
+.\.venv\Scripts\python.exe scripts\run_backtest.py --symbol AAPL --start 2023-01-01 --end 2024-01-01
 ```
 
 With custom risk settings:
 
 ```powershell
-python scripts\run_backtest.py --symbol AAPL --start 2023-01-01 --end 2024-01-01 --risk-reward 2 --stop-buffer-atr 0.1 --max-wait-bars 30
+.\.venv\Scripts\python.exe scripts\run_backtest.py --symbol AAPL --start 2023-01-01 --end 2024-01-01 --risk-reward 2 --stop-buffer-atr 0.1 --max-wait-bars 30
 ```
 
 Useful arguments:
@@ -64,7 +63,7 @@ Each run writes these files to `reports/`:
 - `*_stats.csv`: performance summary.
 - `*_trades.csv`: executed trades.
 - `*_setups.csv`: detected FVG/IFVG setups with entry, stop loss, and take profit.
-- `*.html`: interactive chart.
+- `*.html`: interactive chart UI with candles, FVG zones, long/short signals, trade fills, exits, stop-loss, take-profit, equity, and volume.
 
 ## Verify
 
