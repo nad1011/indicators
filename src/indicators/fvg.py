@@ -6,7 +6,7 @@ from typing import Literal
 import pandas as pd
 
 FvgDirection = Literal["bullish", "bearish"]
-FvgCase = Literal["fvg_pullback", "ifvg"]
+FvgCase = Literal["ifvg"]
 TradeSide = Literal["long", "short"]
 
 
@@ -55,6 +55,48 @@ def average_true_range(
         axis=1,
     ).max(axis=1)
     return true_range.rolling(window=window, min_periods=1).mean()
+
+
+def higher_timeframe_bias(
+    open_: pd.Series,
+    high: pd.Series,
+    low: pd.Series,
+    close: pd.Series,
+    *,
+    timeframe: str = "1h",
+    ema_window: int = 50,
+) -> pd.Series:
+    """Return higher-timeframe trend bias aligned to the source bars.
+
+    The output is `1` for bullish bias, `-1` for bearish bias, and `0` for neutral.
+    """
+    frame = pd.DataFrame({"Open": open_, "High": high, "Low": low, "Close": close})
+    frame.index = pd.to_datetime(frame.index)
+
+    higher_timeframe = frame.resample(timeframe, label="right", closed="right").agg(
+        {
+            "Open": "first",
+            "High": "max",
+            "Low": "min",
+            "Close": "last",
+        }
+    )
+
+    if higher_timeframe.empty:
+        return pd.Series(dtype="int8", index=frame.index)
+
+    ema = higher_timeframe["Close"].ewm(span=ema_window, adjust=False, min_periods=1).mean()
+    bias = pd.Series(0, index=higher_timeframe.index, dtype="int8")
+    bias[
+        (higher_timeframe["Close"] >= ema) & (higher_timeframe["Close"] > higher_timeframe["Open"])
+    ] = 1
+    bias[
+        (higher_timeframe["Close"] <= ema) & (higher_timeframe["Close"] < higher_timeframe["Open"])
+    ] = -1
+
+    aligned = bias.reindex(frame.index, method="ffill").fillna(0).astype("int8")
+    aligned.name = "h1_bias"
+    return aligned
 
 
 def detect_fvg_from_bars(
@@ -122,41 +164,38 @@ def maybe_resolve_fvg(
     atr: float,
     risk_reward: float,
     stop_buffer_atr: float,
+    bias: int = 0,
+    support_level: float | None = None,
+    resistance_level: float | None = None,
+    liquidity_target: float | None = None,
+    min_structure_rr: float = 1.2,
 ) -> tuple[TradePlan | None, FvgZone | None]:
-    """Resolve an active FVG as a pullback setup, IFVG setup, or keep waiting."""
+    """Resolve an active FVG into an IFVG setup on the inversion candle close."""
     if zone.state == "open":
-        if _is_invalidated(zone, close):
-            return None, replace(zone, state="inverted", inverted_bar=bar_index)
+        if not _is_invalidated(zone, close):
+            return None, zone
 
-        if _is_fvg_pullback(zone, high=high, low=low, close=close):
-            side: TradeSide = "long" if zone.direction == "bullish" else "short"
-            return _build_trade_plan(
-                case="fvg_pullback",
-                side=side,
-                entry=close,
-                zone=zone,
-                bar_index=bar_index,
-                atr=atr,
-                risk_reward=risk_reward,
-                stop_buffer_atr=stop_buffer_atr,
-            ), None
-
-        return None, zone
-
-    if _is_ifvg_pullback(zone, high=high, low=low, close=close):
-        side = "short" if zone.direction == "bullish" else "long"
-        return _build_trade_plan(
+        inverted_zone = replace(zone, state="inverted", inverted_bar=bar_index)
+        side = _ifvg_side(inverted_zone)
+        plan = _build_trade_plan(
             case="ifvg",
             side=side,
             entry=close,
-            zone=zone,
+            zone=inverted_zone,
             bar_index=bar_index,
             atr=atr,
             risk_reward=risk_reward,
             stop_buffer_atr=stop_buffer_atr,
-        ), None
+            support_level=support_level,
+            resistance_level=resistance_level,
+            liquidity_target=liquidity_target,
+            min_structure_rr=min_structure_rr,
+        )
+        if plan is None or not _bias_allows_side(side, bias):
+            return None, None
+        return plan, None
 
-    return None, zone
+    return None, None
 
 
 def build_fvg_trade_setups(
@@ -166,9 +205,14 @@ def build_fvg_trade_setups(
     atr_window: int = 14,
     stop_buffer_atr: float = 0.1,
     max_wait_bars: int = 30,
+    structure_lookback_bars: int = 72,
+    swing_window: int = 2,
+    min_structure_rr: float = 1.2,
+    use_bias: bool = True,
 ) -> pd.DataFrame:
-    """Scan OHLCV data and return FVG pullback/IFVG trade plans."""
+    """Scan OHLCV data and return IFVG trade plans."""
     atr = average_true_range(data["High"], data["Low"], data["Close"], atr_window)
+    bias = higher_timeframe_bias(data["Open"], data["High"], data["Low"], data["Close"])
     active_zone: FvgZone | None = None
     rows: list[dict[str, object]] = []
 
@@ -178,6 +222,23 @@ def build_fvg_trade_setups(
                 active_zone = None
             else:
                 source_zone = active_zone
+                side = _ifvg_side(source_zone)
+                support, resistance = recent_support_resistance(
+                    data["High"],
+                    data["Low"],
+                    end_index=index,
+                    lookback_bars=structure_lookback_bars,
+                    swing_window=swing_window,
+                )
+                liquidity_target = recent_liquidity_target(
+                    data["High"],
+                    data["Low"],
+                    end_index=index,
+                    side=side,
+                    entry=float(data["Close"].iloc[index]),
+                    lookback_bars=structure_lookback_bars,
+                    swing_window=swing_window,
+                )
                 plan, active_zone = maybe_resolve_fvg(
                     source_zone,
                     bar_index=index,
@@ -187,7 +248,13 @@ def build_fvg_trade_setups(
                     atr=float(atr.iloc[index]),
                     risk_reward=risk_reward,
                     stop_buffer_atr=stop_buffer_atr,
+                    bias=int(bias.iloc[index]) if use_bias else 0,
+                    support_level=support,
+                    resistance_level=resistance,
+                    liquidity_target=liquidity_target,
+                    min_structure_rr=min_structure_rr,
                 )
+
                 if plan is not None:
                     rows.append(
                         {
@@ -202,12 +269,16 @@ def build_fvg_trade_setups(
                             "zone_high": plan.zone_high,
                             "source_direction": plan.source_direction,
                             "bars_after_fvg": plan.bars_after_fvg,
-                            "inverted_at": (
-                                data.index[source_zone.inverted_bar]
+                            "inverted_at": data.index[
+                                source_zone.inverted_bar
                                 if source_zone.inverted_bar is not None
-                                else pd.NaT
-                            ),
+                                else index
+                            ],
                             "risk_reward": plan.risk_reward,
+                            "h1_bias": int(bias.iloc[index]),
+                            "support_level": support,
+                            "resistance_level": resistance,
+                            "liquidity_target": liquidity_target,
                         }
                     )
 
@@ -233,22 +304,44 @@ def _build_trade_plan(
     atr: float,
     risk_reward: float,
     stop_buffer_atr: float,
+    support_level: float | None = None,
+    resistance_level: float | None = None,
+    liquidity_target: float | None = None,
+    min_structure_rr: float = 1.2,
 ) -> TradePlan | None:
     zone_height = zone.zone_high - zone.zone_low
     buffer = max(atr * stop_buffer_atr, zone_height * 0.05)
 
     if side == "long":
-        stop_loss = zone.zone_low - buffer
+        stop_base = min(_valid_levels(zone.zone_low, support_level))
+        stop_loss = stop_base - buffer
         risk = entry - stop_loss
         if risk <= 0:
             return None
-        take_profit = entry + (risk * risk_reward)
+        fixed_target = entry + (risk * risk_reward)
+        take_profit = _structure_or_fixed_target(
+            side=side,
+            entry=entry,
+            risk=risk,
+            fixed_target=fixed_target,
+            liquidity_target=liquidity_target,
+            min_structure_rr=min_structure_rr,
+        )
     else:
-        stop_loss = zone.zone_high + buffer
+        stop_base = max(_valid_levels(zone.zone_high, resistance_level))
+        stop_loss = stop_base + buffer
         risk = stop_loss - entry
         if risk <= 0:
             return None
-        take_profit = entry - (risk * risk_reward)
+        fixed_target = entry - (risk * risk_reward)
+        take_profit = _structure_or_fixed_target(
+            side=side,
+            entry=entry,
+            risk=risk,
+            fixed_target=fixed_target,
+            liquidity_target=liquidity_target,
+            min_structure_rr=min_structure_rr,
+        )
 
     return TradePlan(
         case=case,
@@ -270,13 +363,106 @@ def _is_invalidated(zone: FvgZone, close: float) -> bool:
     return close > zone.zone_high
 
 
-def _is_fvg_pullback(zone: FvgZone, *, high: float, low: float, close: float) -> bool:
-    if zone.direction == "bullish":
-        return low <= zone.zone_high and close > zone.zone_low
-    return high >= zone.zone_low and close < zone.zone_high
+def recent_support_resistance(
+    high: pd.Series,
+    low: pd.Series,
+    *,
+    end_index: int,
+    lookback_bars: int = 72,
+    swing_window: int = 2,
+) -> tuple[float | None, float | None]:
+    """Return latest confirmed swing support/resistance before `end_index`.
+
+    This uses only bars available at `end_index`, so it is safe for backtesting.
+    """
+    start = max(0, end_index - lookback_bars)
+    last_support: float | None = None
+    last_resistance: float | None = None
+
+    for pivot in range(start + swing_window, end_index - swing_window + 1):
+        left = pivot - swing_window
+        right = pivot + swing_window + 1
+        pivot_low = float(low.iloc[pivot])
+        pivot_high = float(high.iloc[pivot])
+
+        if pivot_low <= float(low.iloc[left:right].min()):
+            last_support = pivot_low
+        if pivot_high >= float(high.iloc[left:right].max()):
+            last_resistance = pivot_high
+
+    return last_support, last_resistance
 
 
-def _is_ifvg_pullback(zone: FvgZone, *, high: float, low: float, close: float) -> bool:
-    if zone.direction == "bullish":
-        return high >= zone.zone_low and close < zone.zone_high
-    return low <= zone.zone_high and close > zone.zone_low
+def recent_liquidity_target(
+    high: pd.Series,
+    low: pd.Series,
+    *,
+    end_index: int,
+    side: TradeSide,
+    entry: float,
+    lookback_bars: int = 72,
+    swing_window: int = 2,
+) -> float | None:
+    """Return nearest opposing swing liquidity beyond entry."""
+    start = max(0, end_index - lookback_bars)
+    targets: list[float] = []
+
+    for pivot in range(start + swing_window, end_index - swing_window + 1):
+        left = pivot - swing_window
+        right = pivot + swing_window + 1
+        if side == "long":
+            pivot_high = float(high.iloc[pivot])
+            if pivot_high > entry and pivot_high >= float(high.iloc[left:right].max()):
+                targets.append(pivot_high)
+        else:
+            pivot_low = float(low.iloc[pivot])
+            if pivot_low < entry and pivot_low <= float(low.iloc[left:right].min()):
+                targets.append(pivot_low)
+
+    if not targets:
+        return None
+    return min(targets) if side == "long" else max(targets)
+
+
+def _ifvg_side(zone: FvgZone) -> TradeSide:
+    return "short" if zone.direction == "bullish" else "long"
+
+
+def _valid_levels(*levels: float | None) -> list[float]:
+    return [level for level in levels if level is not None and pd.notna(level)]
+
+
+def _structure_or_fixed_target(
+    *,
+    side: TradeSide,
+    entry: float,
+    risk: float,
+    fixed_target: float,
+    liquidity_target: float | None,
+    min_structure_rr: float,
+) -> float:
+    if liquidity_target is None or pd.isna(liquidity_target):
+        return fixed_target
+
+    if side == "long":
+        reward = liquidity_target - entry
+    else:
+        reward = entry - liquidity_target
+
+    if reward / risk >= min_structure_rr:
+        return liquidity_target
+    return fixed_target
+
+
+def _bias_allows_side(side: TradeSide, bias: int) -> bool:
+    """Check if trade side is allowed by the current bias.
+
+    - If bias > 0 (bullish), only long trades allowed
+    - If bias < 0 (bearish), only short trades allowed
+    - If bias == 0 (neutral), all trades allowed
+    """
+    if bias > 0:
+        return side == "long"
+    if bias < 0:
+        return side == "short"
+    return True

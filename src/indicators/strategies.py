@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import math
-from datetime import date
+from datetime import date, time
 
+import pandas as pd
 from backtesting import Strategy
 
 from indicators.fvg import (
@@ -10,7 +11,10 @@ from indicators.fvg import (
     TradePlan,
     average_true_range,
     detect_fvg_from_bars,
+    higher_timeframe_bias,
     maybe_resolve_fvg,
+    recent_liquidity_target,
+    recent_support_resistance,
 )
 
 
@@ -33,41 +37,57 @@ def calculate_position_size(
     return max(0, min(risk_sized_units, value_cap_units))
 
 
-def should_move_stop_to_breakeven(
-    *,
-    is_long: bool,
-    high: float,
-    low: float,
-    entry: float,
-    initial_risk: float,
-    breakeven_r: float,
-) -> bool:
-    if initial_risk <= 0 or breakeven_r <= 0:
-        return False
+def is_ny_session(timestamp, *, start: str = "09:30", end: str = "11:00") -> bool:
+    """Check if timestamp is within the configured New York session."""
+    ts = pd.Timestamp(timestamp)
+    if ts.tzinfo is None:
+        ts = ts.tz_localize("UTC")
+    ny_time = ts.tz_convert("America/New_York").time()
+    start_time = _parse_session_time(start)
+    end_time = _parse_session_time(end)
+    if start_time <= end_time:
+        return start_time <= ny_time < end_time
+    return ny_time >= start_time or ny_time < end_time
 
-    if is_long:
-        return high >= entry + (initial_risk * breakeven_r)
-    return low <= entry - (initial_risk * breakeven_r)
+
+def _parse_session_time(value: str) -> time:
+    hour_text, minute_text = value.split(":", maxsplit=1)
+    return time(int(hour_text), int(minute_text))
 
 
 class FvgPullbackIfvgStrategy(Strategy):
-    """Day-trading FVG strategy with fixed risk, BE management, and trade caps."""
+    """Day-trading IFVG strategy with H1 bias, NY session, and fixed risk."""
 
     risk_reward = 2.0
     risk_per_trade = 0.01
-    breakeven_r = 1.3
     max_trades_per_day = 2
     max_position_value_pct = 1.0
     atr_window = 14
     stop_buffer_atr = 0.1
     max_wait_bars = 30
+    bias_timeframe = "1h"
+    bias_ema_window = 50
+    structure_lookback_bars = 72
+    swing_window = 2
+    min_structure_rr = 1.2
+    session_start = "09:30"
+    session_end = "11:00"
+    use_bias = True
 
     def init(self) -> None:
         self.active_zone: FvgZone | None = None
         self.current_trade_day: date | None = None
         self.trades_today = 0
-        self.initial_risk_by_trade_id: dict[int, float] = {}
-        self.breakeven_trade_ids: set[int] = set()
+        self.h1_bias = self.I(
+            higher_timeframe_bias,
+            self.data.Open.s,
+            self.data.High.s,
+            self.data.Low.s,
+            self.data.Close.s,
+            timeframe=self.bias_timeframe,
+            ema_window=self.bias_ema_window,
+            name="H1 Bias",
+        )
         self.atr = self.I(
             average_true_range,
             self.data.High.s,
@@ -80,7 +100,6 @@ class FvgPullbackIfvgStrategy(Strategy):
     def next(self) -> None:
         bar_index = len(self.data) - 1
         self._reset_daily_counter_if_needed()
-        self._manage_open_trades()
 
         if self.position:
             self.active_zone = None
@@ -99,6 +118,23 @@ class FvgPullbackIfvgStrategy(Strategy):
             self.active_zone = None
             return
 
+        side = "short" if self.active_zone.direction == "bullish" else "long"
+        support, resistance = recent_support_resistance(
+            self.data.High.s,
+            self.data.Low.s,
+            end_index=bar_index,
+            lookback_bars=int(self.structure_lookback_bars),
+            swing_window=int(self.swing_window),
+        )
+        liquidity_target = recent_liquidity_target(
+            self.data.High.s,
+            self.data.Low.s,
+            end_index=bar_index,
+            side=side,
+            entry=float(self.data.Close[-1]),
+            lookback_bars=int(self.structure_lookback_bars),
+            swing_window=int(self.swing_window),
+        )
         plan, self.active_zone = maybe_resolve_fvg(
             self.active_zone,
             bar_index=bar_index,
@@ -108,6 +144,11 @@ class FvgPullbackIfvgStrategy(Strategy):
             atr=float(self.atr[-1]),
             risk_reward=float(self.risk_reward),
             stop_buffer_atr=float(self.stop_buffer_atr),
+            bias=int(self.h1_bias[-1]) if bool(self.use_bias) else 0,
+            support_level=support,
+            resistance_level=resistance,
+            liquidity_target=liquidity_target,
+            min_structure_rr=float(self.min_structure_rr),
         )
         if plan is None:
             return
@@ -115,9 +156,20 @@ class FvgPullbackIfvgStrategy(Strategy):
         if self.trades_today >= int(self.max_trades_per_day):
             return
 
+        if not is_ny_session(
+            self.data.index[-1],
+            start=str(self.session_start),
+            end=str(self.session_end),
+        ):
+            return
+
         self._place_trade(plan)
 
     def _place_trade(self, plan: TradePlan) -> None:
+        risk_per_unit = abs(plan.entry - plan.stop_loss)
+        if risk_per_unit <= 0:
+            return
+
         size = calculate_position_size(
             equity=float(self.equity),
             entry=plan.entry,
@@ -134,39 +186,6 @@ class FvgPullbackIfvgStrategy(Strategy):
         else:
             self.sell(size=size, sl=plan.stop_loss, tp=plan.take_profit, tag=tag)
         self.trades_today += 1
-
-    def _manage_open_trades(self) -> None:
-        active_trade_ids = {id(trade) for trade in self.trades}
-        self.initial_risk_by_trade_id = {
-            trade_id: risk
-            for trade_id, risk in self.initial_risk_by_trade_id.items()
-            if trade_id in active_trade_ids
-        }
-        self.breakeven_trade_ids.intersection_update(active_trade_ids)
-
-        high = float(self.data.High[-1])
-        low = float(self.data.Low[-1])
-        for trade in self.trades:
-            trade_id = id(trade)
-            if trade_id not in self.initial_risk_by_trade_id:
-                if trade.sl is None:
-                    continue
-                self.initial_risk_by_trade_id[trade_id] = abs(trade.entry_price - trade.sl)
-
-            if trade_id in self.breakeven_trade_ids:
-                continue
-
-            initial_risk = self.initial_risk_by_trade_id[trade_id]
-            if should_move_stop_to_breakeven(
-                is_long=trade.is_long,
-                high=high,
-                low=low,
-                entry=trade.entry_price,
-                initial_risk=initial_risk,
-                breakeven_r=float(self.breakeven_r),
-            ):
-                trade.sl = trade.entry_price
-                self.breakeven_trade_ids.add(trade_id)
 
     def _reset_daily_counter_if_needed(self) -> None:
         current_day = self.data.index[-1].date()

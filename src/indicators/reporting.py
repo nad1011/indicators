@@ -29,7 +29,7 @@ def create_trade_report(
         "symbol": symbol.upper(),
         "market": _market_payload(data),
         "setups": _setups_payload(setups),
-        "trades": _trades_payload(trades),
+        "trades": _trades_payload(trades, stats, setups),
         "equity": _equity_payload(stats),
         "stats": _stats_payload(stats),
     }
@@ -81,34 +81,125 @@ def _setups_payload(setups: pd.DataFrame) -> list[dict[str, Any]]:
                 "sourceDirection": str(setup.source_direction),
                 "barsAfterFvg": int(setup.bars_after_fvg),
                 "invertedTime": _optional_unix_time(setup.inverted_at),
+                "supportLevel": _clean_float(getattr(setup, "support_level", None)),
+                "resistanceLevel": _clean_float(getattr(setup, "resistance_level", None)),
+                "liquidityTarget": _clean_float(getattr(setup, "liquidity_target", None)),
             }
         )
     return rows
 
 
-def _trades_payload(trades: pd.DataFrame) -> list[dict[str, Any]]:
+def _trades_payload(
+    trades: pd.DataFrame,
+    stats: pd.Series,
+    setups: pd.DataFrame,
+) -> list[dict[str, Any]]:
     if trades.empty:
         return []
+
+    equity = stats.get("_equity_curve")
+    if equity is not None and not equity.empty:
+        equity = equity.copy()
+        equity.index = pd.to_datetime(equity.index)
 
     rows: list[dict[str, Any]] = []
     for trade in trades.itertuples(index=False):
         size = _clean_float(trade.Size) or 0
+        entry_price = _clean_float(trade.EntryPrice)
+        setup = _matching_setup(setups, trade)
+        final_stop_loss = _clean_float(trade.SL)
+        stop_loss = _clean_float(setup.stop_loss) if setup is not None else final_stop_loss
+        take_profit = _clean_float(setup.take_profit) if setup is not None else _clean_float(trade.TP)
+        pnl = _clean_float(trade.PnL)
+        commission = _clean_float(getattr(trade, "Commission", None)) or 0
+        initial_risk = _trade_initial_risk(
+            size=size,
+            entry_price=entry_price,
+            stop_loss=stop_loss,
+        )
+        equity_at_entry = _equity_at_time(equity, trade.EntryTime)
+        risk_pct = (
+            (initial_risk / equity_at_entry) * 100
+            if initial_risk is not None and equity_at_entry
+            else None
+        )
         rows.append(
             {
                 "side": "long" if size > 0 else "short",
+                "size": abs(size),
                 "entryTime": _unix_time(trade.EntryTime),
                 "exitTime": _unix_time(trade.ExitTime),
-                "entryPrice": _clean_float(trade.EntryPrice),
+                "entryPrice": entry_price,
                 "exitPrice": _clean_float(trade.ExitPrice),
-                "stopLoss": _clean_float(trade.SL),
-                "takeProfit": _clean_float(trade.TP),
-                "pnl": _clean_float(trade.PnL),
+                "stopLoss": stop_loss,
+                "finalStopLoss": final_stop_loss,
+                "takeProfit": take_profit,
+                "pnl": pnl,
+                "commission": commission,
+                "initialRisk": initial_risk,
+                "initialRiskPct": risk_pct,
+                "rMultiple": (
+                    pnl / initial_risk
+                    if pnl is not None and initial_risk is not None and initial_risk > 0
+                    else None
+                ),
                 "returnPct": _clean_float(trade.ReturnPct),
                 "tag": str(trade.Tag),
                 "duration": str(trade.Duration),
             }
         )
     return rows
+
+
+def _matching_setup(setups: pd.DataFrame, trade: object) -> object | None:
+    if setups.empty:
+        return None
+
+    tag = str(trade.Tag)
+    case, _, side = tag.partition(":")
+    if not case or not side:
+        return None
+
+    entry_time = _unix_time(trade.EntryTime)
+    candidates = []
+    for setup in setups.itertuples(index=False):
+        if str(setup.case) != case or str(setup.side) != side:
+            continue
+        distance = abs(_unix_time(setup.signal_at) - entry_time)
+        if distance <= 3600:
+            candidates.append((distance, setup))
+
+    if not candidates:
+        return None
+    return min(candidates, key=lambda item: item[0])[1]
+
+
+def _trade_initial_risk(
+    *,
+    size: float,
+    entry_price: float | None,
+    stop_loss: float | None,
+) -> float | None:
+    if entry_price is None or stop_loss is None:
+        return None
+    return abs(size) * abs(entry_price - stop_loss)
+
+
+def _equity_at_time(equity: pd.DataFrame | None, value: object) -> float | None:
+    if equity is None or equity.empty:
+        return None
+
+    timestamp = pd.Timestamp(value)
+    if timestamp.tzinfo is not None and equity.index.tz is None:
+        timestamp = timestamp.tz_convert("UTC").tz_localize(None)
+    elif timestamp.tzinfo is None and equity.index.tz is not None:
+        timestamp = timestamp.tz_localize(equity.index.tz)
+
+    try:
+        row = equity.loc[:timestamp].iloc[-1]
+    except IndexError:
+        return None
+    return _clean_float(row.get("Equity"))
 
 
 def _equity_payload(stats: pd.Series) -> list[dict[str, Any]]:
@@ -303,7 +394,7 @@ def _html_template() -> str:
     .workspace {
       min-height: 0;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 360px;
+      grid-template-columns: minmax(0, 1fr) minmax(420px, 520px);
       gap: 14px;
     }
 
@@ -366,24 +457,37 @@ def _html_template() -> str:
 
     .fvg-zone {
       position: absolute;
-      border: 1px solid;
-      border-radius: 4px;
+      border: 0;
+      border-radius: 0;
       min-width: 2px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding-right: 8px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0;
+      text-transform: uppercase;
     }
 
     .fvg-zone.bullish {
-      background: var(--green-soft);
-      border-color: rgba(32, 201, 151, 0.65);
+      background: rgba(32, 201, 151, 0.14);
+      color: #08d982;
     }
 
     .fvg-zone.bearish {
-      background: var(--red-soft);
-      border-color: rgba(255, 92, 112, 0.65);
+      background: rgba(255, 92, 112, 0.13);
+      color: #ff5c70;
     }
 
     .fvg-zone.ifvg {
       background: rgba(246, 196, 83, 0.16);
-      border-color: rgba(246, 196, 83, 0.78);
+      color: #f6c453;
+    }
+
+    .fvg-label {
+      pointer-events: none;
+      text-shadow: 0 1px 0 rgba(0, 0, 0, 0.22);
     }
 
     .side-card {
@@ -440,8 +544,8 @@ def _html_template() -> str:
 
     .trade-row {
       border: 1px solid var(--line);
-      background: #0c1219;
-      border-radius: 9px;
+      background: #081018;
+      border-radius: 8px;
       padding: 10px;
       cursor: pointer;
       transition: border-color 120ms ease, background 120ms ease;
@@ -449,7 +553,7 @@ def _html_template() -> str:
 
     .trade-row:hover, .trade-row.selected-row {
       border-color: var(--blue);
-      background: #111b26;
+      background: #0d1721;
     }
 
     .trade-top {
@@ -462,10 +566,11 @@ def _html_template() -> str:
 
     .pill {
       border-radius: 999px;
-      padding: 3px 8px;
+      padding: 3px 9px;
       font-size: 11px;
       text-transform: uppercase;
       letter-spacing: 0.05em;
+      font-weight: 900;
     }
 
     .pill.long {
@@ -483,8 +588,30 @@ def _html_template() -> str:
     .trade-meta {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 6px;
+      gap: 14px;
       font-size: 12px;
+      color: var(--muted);
+    }
+
+    .trade-meta span {
+      color: #9ecbff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .trade-pnl {
+      font-weight: 900;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+
+    .risk-line {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 7px;
+      font-size: 11px;
       color: var(--muted);
     }
 
@@ -736,12 +863,18 @@ def _html_template() -> str:
         <div class="trade-row ${index === selectedTradeIndex ? "selected-row" : ""}" data-index="${index}">
           <div class="trade-top">
             <span><span class="pill ${trade.side}">${trade.side}</span> ${trade.tag}</span>
-            <span class="${trade.pnl >= 0 ? "positive" : "negative"}">${trade.pnl >= 0 ? "+" : ""}$${fmt(trade.pnl)}</span>
+            <span class="trade-pnl ${trade.pnl >= 0 ? "positive" : "negative"}">${signedMoney(trade.pnl)}</span>
           </div>
           <div class="trade-meta">
             <span>Entry ${fmt(trade.entryPrice)}</span>
             <span>SL ${fmt(trade.stopLoss)}</span>
             <span>TP ${fmt(trade.takeProfit)}</span>
+          </div>
+          <div class="risk-line">
+            <span>Size ${fmt(trade.size)}</span>
+            <span>Risk ${fmtMoney(trade.initialRisk)} (${fmt(trade.initialRiskPct)}%)</span>
+            <span>R ${fmt(trade.rMultiple)}</span>
+            <span>Fees ${fmtMoney(trade.commission)}</span>
           </div>
         </div>
       `).join("");
@@ -773,7 +906,7 @@ def _html_template() -> str:
       selected.innerHTML = `
         <div class="trade-top">
           <span><span class="pill ${trade.side}">${trade.side}</span> Trade #${index + 1}</span>
-          <span class="${trade.pnl >= 0 ? "positive" : "negative"}">${trade.pnl >= 0 ? "+" : ""}$${fmt(trade.pnl)}</span>
+          <span class="trade-pnl ${trade.pnl >= 0 ? "positive" : "negative"}">${signedMoney(trade.pnl)}</span>
         </div>
         <div class="muted">${formatTime(trade.entryTime)} to ${formatTime(trade.exitTime)}</div>
         <div class="selected-grid">
@@ -781,7 +914,9 @@ def _html_template() -> str:
           <div class="mini"><span>Exit</span><strong>${fmt(trade.exitPrice)}</strong></div>
           <div class="mini"><span>Stop Loss</span><strong class="negative">${fmt(trade.stopLoss)}</strong></div>
           <div class="mini"><span>Take Profit</span><strong class="positive">${fmt(trade.takeProfit)}</strong></div>
-          <div class="mini"><span>Return</span><strong>${fmt((trade.returnPct || 0) * 100)}%</strong></div>
+          <div class="mini"><span>Risk</span><strong>${fmtMoney(trade.initialRisk)} (${fmt(trade.initialRiskPct)}%)</strong></div>
+          <div class="mini"><span>R Multiple</span><strong>${fmt(trade.rMultiple)}</strong></div>
+          <div class="mini"><span>Fees</span><strong>${fmtMoney(trade.commission)}</strong></div>
           <div class="mini"><span>Duration</span><strong>${trade.duration}</strong></div>
         </div>
       `;
@@ -814,24 +949,38 @@ def _html_template() -> str:
       layer.innerHTML = "";
 
       const priceBox = document.getElementById("price-chart").getBoundingClientRect();
+      const barWidth = estimateBarWidth();
       report.setups.forEach(setup => {
         if (!setupMatchesFilter(setup)) return;
         const x0 = priceChart.timeScale().timeToCoordinate(setup.createdTime);
-        const x1 = priceChart.timeScale().timeToCoordinate(setup.signalTime);
+        const signalX = priceChart.timeScale().timeToCoordinate(setup.signalTime);
         const yHigh = candleSeries.priceToCoordinate(setup.zoneHigh);
         const yLow = candleSeries.priceToCoordinate(setup.zoneLow);
-        if ([x0, x1, yHigh, yLow].some(value => value === null)) return;
+        if ([x0, yHigh, yLow].some(value => value === null)) return;
+
+        const extensionBars = Math.max(18, Number(setup.barsAfterFvg || 0) + 16);
+        const rawRight = Math.max(signalX || x0, x0 + extensionBars * barWidth);
+        const right = Math.min(priceBox.width - 8, rawRight);
+        if (right < 0 || x0 > priceBox.width) return;
 
         const node = document.createElement("div");
         node.className = `fvg-zone ${setup.case === "ifvg" ? "ifvg" : setup.sourceDirection}`;
         node.title = `${setup.case} ${setup.side} ${fmt(setup.zoneLow)}-${fmt(setup.zoneHigh)}`;
-        node.style.left = `${Math.min(x0, x1)}px`;
-        node.style.width = `${Math.max(4, Math.abs(x1 - x0))}px`;
+        node.style.left = `${Math.max(0, x0)}px`;
+        node.style.width = `${Math.max(28, right - Math.max(0, x0))}px`;
         node.style.top = `${Math.min(yHigh, yLow)}px`;
         node.style.height = `${Math.max(4, Math.abs(yLow - yHigh))}px`;
-        if (Number(node.style.left.replace("px", "")) > priceBox.width) return;
+        node.innerHTML = `<span class="fvg-label">${setup.case === "ifvg" ? "IFVG" : "FVG"}</span>`;
         layer.appendChild(node);
       });
+    }
+
+    function estimateBarWidth() {
+      if (!report.market || report.market.length < 2) return 8;
+      const x0 = priceChart.timeScale().timeToCoordinate(report.market[0].time);
+      const x1 = priceChart.timeScale().timeToCoordinate(report.market[1].time);
+      if (x0 === null || x1 === null || x0 === x1) return 8;
+      return Math.max(4, Math.abs(x1 - x0));
     }
 
     function bindControls() {
@@ -878,6 +1027,17 @@ def _html_template() -> str:
     function fmt(value) {
       if (value === null || value === undefined || Number.isNaN(Number(value))) return "-";
       return money.format(Number(value));
+    }
+
+    function fmtMoney(value) {
+      if (value === null || value === undefined || Number.isNaN(Number(value))) return "-";
+      return `$${money.format(Number(value))}`;
+    }
+
+    function signedMoney(value) {
+      if (value === null || value === undefined || Number.isNaN(Number(value))) return "-";
+      const amount = Number(value);
+      return `${amount >= 0 ? "+" : "-"}$${money.format(Math.abs(amount))}`;
     }
 
     function formatTime(seconds) {
