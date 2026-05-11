@@ -51,6 +51,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--session-start", default="09:30", help="New York session start, HH:MM.")
     parser.add_argument("--session-end", default="11:00", help="New York session end, HH:MM.")
     parser.add_argument(
+        "--close-on-friday",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Close open positions at the Friday flat cutoff.",
+    )
+    parser.add_argument(
+        "--friday-flat-time",
+        default="15:55",
+        help="New York Friday flat time, HH:MM.",
+    )
+    parser.add_argument(
         "--use-bias",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -104,6 +115,8 @@ def main() -> None:
         "max_position_value_pct": args.max_position_value_pct,
         "session_start": args.session_start,
         "session_end": args.session_end,
+        "close_on_friday": args.close_on_friday,
+        "friday_flat_time": args.friday_flat_time,
     }
 
     period = args.period or (None if args.start else default_period_for_interval(args.interval))

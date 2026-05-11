@@ -50,6 +50,15 @@ def is_ny_session(timestamp, *, start: str = "09:30", end: str = "11:00") -> boo
     return ny_time >= start_time or ny_time < end_time
 
 
+def is_friday_flat_time(timestamp, *, flat_time: str = "15:55") -> bool:
+    """Return True once New York time reaches the Friday flat cutoff."""
+    ts = pd.Timestamp(timestamp)
+    if ts.tzinfo is None:
+        ts = ts.tz_localize("UTC")
+    ny_ts = ts.tz_convert("America/New_York")
+    return ny_ts.dayofweek == 4 and ny_ts.time() >= _parse_session_time(flat_time)
+
+
 def _parse_session_time(value: str) -> time:
     hour_text, minute_text = value.split(":", maxsplit=1)
     return time(int(hour_text), int(minute_text))
@@ -73,6 +82,8 @@ class FvgPullbackIfvgStrategy(Strategy):
     session_start = "09:30"
     session_end = "11:00"
     use_bias = True
+    close_on_friday = True
+    friday_flat_time = "15:55"
 
     def init(self) -> None:
         self.active_zone: FvgZone | None = None
@@ -100,6 +111,15 @@ class FvgPullbackIfvgStrategy(Strategy):
     def next(self) -> None:
         bar_index = len(self.data) - 1
         self._reset_daily_counter_if_needed()
+
+        if bool(self.close_on_friday) and is_friday_flat_time(
+            self.data.index[-1],
+            flat_time=str(self.friday_flat_time),
+        ):
+            if self.position:
+                self.position.close()
+            self.active_zone = None
+            return
 
         if self.position:
             self.active_zone = None

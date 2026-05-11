@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from indicators.strategies import calculate_position_size, is_ny_session
+from indicators.strategies import calculate_position_size, is_friday_flat_time, is_ny_session
 
 
 def test_position_size_uses_one_percent_risk_budget() -> None:
@@ -32,3 +32,9 @@ def test_ny_session_can_be_extended() -> None:
         start="09:30",
         end="16:00",
     )
+
+
+def test_friday_flat_time_uses_new_york_time() -> None:
+    assert not is_friday_flat_time("2024-01-05 20:54:00+00:00", flat_time="15:55")
+    assert is_friday_flat_time("2024-01-05 20:55:00+00:00", flat_time="15:55")
+    assert not is_friday_flat_time("2024-01-08 20:55:00+00:00", flat_time="15:55")

@@ -21,6 +21,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+bot = [
+    "MetaTrader5>=5.0.45",
+]
 dev = [
     "ipykernel>=6.29",
     "jupyterlab>=4.2",

@@ -74,6 +74,8 @@ Useful arguments:
 - `--swing-window`: bars on each side used to confirm a swing level, default `2`.
 - `--min-structure-rr`: minimum R required before using a swing liquidity target, default `1.2`.
 - `--session-start` / `--session-end`: New York session window, default `09:30` to `11:00`.
+- `--close-on-friday` / `--no-close-on-friday`: close open positions before the weekend, default enabled.
+- `--friday-flat-time`: New York Friday flat cutoff, default `15:55`.
 - `--use-bias` / `--no-use-bias`: enable or disable the H1 bias filter, default enabled.
 
 Important: Yahoo intraday stock data is usually limited to the most recent ~60 days. If you ask for `15m`, `5m`, or `1m` candles outside that window, the download will fail. Use a recent range such as `--period 30d` or switch to a daily timeframe for older history.
@@ -95,6 +97,53 @@ pytest
 ruff check .
 ```
 
+## Direct MT5 Demo Bot
+
+The direct MT5 bot does not use TradingView. It reads closed candles from your local MT5
+terminal, runs the same IFVG setup logic, and sends market orders to the connected demo account.
+
+Install the bot dependency:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[bot]"
+```
+
+Configure `.env`:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Set at least:
+
+- `MT5_SYMBOL`: your broker's NAS100 symbol, for example `NAS100`, `USTEC`, or `US100`.
+- `MT5_DRY_RUN=true` while testing.
+- `MT5_PATH` only if Python cannot find your terminal.
+- `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER` only if your terminal is not already logged in.
+
+Run one dry scan:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\run_mt5_bot.py --symbol NAS100 --interval 5m --once --dry-run
+```
+
+Run continuously in dry mode:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\run_mt5_bot.py --symbol NAS100 --interval 5m --dry-run
+```
+
+Send demo orders after dry-run logs look correct:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\run_mt5_bot.py --symbol NAS100 --interval 5m --no-dry-run
+```
+
+The bot sizes volume from `MT5_RISK_PER_TRADE`, broker tick value, and the planned stop loss.
+It uses `MT5_MAGIC` to avoid managing manual trades, enforces max trades per day, closes bot
+positions at the Friday flat cutoff, and stores duplicate-signal state in
+`.tmp/mt5_ifvg_bot_state.json`.
+
 ## Suggestions
 
 - Test the strategy separately by market type and timeframe. Daily stocks, crypto, and intraday futures can behave very differently.
@@ -102,4 +151,5 @@ ruff check .
 - Add a trend filter if too many counter-trend IFVG trades appear.
 - Keep risk per trade fixed in account terms before considering any live workflow.
 
-This project is for research and education. It does not place live trades.
+This project is for research and education. Only run the MT5 bot on accounts where automated
+demo trading is allowed.
