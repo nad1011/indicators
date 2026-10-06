@@ -382,6 +382,7 @@ def simulate_episodes(
     start=None,
     end=None,
     margin_rate=None,
+    episode_transform=None,
 ):
     if risk_fraction != 0.01:
         raise ValueError("this research contract fixes risk at 1%")
@@ -419,6 +420,8 @@ def simulate_episodes(
         if margin_rate is not None and lots * ep["entry_price"] * margin_rate > balance:
             skipped_margin += 1
             continue
+        if episode_transform is not None:
+            ep = episode_transform(ep, lots)
         scale = lots * mpp
         for local_peak, local_low in ep["dd_pairs"]:
             pair_peak = max(peak, balance + local_peak * scale)
@@ -475,6 +478,8 @@ def simulate_episodes(
                     equity_peak_bound=peak,
                     equity_trough_bound=balance - pnl + ep["trough_points"] * scale,
                     stop_updates=ep.get("stop_updates", []),
+                    partial_fills=ep.get("partial_fills", []),
+                    partial_skip_reason=ep.get("partial_skip_reason"),
                 )
             )
     return dict(
