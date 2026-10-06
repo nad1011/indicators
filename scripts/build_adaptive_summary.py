@@ -182,6 +182,10 @@ Với cùng mục tiêu 3R và stop gốc, mỗi cơ hội dùng tài khoản ch
 <th>R trung bình</th></tr></thead><tbody>{tierrows}</tbody></table></div>
 <p>Thử {len(tier_board)} cấu hình dự báo R để hiệu chỉnh tier: {sum(x["development_passed"] for x in tier_board)} cấu hình vượt đủ cổng phát triển.
 Chưa thay tier trong Pine hoặc bộ chấm điểm sản phẩm bằng mô hình này.</p>
+<p id="followup-research"><b>Kết quả mới:</b>
+<a href="../temporal-tiers/report.html">Tier theo thời gian</a> ·
+<a href="../account-guards/report.html">3.240 quy tắc nghỉ sau thua</a> ·
+<a href="../unused-history-check/report.html">Dữ liệu chưa dùng</a></p>
 <h2>Phạm vi đã kiểm tra và bước tiếp theo</h2><p>Lượt quản lý lệnh: {main_space["count"]:,} cấu hình;
 {len(main_eligible)} đạt giới hạn lịch sử, {sum(x["provisional_stability_passed"] for x in main_eligible)} đạt thêm mốc ổn định tạm đặt.
 Mở rộng vùng trailing: {extended_space["count"]:,} cấu hình,

@@ -383,6 +383,7 @@ def simulate_episodes(
     end=None,
     margin_rate=None,
     episode_transform=None,
+    account_guard=None,
 ):
     if risk_fraction != 0.01:
         raise ValueError("this research contract fixes risk at 1%")
@@ -397,6 +398,7 @@ def simulate_episodes(
     total_r = 0.0
     execution_hash = hashlib.blake2b(digest_size=16)
     boundary_unresolved = reserve_breaches = skipped_margin = 0
+    guard_rejections = []
     for ep in episodes:
         if ep is None or (start and ep["entry_time"] < start):
             continue
@@ -406,6 +408,19 @@ def simulate_episodes(
         if busy_until and ep["entry_time"] < busy_until:
             skipped += 1
             continue
+        if account_guard is not None:
+            decision = account_guard.allow(ep["entry_time"], balance)
+            if not decision["allowed"]:
+                guard_rejections.append(
+                    dict(
+                        setup_id=ep["setup"].setup_id,
+                        entry_time=ep["entry_time"],
+                        equity_at_decision=balance,
+                        reasons=decision["reasons"],
+                        cooldown_until=decision.get("cooldown_until"),
+                    )
+                )
+                continue
         if end and ep["exit_time"] >= end:
             # A declared exit failed before the boundary. Quarantine the period
             # WITHOUT importing the later fill/P&L into its statistics.
@@ -435,6 +450,8 @@ def simulate_episodes(
         pnl = ep["pnl_points"] * scale
         risk_money = ep["budget_points"] * scale
         balance += pnl
+        if account_guard is not None:
+            account_guard.record(ep["exit_time"], pnl, balance)
         balance_peak = max(balance_peak, balance)
         balance_dd = max(balance_dd, 100 * (balance_peak - balance) / balance_peak)
         busy_until = ep["exit_time"]
@@ -490,6 +507,8 @@ def simulate_episodes(
         risk_reserve_breaches=reserve_breaches,
         skipped_margin=skipped_margin,
         skipped_overlap=skipped,
+        skipped_guard=len(guard_rejections),
+        guard_rejections=guard_rejections,
         return_pct=100 * (balance / initial_equity - 1),
         total_r=total_r,
         max_equity_drawdown_pct_upper=max_dd,
