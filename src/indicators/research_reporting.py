@@ -48,6 +48,11 @@ def analyze_trade(trade, lookup):
         f"gross {trade['gross_r']:.3f}R, chi phí {trade['cost_r']:.3f}R, "
         f"net {trade['net_r']:.3f}R; giữ {trade['holding_minutes']:.1f} phút. "
         f"{uncertainty} "
+        + (
+            "Kết quả không chắc chắn do khoảng trống dữ liệu; loại khỏi thống kê hiệu suất. "
+            if trade.get("outcome_uncertain")
+            else ""
+        )
         + ("Cùng nến chạm SL/TP: mô hình bảo thủ SL trước. " if trade["ambiguous_intrabar"] else "")
         + "Đây là giải thích theo quy tắc và dữ liệu, "
         "không phải xác suất thắng hoặc lịch sử tài khoản thật."
@@ -185,11 +190,23 @@ def write_report(run, output, streams, source="csv", provenance=None):
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True
     ).stdout.strip()
     config_hash = hashlib.sha256(canonical_json(run.config).encode()).hexdigest()
+    implementation_hash = hashlib.sha256(
+        b"".join(path.read_bytes() for path in sorted(Path(__file__).parent.glob("*.py")))
+    ).hexdigest()
     manifest = dict(
-        run_id=stable_id(config_hash, canonical_json(hashes), canonical_json(run.costs)),
+        run_id=stable_id(
+            config_hash,
+            canonical_json(hashes),
+            canonical_json(run.costs),
+            run.start,
+            run.end,
+            canonical_json(run.spec),
+            implementation_hash,
+        ),
         strategy_version=run.config.version,
         config=asdict(run.config),
         config_hash=config_hash,
+        implementation_hash=implementation_hash,
         commit=commit or None,
         source=source,
         created_at=datetime.now(UTC).isoformat(),
@@ -217,6 +234,9 @@ def write_report(run, output, streams, source="csv", provenance=None):
             exit_time="OHLC exit bar close bound except known gap open",
             holdout="entry >= start + four calendar months",
             money_mode="R-only" if run.spec.money_per_point is None else run.spec.account_currency,
+            financing="swap/overnight financing not modeled",
+            warmup="downloaded counts; unresolved gaps reset context and may make H1 unavailable",
+            uncertain_outcomes="retained in trade ledger, excluded from performance metrics",
         ),
         analysis_coverage=dict(
             trades=len(trade_ids), analyses=len(analysis_ids), exact_id_set=exact
@@ -224,6 +244,16 @@ def write_report(run, output, streams, source="csv", provenance=None):
     )
     _write_json(output / "manifest.json", manifest)
     _write_json(output / "data_quality.json", quality)
+    _write_json(output / "lifecycle_events.json", run.lifecycle_events)
+    _csv(
+        output / "lifecycle_events.csv",
+        [
+            dict(item, variant=variant)
+            for variant, rows in run.lifecycle_events.items()
+            for item in rows
+        ],
+        ("variant", "time", "direction", "reason"),
+    )
     setup_rows = [
         dict(asdict(s), variant=variant) for variant, values in run.setups.items() for s in values
     ]
@@ -269,6 +299,10 @@ def write_report(run, output, streams, source="csv", provenance=None):
         f"Đã phân tích {len(analyses)} / {len(run.trades)} trade; tập ID khớp chính xác.",
         "Mẫu dưới 30 trade cần thận trọng; tier không bảo đảm lợi nhuận.",
         "Các chi phí chưa xác minh chỉ là giả định nghiên cứu.",
+        "Lợi nhuận mô phỏng chưa trừ swap/financing qua đêm; không phải net thực tế tại broker.",
+        "Warmup là số nến đã tải; không bảo đảm H1 luôn khả dụng "
+        "sau khi reset tại gap chưa xác minh.",
+        "Trade đi qua gap chưa xác minh vẫn có trong ledger nhưng bị loại khỏi thống kê hiệu suất.",
         "",
     ]
     for row in run.statistics:

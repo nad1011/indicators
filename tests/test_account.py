@@ -85,3 +85,23 @@ def test_cash_operations_and_duplicate_deals_do_not_become_trades():
     assert len(result["trades"]) == 1
     assert len(result["cash_operations"]) == 1
     assert result["duplicate_deals"] == 1
+
+
+def test_out_volume_exceeding_known_position_is_incomplete():
+    result = account.reconcile_deals(
+        [deal(1, 0, 0, 1, 100), deal(2, 1, 1, 2, 110, profit=20, time=2)], "USD"
+    )
+    trade = result["trades"][0]
+    assert trade["status"] == "incomplete_history"
+    assert trade["closed_volume"] == 2
+    assert trade["profit"] == 20
+    assert result["statistics"]["incomplete_trades"] == 1
+
+
+def test_exit_in_same_direction_is_incomplete_not_a_valid_closed_trade():
+    result = account.reconcile_deals(
+        [deal(1, 0, 0, 1, 100), deal(2, 1, 0, 1, 110, profit=10, time=2)], "USD"
+    )
+    assert result["trades"][0]["status"] == "incomplete_history"
+    assert "exit_direction_matches_entry" in result["trades"][0]["warnings"]
+    assert result["statistics"]["closed_trades"] == 0

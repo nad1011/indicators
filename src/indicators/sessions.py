@@ -52,8 +52,24 @@ class BucketTracker:
         self.timezone, self.rollover = timezone, rollover
         self.active = {}
         self.completed = {}
+        self.previous_close = None
 
     def on_bar(self, bar, gap_ok=False):
+        new = []
+        # An observed closure may straddle a bucket boundary; finalization remains
+        # causal because it waits for the first bar after the boundary.
+        for key, bucket in list(self.active.items()):
+            if bucket["end"] <= bar.open_time:
+                covered = (
+                    bucket["last"] == bucket["end"]
+                    or gap_ok
+                    and bucket["last"] == self.previous_close
+                    and bucket["last"] <= bucket["end"] <= bar.open_time
+                )
+                if bucket["valid"] and covered:
+                    self.completed[bucket["label"]] = bucket
+                    new.append(bucket)
+                del self.active[key]
         day = day_bucket(bar.open_time, self.timezone, self.rollover)
         windows = [(*day, "day"), *session_windows(bar.open_time)]
         for start, end, key, label in windows:
@@ -67,7 +83,12 @@ class BucketTracker:
                     high=bar.high,
                     low=bar.low,
                     last=None,
-                    valid=bar.open_time == start,
+                    valid=bar.open_time == start
+                    or (
+                        gap_ok
+                        and self.previous_close is not None
+                        and self.previous_close <= start <= bar.open_time
+                    ),
                 ),
             )
             if bucket["last"] is not None and bar.open_time != bucket["last"] and not gap_ok:
@@ -75,11 +96,11 @@ class BucketTracker:
             bucket["high"] = max(bucket["high"], bar.high)
             bucket["low"] = min(bucket["low"], bar.low)
             bucket["last"] = bar.close_time
-        new = []
         for key, bucket in list(self.active.items()):
             if bucket["end"] <= bar.close_time:
                 if bucket["valid"] and bucket["last"] == bucket["end"]:
                     self.completed[bucket["label"]] = bucket
                     new.append(bucket)
                 del self.active[key]
+        self.previous_close = bar.close_time
         return new

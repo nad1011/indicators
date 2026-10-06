@@ -24,3 +24,29 @@ def test_finite_json_preserves_reason_for_undefined_metrics():
     assert value["profit_factor"] is None
     assert value["expectancy"] is None
     assert value["nonfinite_reasons"]["profit_factor"]
+
+
+def test_scoring_snapshots_are_isolated_by_run_and_variant(tmp_path):
+    with storage.Store(tmp_path / "store.db") as store:
+        store.save_setup({"setup_id": "one", "total": 80}, run_id="run1", variant="new_as")
+        store.save_setup({"setup_id": "one", "total": 60}, run_id="run1", variant="smt_ablation")
+        store.save_setup({"setup_id": "one", "total": 85}, run_id="run2", variant="new_as")
+        assert store.setups(run_id="run1", variant="new_as")[0]["total"] == 80
+        assert store.setups(run_id="run1", variant="smt_ablation")[0]["total"] == 60
+        assert store.setups(run_id="run2", variant="new_as")[0]["total"] == 85
+
+
+def test_unknown_newer_schema_is_rejected_without_downgrade(tmp_path):
+    import sqlite3
+
+    import pytest
+
+    path = tmp_path / "future.db"
+    connection = sqlite3.connect(path)
+    connection.execute("PRAGMA user_version=99")
+    connection.close()
+    with pytest.raises(ValueError, match="unsupported"):
+        storage.Store(path)
+    connection = sqlite3.connect(path)
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 99
+    connection.close()

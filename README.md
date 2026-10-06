@@ -37,11 +37,21 @@ Add explicitly declared stress costs (spread and per-fill slippage in **price po
 
 The values above are examples, not broker-verified costs. `--historical-spread` adds each MT5 bar's recorded spread × symbol point to the declared stress spread. This is an OHLC proxy, not historical ask candles. Monetary P/L requires verified tick economics and volume specifications; otherwise the output is R-only.
 
+For this machine's The5ers NAS100 account, use the researched profile:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\run_research.py --source cache --cost-config config\the5ers-nas100-costs.json --output reports\nas100\the5ers-six-month
+```
+
+The official Indices specification lists NAS100 commission $0. The profile compares zero costs, historical bar spread, and historical spread plus 2 price points and 1 point adverse slippage per fill. Spread/slippage remain execution assumptions. Returns exclude overnight swap/financing. Repeated broker breaks are learned causally; irregular unverified gaps reset strategy context. A trade spanning an unresolved gap is retained and flagged, but excluded from performance statistics. Downloaded warmup counts do not guarantee available H1 context after such resets.
+
 CSV replay uses `--source csv --nas100-m5 file.csv --nas100-h1 file.csv --sp500-m5 file.csv --sp500-h1 file.csv`; candles must have opening timestamps plus OHLC(V), in chronological order. `--metadata contract.json` supplies a `SymbolSpec` export. `--start` and `--end` accept timezone-aware timestamps. Cache replay uses persisted metadata/acquisition provenance.
 
 Five variants are reported separately: legacy IFVG original restrictions, all-session IFVG control, new ungated, new A/S, and SMT score ablation. Every variant uses reference-close and next-open fills under zero costs and any supplied stress scenario. The default split is four calendar months development and two months holdout; parameter sensitivity runs only on development. Never add returns from overlapping variants/scenarios together.
 
 Outputs include `manifest.json`, `data_quality.json`, setups, trades, statistics, skipped-setup ledgers, sensitivity results, exhaustive trade-analysis CSV/JSON, `trade_journal.md` in Vietnamese, `summary.md`, and a standalone searchable `report.html` with charts. Exit-bar MFE/MAE are bounds where OHLC cannot prove the intrabar path; same-bar SL/TP takes SL first. Trade reviews join exact IDs, never nearby timestamps.
+
+Lifecycle rejection events are exported as CSV/JSON. Development-only sensitivity trades also appear in the exhaustive trade ledger; they are separate comparisons.
 
 For an explicitly synthetic end-to-end smoke test:
 
@@ -58,6 +68,14 @@ Fixture results are prominently labeled `fixture_only` and provide no market-per
 ```
 
 Open **http://127.0.0.1:8765**. Research runs include every scenario and trade review. Account monitoring reads account balances, positions, pending orders and all deals (manual and all magic values) over the last 180 days. Reconciliation groups by position ID, allocates reversal costs by volume, handles partial closes, fees/swap/currency, and marks missing-entry history incomplete. No inferred setup links are created. Requests are read-only and the server binds localhost.
+
+## Signal monitor
+
+```powershell
+.\.venv\Scripts\python.exe scripts\run_signal_monitor.py --once --mt5-path "C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe"
+```
+
+This uses the same closed-candle core and a durable notification outbox. Default delivery is disabled. Stale signals are skipped, duplicate IDs survive restart, retries are bounded, and interrupted sends become delivery-uncertain. Real Telegram testing remains deferred; `--send` requires a supplied token and confirmed destination in the environment.
 
 ## Verify
 

@@ -112,7 +112,13 @@ def reconcile_deals(deals, currency, setup_links=None):
                     episode["warnings"].append("entry_missing_from_requested_history")
                     episode["status"] = "incomplete_history"
                 available = episode["remaining_volume"]
-                close_volume = min(volume, available) if available > 0 else volume
+                if episode["direction"] == direction:
+                    episode["status"] = "incomplete_history"
+                    episode["warnings"].append("exit_direction_matches_entry")
+                if entry != 2 and volume > available + 1e-9:
+                    episode["status"] = "incomplete_history"
+                    episode["warnings"].append("exit_volume_exceeds_known_entry_volume")
+                close_volume = min(volume, available) if entry == 2 and available > 0 else volume
                 fraction = close_volume / volume if entry == 2 else 1
                 episode["closed_volume"] += close_volume
                 episode["exit_value"] += close_volume * row["price"]

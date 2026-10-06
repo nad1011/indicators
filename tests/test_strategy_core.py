@@ -192,3 +192,75 @@ def test_zone_inverted_before_mss_cannot_be_reused_later():
         Candle("NAS100", "M5", bars[-1].open_time + timedelta(minutes=5), 105, 109, 104, 107, 1)
     )
     assert core.replay(bars, [], [], [], StrategyConfig(), SymbolSpec()) == []
+
+
+@pytest.mark.parametrize("age,expected", [(30, 1), (31, 0)])
+def test_whole_sequence_lifetime_includes_thirtieth_bar(age, expected):
+    bars = sequence()[:8]
+    for index in range(8, 6 + age):
+        bars.append(
+            Candle(
+                "NAS100", "M5", bars[0].open_time + timedelta(minutes=5 * index), 99, 100, 97.5, 99
+            )
+        )
+    bars.append(
+        Candle(
+            "NAS100", "M5", bars[0].open_time + timedelta(minutes=5 * (6 + age)), 99, 108, 98, 107
+        )
+    )
+    # Isolate the sequence cap from the shorter MSS cap in the configurable reducer.
+    config = StrategyConfig(mss_expiry=40)
+    assert len(core.replay(bars, [], [], [], config, SymbolSpec())) == expected
+
+
+def test_level_cluster_is_consumed_once_without_duplicate_source_points():
+    bars = sequence()
+    start = datetime(2024, 1, 1, tzinfo=UTC)
+    warm = [
+        Candle("NAS100", "M5", start + timedelta(minutes=5 * i), 102, 106, 98, 102)
+        for i in range(288)
+    ]
+    engine = core.StrategyEngine(StrategyConfig(), SymbolSpec())
+    output = []
+    for bar in warm + bars:
+        output.extend(engine.on_bar(bar))
+    assert len(output) == 1
+    assert output[0].score["sweep"]["source"] == 15
+    consumed = [
+        level for level in engine.levels if level.price == 98 and level.level_id in engine.consumed
+    ]
+    assert len(consumed) >= 2
+
+
+def test_multiple_inverted_zones_choose_most_recent_on_equal_score_and_rr():
+    bars = sequence()[:6]
+    values = [
+        (102, 103, 90, 99),
+        (98, 98.5, 97, 98),
+        (97, 97.5, 96, 97),
+        (96, 96.5, 95, 96),
+        (96, 108, 95, 107),
+    ]
+    for v in values:
+        bars.append(Candle("NAS100", "M5", bars[-1].close_time, *v))
+    setups = core.replay(bars, [], [], [], StrategyConfig(), SymbolSpec())
+    assert len(setups) == 1
+    assert setups[0].fvg_time == bars[9].close_time
+
+
+def test_stale_h1_cannot_contribute_points():
+    bars = sequence()
+    old = bars[0].open_time - timedelta(days=30)
+    h1 = [Candle("NAS100", "H1", old + timedelta(hours=i), 100, 108, 99, 107) for i in range(100)]
+    setup = core.replay(bars, h1, [], [], StrategyConfig(), SymbolSpec())[0]
+    assert setup.h1_status == "unavailable"
+    assert setup.score["h1"] == 0
+
+
+def test_gap_does_not_recreate_cross_gap_pivot_or_fvg():
+    bars = sequence()
+    engine = core.StrategyEngine(StrategyConfig(), SymbolSpec())
+    for b in bars[:4]:
+        engine.on_bar(b)
+    engine.on_bar(replace(bars[4], open_time=bars[4].open_time + timedelta(hours=2)))
+    assert engine.levels == []

@@ -68,6 +68,7 @@ def _parser(download=False):
         for stream in STREAMS:
             parser.add_argument("--" + stream.lower().replace("_", "-"), type=Path)
         parser.add_argument("--metadata", type=Path, help="JSON contract spec with provenance")
+        parser.add_argument("--cost-config", type=Path, help="JSON scenarios and cost provenance")
         parser.add_argument("--start", help="Explicit UTC research start")
         parser.add_argument("--end", help="Explicit UTC research end")
         parser.add_argument("--threshold", type=int, default=70)
@@ -188,8 +189,20 @@ def research_main(argv=None):
             if (args.source == "fixture")
             else None
         )
-        end = utc(args.end) if args.end else None
+        if not args.start and args.source in ("cache", "mt5") and provenance.get("start"):
+            start = utc(provenance["start"])
+        end = (
+            utc(args.end)
+            if args.end
+            else utc(provenance["end"])
+            if (args.source in ("cache", "mt5") and provenance.get("end"))
+            else None
+        )
         costs = [Costs()]
+        if args.cost_config:
+            profile = json.loads(args.cost_config.read_text(encoding="utf-8"))
+            costs = [Costs(**item) for item in profile["costs"]]
+            provenance["cost_profile"] = profile
         stress = [args.stress_spread, args.stress_slippage, args.stress_commission]
         if any(v is not None for v in stress):
             if not all(v is not None for v in stress):
@@ -208,9 +221,9 @@ def research_main(argv=None):
         )
         manifest = write_report(result, args.output, streams, args.source, provenance)
         with Store(args.cache) as store:
-            for values in result.setups.values():
+            for variant, values in result.setups.items():
                 for setup in values:
-                    store.save_setup(setup)
+                    store.save_setup(setup, run_id=manifest["run_id"], variant=variant)
             store.save_run(manifest)
         print(
             canonical_json(

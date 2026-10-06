@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pandas as pd
 
+from indicators.calendar import gap_signature
 from indicators.domain import MINUTES, Candle, SymbolSpec, utc
 
 
@@ -67,7 +68,7 @@ def quality_report(candles, expected_start=None, expected_end=None):
                     end=bar.open_time.isoformat(),
                     missing_intervals=int(delta / duration),
                     classification="unresolved",
-                    signature=f"{prev.close_time.weekday()}:{prev.close_time:%H:%M}",
+                    signature=gap_signature(prev.close_time, bar.open_time),
                 )
             )
     counts = Counter(g["signature"] for g in gaps)
@@ -79,8 +80,17 @@ def quality_report(candles, expected_start=None, expected_end=None):
         ) >= timedelta(hours=24):
             gap["classification"] = "possible_weekend_break"
     ordered = times == sorted(times)
+    expected_end = (
+        (
+            pd.Timestamp(utc(expected_end))
+            .floor("1h" if candles[0].timeframe == "H1" else "5min")
+            .to_pydatetime()
+        )
+        if expected_end
+        else None
+    )
     complete = (not expected_start or times[0] <= utc(expected_start)) and (
-        not expected_end or candles[-1].close_time >= utc(expected_end)
+        not expected_end or candles[-1].close_time >= expected_end
     )
     return dict(
         count=len(candles),

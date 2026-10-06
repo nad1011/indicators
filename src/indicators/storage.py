@@ -14,6 +14,10 @@ class Store:
     def __init__(self, path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(path)
+        version = self.connection.execute("PRAGMA user_version").fetchone()[0]
+        if version > 2:
+            self.connection.close()
+            raise ValueError(f"unsupported database schema version {version}")
         self.connection.execute("PRAGMA journal_mode=WAL")
         self.connection.executescript("""
             CREATE TABLE IF NOT EXISTS candles (
@@ -22,8 +26,19 @@ class Store:
             CREATE TABLE IF NOT EXISTS setups (setup_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS metadata (symbol TEXT PRIMARY KEY, payload TEXT NOT NULL);
-            PRAGMA user_version=1;
         """)
+        with self.connection:
+            self.connection.execute(
+                "CREATE TABLE IF NOT EXISTS setup_snapshots ("
+                "run_id TEXT, variant TEXT, setup_id TEXT, payload TEXT NOT NULL,"
+                "PRIMARY KEY(run_id,variant,setup_id))"
+            )
+            if version < 2:
+                self.connection.execute(
+                    "INSERT OR IGNORE INTO setup_snapshots "
+                    "SELECT '__unscoped__','legacy_cache',setup_id,payload FROM setups"
+                )
+                self.connection.execute("PRAGMA user_version=2")
 
     def __enter__(self):
         return self
@@ -65,9 +80,14 @@ class Store:
                 (key, canonical_json(payload)),
             )
 
-    def save_setup(self, setup):
+    def save_setup(self, setup, run_id="__unscoped__", variant="legacy_cache"):
         data = asdict(setup) if not isinstance(setup, dict) else setup
-        self._save("setups", "setup_id", data["setup_id"], data)
+        with self.connection:
+            self.connection.execute(
+                "INSERT INTO setup_snapshots VALUES (?,?,?,?) "
+                "ON CONFLICT(run_id,variant,setup_id) DO UPDATE SET payload=excluded.payload",
+                (run_id, variant, data["setup_id"], canonical_json(data)),
+            )
 
     def save_run(self, run):
         self._save("runs", "run_id", run["run_id"], run)
@@ -81,5 +101,13 @@ class Store:
         ).fetchone()
         return json.loads(row[0]) if row else None
 
-    def setups(self):
-        return [json.loads(r[0]) for r in self.connection.execute("SELECT payload FROM setups")]
+    def setups(self, run_id=None, variant=None):
+        query = "SELECT payload FROM setup_snapshots WHERE 1=1"
+        params = []
+        if run_id is not None:
+            query += " AND run_id=?"
+            params.append(run_id)
+        if variant is not None:
+            query += " AND variant=?"
+            params.append(variant)
+        return [json.loads(r[0]) for r in self.connection.execute(query, params)]

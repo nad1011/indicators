@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import asdict, dataclass, field
+from datetime import timedelta
 
+from indicators.calendar import ObservedCalendar
 from indicators.domain import Candle, Level, Setup, StrategyConfig, SymbolSpec, stable_id
 from indicators.fvg import detect_fvg_from_bars
 from indicators.scoring import mss_score, price_plan, score_setup, sweep_score
@@ -42,6 +44,10 @@ class StrategyEngine:
         self.buckets = BucketTracker(self.config.day_timezone, self.config.day_rollover_hour)
         self.sp_buckets = BucketTracker(self.config.day_timezone, self.config.day_rollover_hour)
         self.allowed_gaps = set(allowed_gaps)
+        self.m5_calendar = ObservedCalendar(allowed_gaps)
+        self.h1_calendar = ObservedCalendar(allowed_gaps)
+        self.segment_start = 0
+        self.last_approved_break = None
 
     def _event(self, reason, bar, direction=None):
         self.events.append(
@@ -53,6 +59,12 @@ class StrategyEngine:
         if len(bars) < 2 * w + 1:
             return
         window = bars[-(2 * w + 1) :]
+        calendar = self.m5_calendar if source == "M5" else self.h1_calendar
+        if any(
+            not calendar.known(a.close_time, b.open_time)
+            for a, b in zip(window, window[1:], strict=False)
+        ):
+            return
         center = window[w]
         neighbors = window[:w] + window[w + 1 :]
         for side, price, confirmed in [
@@ -134,6 +146,16 @@ class StrategyEngine:
         if len(self.h1) < self.config.h1_warmup or self.h1_ema is None:
             return "unavailable"
         last = self.h1[-1]
+        observation = self.bars[-1].close_time
+        if observation - last.close_time > timedelta(hours=1):
+            gap = self.last_approved_break
+            within_reopening = (
+                gap
+                and gap[0] - timedelta(hours=1) <= last.close_time <= gap[1]
+                and observation - gap[1] <= timedelta(hours=1)
+            )
+            if not within_reopening:
+                return "unavailable"
         bias = (
             1
             if last.close >= self.h1_ema and last.close > last.open
@@ -162,13 +184,17 @@ class StrategyEngine:
         if self.bars and bar.open_time != self.bars[-1].close_time:
             previous = self.bars[-1]
             gap = (previous.close_time, bar.open_time)
-            gap_ok = gap in self.allowed_gaps
+            gap_ok = self.m5_calendar.observe(*gap)
             self._event("observed_break" if gap_ok else "unresolved_gap", bar)
+            if gap_ok:
+                self.last_approved_break = gap
             if not gap_ok:
                 self.sequences.clear()
                 self.levels.clear()
                 self.atr_values.clear()
                 self.atr = None
+                self.segment_start = len(self.bars)
+                self.last_approved_break = None
         for hb in h1:
             if (
                 hb.timeframe != "H1"
@@ -181,7 +207,7 @@ class StrategyEngine:
             if (
                 self.h1
                 and hb.open_time != self.h1[-1].close_time
-                and (self.h1[-1].close_time, hb.open_time) not in self.allowed_gaps
+                and not (self.h1_calendar.observe(self.h1[-1].close_time, hb.open_time))
             ):
                 self.h1 = []
                 self.h1_ema = None
@@ -277,7 +303,7 @@ class StrategyEngine:
             )
         candidates = []
         raw = None
-        if len(self.bars) >= 3:
+        if index - self.segment_start >= 2:
             raw = detect_fvg_from_bars(
                 high_two_bars_ago=self.bars[-3].high,
                 low_two_bars_ago=self.bars[-3].low,
@@ -424,7 +450,9 @@ class StrategyEngine:
         )
 
 
-def replay(nas_m5, nas_h1, sp_m5, sp_h1, config=None, spec=None, allowed_gaps=()):
+def replay(
+    nas_m5, nas_h1, sp_m5, sp_h1, config=None, spec=None, allowed_gaps=(), return_events=False
+):
     engine = StrategyEngine(config, spec, allowed_gaps)
     sp_by_open = {b.open_time: b for b in sp_m5}
     h1 = iter(nas_h1)
@@ -436,4 +464,4 @@ def replay(nas_m5, nas_h1, sp_m5, sp_h1, config=None, spec=None, allowed_gaps=()
             available.append(next_h1)
             next_h1 = next(h1, None)
         setups.extend(engine.on_bar(bar, sp_by_open.get(bar.open_time), available))
-    return setups
+    return (setups, engine.events) if return_events else setups

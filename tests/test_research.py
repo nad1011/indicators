@@ -140,6 +140,9 @@ def test_research_has_all_variants_and_holdout_by_entry_time():
         "new_ungated",
         "new_as",
         "smt_ablation",
+        "sensitivity_65",
+        "sensitivity_70",
+        "sensitivity_75",
     }
     assert len(result.sensitivity) == 3
     assert all(t["split"] == "development" for t in result.trades)
@@ -156,3 +159,106 @@ def test_short_dual_touch_stop_first():
     ).trades[0]
     assert trade["net_r"] == -1
     assert trade["ambiguous_intrabar"]
+
+
+def test_ineligible_setup_has_threshold_skip_ledger():
+    data = bars([(100, 101, 99, 100), (100, 105, 99, 104)])
+    candidate = setup(data, total=55, tier="B", eligible=False)
+    gated = research.simulate([candidate], data, variant="new_as")
+    assert gated.trades == []
+    assert gated.skipped[0]["reason"] == "below_threshold"
+    assert len(research.simulate([candidate], data, variant="new_ungated").trades) == 1
+
+
+def test_money_metrics_report_return_and_drawdown_with_currency():
+    trades = [
+        dict(
+            net_r=-1,
+            holding_minutes=5,
+            pnl_money=-100,
+            equity_after=9900,
+            initial_equity=10000,
+            account_currency="EUR",
+        ),
+        dict(
+            net_r=2,
+            holding_minutes=5,
+            pnl_money=198,
+            equity_after=10098,
+            initial_equity=10000,
+            account_currency="EUR",
+        ),
+    ]
+    result = research.metrics(trades)
+    assert result["return_pct"] == pytest.approx(0.98)
+    assert result["max_drawdown_money"] == 100
+    assert result["max_drawdown_pct"] == pytest.approx(1)
+    assert result["account_currency"] == "EUR"
+
+
+def test_unresolved_gap_exposure_is_not_a_certain_target_win():
+    data = bars([(100, 101, 99, 100), (100, 105, 99, 104)])
+    data[1] = replace(data[1], open_time=data[1].open_time + timedelta(days=2))
+    trade = research.simulate([setup(data)], data).trades[0]
+    assert trade["outcome_uncertain"]
+    assert trade["exit_reason"] == "unresolved_gap_exit"
+    stats = research.metrics([trade])
+    assert stats["uncertain_trades"] == 1
+    assert stats["evaluated_trades"] == 0
+
+
+def test_legacy_cannot_use_fvg_created_while_its_position_was_open():
+    start = datetime(2024, 1, 2, 14, 20, tzinfo=UTC)
+    values = [
+        (100, 100.5, 99.5, 100),
+        (100, 101, 99.5, 100),
+        (102, 103, 102, 102.5),
+        (100, 100, 98, 99),
+        (99, 100, 98, 99),
+        (99, 100, 98, 99),
+        (101, 102, 101, 101.5),
+        (102, 105, 101, 103),
+        (101, 102, 98, 99),
+        (99, 100, 98, 99),
+        (99, 100, 98, 99),
+    ]
+    data = [
+        Candle("NAS100", "M5", start + timedelta(minutes=5 * i), *v) for i, v in enumerate(values)
+    ]
+    candidates = research.ifvg_control(data, True)
+    trades = research.simulate(candidates, data, variant="legacy_original").trades
+    assert [t["inversion_time"] for t in trades] == [datetime(2024, 1, 2, 14, 40, tzinfo=UTC)]
+
+
+def test_legacy_scanner_clears_zones_during_position_and_redetects_after_exit():
+    data = bars(
+        [
+            (100, 101, 99, 100),
+            (100, 101, 99, 100),
+            (102, 103, 102, 102),
+            (100, 100, 98, 99),
+            (99, 100, 98, 99),
+            (101, 102, 101, 102),
+        ]
+    )
+    scanner = research.LegacyScanner(data)
+    assert scanner.on_bar(data[0], False) is None
+    assert scanner.on_bar(data[1], False) is None
+    assert scanner.on_bar(data[2], False) is None
+    assert scanner.on_bar(data[3], True) is None
+    assert scanner.active_zone is None
+    scanner.on_bar(data[4], False)
+    assert scanner.active_zone is not None
+
+
+def test_sensitivity_preserves_every_simulated_trade_for_analysis():
+    from indicators.cli import STREAMS, fixture_streams
+
+    streams = fixture_streams()
+    data = streams["NAS100_M5"]
+    run = research.run_research(
+        *(streams[k] for k in STREAMS), start=data[0].open_time, end=data[-1].close_time
+    )
+    simulated = sum(s["trades"] for s in run.sensitivity)
+    assert simulated > 0
+    assert len([t for t in run.trades if t["variant"].startswith("sensitivity_")]) == simulated

@@ -85,3 +85,35 @@ def test_legacy_analysis_has_no_invented_sweep_or_tier():
     assert analysis["sweep_time"] is None
     assert analysis["tier"] is None
     assert "không áp dụng" in analysis["commentary_vi"]
+
+
+def test_run_identity_includes_range_and_contract_metadata(tmp_path):
+    data, run = result()
+    first = reports.write_report(run, tmp_path / "first", {"NAS100_M5": data}, source="fixture")
+    run.start = run.start.replace(minute=1)
+    second = reports.write_report(run, tmp_path / "second", {"NAS100_M5": data}, source="fixture")
+    assert first["run_id"] != second["run_id"]
+    run.spec = replace(run.spec, account_currency="EUR")
+    third = reports.write_report(run, tmp_path / "third", {"NAS100_M5": data}, source="fixture")
+    assert third["run_id"] != second["run_id"]
+
+
+def test_lifecycle_rejection_ledger_is_exported(tmp_path):
+    data, run = result()
+    reports.write_report(run, tmp_path, {"NAS100_M5": data}, source="fixture")
+    ledger = json.loads((tmp_path / "lifecycle_events.json").read_text(encoding="utf-8"))
+    assert "new_ungated" in ledger
+    assert all("reason" in item for rows in ledger.values() for item in rows)
+
+
+def test_uncertain_outcome_and_financing_limitations_are_visible(tmp_path):
+    data, run = result()
+    lookup = {(v, s.setup_id): s for v, rows in run.setups.items() for s in rows}
+    trade = dict(run.trades[0], outcome_uncertain=True)
+    review = reports.analyze_trade(trade, lookup)
+    assert "loại khỏi thống kê hiệu suất" in review["commentary_vi"]
+    manifest = reports.write_report(run, tmp_path, {"NAS100_M5": data}, source="fixture")
+    assert manifest["assumptions"]["financing"] == "swap/overnight financing not modeled"
+    summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert "chưa trừ swap" in summary
+    assert "không bảo đảm H1" in summary
