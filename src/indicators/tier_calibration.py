@@ -43,6 +43,8 @@ def fit_ridge(rows, cutoff, penalty=100):
     a production tier replacement or a probability-of-win model.
     """
     boundary = utc(cutoff)
+    if any(utc(r["entry_time"]) > utc(r["exit_time"]) for r in rows):
+        raise ValueError("exit precedes entry")
     train = [r for r in rows if utc(r["exit_time"]) < boundary]
     ids = [r["setup_id"] for r in train]
     if len(ids) != len(set(ids)):
@@ -83,3 +85,35 @@ def predict_r(model, features):
         raise ValueError("finite features required")
     z = (values - np.asarray(model["means"])) / np.asarray(model["scales"])
     return float(model["intercept"] + z @ np.asarray(model["weights"]))
+
+
+def entry_features(setup, series, spec):
+    """Features known when the next M5 opening bid arrives.
+
+    The opening bar's spread/high/low/close must never enter selection.
+    Prior completed-bar spread is a lagged covariate, not a verified opening ask.
+    """
+    i = series.by_close[setup.inversion_time]
+    prior, opening = series.bars[i], series.bars[i + 1]
+    if opening.open_time != setup.inversion_time or prior.spread is None or spec.point is None:
+        raise ValueError("contiguous entry and lagged spread metadata required")
+    score, atr = setup.score, setup.details.get("atr_inversion")
+    if not atr or atr <= 0:
+        raise ValueError("entry ATR missing")
+    initial_risk = abs(setup.entry - setup.stop_loss)
+    return dict(
+        sweep_source=score["sweep"]["source"] / 15,
+        sweep_penetration=score["sweep"]["penetration"] / 5,
+        sweep_reclaim=score["sweep"]["reclaim"] / 5,
+        mss_body=score["mss"]["body"] / 15,
+        mss_body_range=score["mss"]["body_range"] / 5,
+        mss_break_distance=score["mss"]["break_distance"] / 5,
+        smt_divergent=int(setup.smt_status == "divergent"),
+        h1_aligned=int(setup.h1_status == "aligned"),
+        h1_neutral=int(setup.h1_status == "neutral"),
+        higher_liquidity=int(any(source != "M5" for source in setup.level_sources)),
+        long=int(setup.direction == "long"),
+        risk_atr=abs(opening.open - setup.stop_loss) / atr,
+        opening_gap_r=abs(opening.open - setup.entry) / initial_risk,
+        lagged_spread_r=prior.spread * spec.point / initial_risk,
+    )

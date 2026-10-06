@@ -29,7 +29,7 @@ from indicators.research_search import (
     simulate_episodes,
 )
 from indicators.storage import Store
-from indicators.tier_calibration import fit_ridge, opportunity_rows, predict_r
+from indicators.tier_calibration import entry_features, fit_ridge, opportunity_rows, predict_r
 
 
 def write(path, value):
@@ -39,26 +39,9 @@ def write(path, value):
     )
 
 
-def entry_features(setup, episode):
-    score = setup.score
-    atr = setup.details.get("atr_inversion")
-    if not atr or atr <= 0:
-        raise ValueError("entry ATR missing")
-    return dict(
-        sweep_source=score["sweep"]["source"] / 15,
-        sweep_penetration=score["sweep"]["penetration"] / 5,
-        sweep_reclaim=score["sweep"]["reclaim"] / 5,
-        mss_body=score["mss"]["body"] / 15,
-        mss_body_range=score["mss"]["body_range"] / 5,
-        mss_break_distance=score["mss"]["break_distance"] / 5,
-        smt_divergent=int(setup.smt_status == "divergent"),
-        h1_aligned=int(setup.h1_status == "aligned"),
-        h1_neutral=int(setup.h1_status == "neutral"),
-        higher_liquidity=int(any(source != "M5" for source in setup.level_sources)),
-        long=int(setup.direction == "long"),
-        risk_atr=abs(episode["entry_price"] - setup.stop_loss) / atr,
-        execution_distance_r=abs(episode["entry_price"] - setup.entry)
-        / abs(setup.entry - setup.stop_loss),
+def tier_label(value, cuts):
+    return (
+        "S" if value >= cuts[2] else "A" if value >= cuts[1] else "B" if value >= cuts[0] else "C"
     )
 
 
@@ -139,7 +122,13 @@ def main():
             "development-only account totalR; freeze before evaluating later descriptive splits"
         ),
         tier_cutpoints="training prediction quantiles50/80/95, never refit on later outcomes",
-        prediction="expected netR at next-open entry; not probability of win",
+        prediction="expected netR at next-open bid; lagged spread only; not probability of win",
+        execution_cost_limit=(
+            "opening bar spread is a sensitivity proxy, not timestamp-verified opening quote"
+        ),
+        development_evaluation=(
+            "in-sample fitted model; full contains in-sample; not causal historical deployment"
+        ),
         limitation="Five-year history already viewed; causal split is not untouched validation",
         account_currency=spec.account_currency,
     )
@@ -152,13 +141,26 @@ def main():
         ]
         for cost in costs
     }
-    opportunities = opportunity_rows(eps["stress"], spec, start, end)
+    opportunities, rejected = opportunity_rows(eps["stress"], spec, start, end, return_skipped=True)
     by_id = {ep["setup"].setup_id: ep for ep in eps["stress"]}
     observations = [
-        t | dict(features=entry_features(by_id[t["setup_id"]]["setup"], by_id[t["setup_id"]]))
+        t | dict(features=entry_features(by_id[t["setup_id"]]["setup"], series, spec))
         for t in opportunities
         if not t["outcome_uncertain"]
     ]
+    write(
+        out / "uncertain_opportunities.json", [t for t in opportunities if t["outcome_uncertain"]]
+    )
+    rejected.extend(
+        dict(
+            setup_id=s.setup_id,
+            cost_scenario="stress",
+            reason="entry_RR_or_deadline_not_executable",
+        )
+        for s in signals
+        if s.setup_id not in by_id
+    )
+    write(out / "rejected_opportunities.json", rejected)
     models, scores, tier_audit, board = {}, {}, [], []
     for penalty in penalties:
         model = fit_ridge(observations, cutoff, penalty)
@@ -172,7 +174,7 @@ def main():
         model["tier_cutpoints"] = cuts
         scores[penalty] = {
             cost.name: {
-                ep["setup"].setup_id: predict_r(model, entry_features(ep["setup"], ep))
+                ep["setup"].setup_id: predict_r(model, entry_features(ep["setup"], series, spec))
                 for ep in eps[cost.name]
             }
             for cost in costs
@@ -242,21 +244,34 @@ def main():
                     if not left <= datetime.fromisoformat(str(row["exit_time"])) < right:
                         continue
                     value = scores[penalty]["stress"][row["setup_id"]]
-                    label = (
-                        "S"
-                        if value >= cuts[2]
-                        else "A"
-                        if value >= cuts[1]
-                        else "B"
-                        if value >= cuts[0]
-                        else "C"
-                    )
+                    label = tier_label(value, cuts)
                     if label == tier:
                         group.append(row)
                 tier_audit.append(
                     dict(penalty=penalty, split=name, tier=tier, stats=measure(group, left, right))
                 )
     write(out / "tier_rank_audit.json", tier_audit)
+    write(
+        out / "scored_opportunities.json",
+        [
+            row
+            | dict(
+                original_tier=row["tier"],
+                original_score=row["total"],
+                predictions={
+                    str(p): dict(
+                        predicted_r=scores[p]["stress"][row["setup_id"]],
+                        calibrated_tier=tier_label(
+                            scores[p]["stress"][row["setup_id"]], models[p]["tier_cutpoints"]
+                        ),
+                        model_cutoff=models[p]["cutoff"],
+                    )
+                    for p in penalties
+                },
+            )
+            for row in observations
+        ],
+    )
     evaluated = {}
     all_trades = []
     for cost in costs:
@@ -283,6 +298,14 @@ def main():
                     split=name,
                     candidate_id=winner["candidate_id"],
                     trade_id=stable_id(winner["candidate_id"], cost.name, name, t["setup_id"]),
+                    original_tier=t["tier"],
+                    original_score=t["total"],
+                    predicted_r=scores[winner["penalty"]][cost.name][t["setup_id"]],
+                    calibrated_tier=tier_label(
+                        scores[winner["penalty"]][cost.name][t["setup_id"]],
+                        models[winner["penalty"]]["tier_cutpoints"],
+                    ),
+                    model_cutoff=models[winner["penalty"]]["cutoff"],
                 )
                 all_trades.append(t)
             result["stability"] = measure(trades, left, right)
@@ -310,6 +333,11 @@ def main():
         "Toàn bộ5năm đã xem ở nghiên cứu trước; các năm sau là phân tích hồi cứu, "
         "chưa kiểm chứng độc lập.",
         "Điểm dự báo là R kỳ vọng sau chi phí tại entry, không phải xác suất thắng.",
+        "Development chấm lại chính nhãn đã dùng để học (in-sample); full5năm có chứa đoạn này. "
+        "Đây không phải lịch sử vận hành causal của mô hình. "
+        "Feature chỉ dùng openingbid và spread nến trước; "
+        "spread nến đang mở chỉ dùng làm giả định phí, "
+        "chưa xác minh được quote tại thời điểm mở.",
         "",
         json.dumps(winner, ensure_ascii=False),
         "",
