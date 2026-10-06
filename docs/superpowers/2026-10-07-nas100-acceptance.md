@@ -1,5 +1,7 @@
 # NAS100 implementation acceptance
 
+Final: Ruling: Keep this plan's temporary `.superpowers/sdd/2026-10-07-nas100-implementation` workspace after automatic approval rejected its verified-path recursive cleanup as `blocked by policy` — no bypass attempted; acceptance record is already committed — cost if wrong: extra ignored scratch files remain on disk.
+
 The core, actual MT5 research, exhaustive report and localhost dashboard are implemented on `feature/nas100-research-core` in `C:/Dev/indicators`. Research implementation revision: `c8458c6169b48835104f9024f88891bb0217454b`. This is software acceptance with explicitly qualified data/performance evidence, not a profitability certification. Real Telegram testing remains deferred at the user's request.
 
 ## Actual data and reproducible run
