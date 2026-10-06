@@ -27,6 +27,16 @@ def test_h1_coverage_only_requires_last_closed_h1():
     assert report["coverage_complete"]
 
 
+def test_unverified_weekend_extension_counts_as_unresolved_quality():
+    bars = [
+        Candle("NAS100", "H1", datetime(2024, 1, 5, 16, tzinfo=UTC), 100, 101, 99, 100),
+        Candle("NAS100", "H1", datetime(2024, 1, 8, 1, tzinfo=UTC), 100, 101, 99, 100),
+    ]
+    report = quality_report(bars)
+    assert report["gaps"][0]["classification"] == "possible_weekend_break"
+    assert report["unresolved_gaps"] == 1
+
+
 def test_calendar_learns_only_after_three_observed_matching_daily_breaks():
     cal = calendar.ObservedCalendar()
     for day in range(3):

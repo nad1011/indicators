@@ -101,7 +101,7 @@ def quality_report(candles, expected_start=None, expected_end=None):
         coverage_complete=bool(complete),
         gaps=gaps,
         status="valid" if ordered and not duplicates else "invalid",
-        unresolved_gaps=sum(g["classification"] == "unresolved" for g in gaps),
+        unresolved_gaps=sum(g["classification"] != "observed_recurring_break" for g in gaps),
     )
 
 
