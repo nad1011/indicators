@@ -124,3 +124,6 @@ Final: Ruling: Broker coverage/cost/account correctness set aside by reviewer is
 Final: Ruling: Profitability/edge set aside by reviewer is judged from real comparisons; 19 A/S trades and negative baseline/stress results do not establish an edge — cost if wrong: strategy decisions need more independent data.
 Final: Ruling: Pine parity and Telegram delivery set aside by reviewer remain deferred; Pine is a reference, notification monitor is offline tested with real delivery disabled — follows user scope — cost if wrong: cross-feed alignment and Telegram integration need follow-up.
 Final: Ruling: Keep the feature branch without merge/push because integration was not requested — avoids changing shared main — cost if wrong: user must integrate later.
+Task 6: complete (commits 9a72004..2bafa6f, tests: .venv/Scripts/python.exe -m pytest -q → 99 passed in 9.21s)
+Final: fixed possible-weekend breaks missing from uncertainty counter — test_unverified_weekend_extension_counts_as_unresolved_quality RED→GREEN, suite 100/100; final real report rerun at c8458c6, 4448 exact analyses.
+Task 6: complete (commits 9a72004..094718f, tests: .venv/Scripts/python.exe -m pytest -q → 100 passed in 9.16s)
