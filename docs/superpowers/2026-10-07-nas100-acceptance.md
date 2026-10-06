@@ -1,6 +1,6 @@
 # NAS100 implementation acceptance
 
-The core, actual MT5 research, exhaustive report and localhost dashboard are implemented on `feature/nas100-research-core` in `C:/Dev/indicators`. Research implementation revision: `b423746760d58a3496107710600e870ef549dda6`. This is software acceptance with explicitly qualified data/performance evidence, not a profitability certification. Real Telegram testing remains deferred at the user's request.
+The core, actual MT5 research, exhaustive report and localhost dashboard are implemented on `feature/nas100-research-core` in `C:/Dev/indicators`. Research implementation revision: `c8458c6169b48835104f9024f88891bb0217454b`. This is software acceptance with explicitly qualified data/performance evidence, not a profitability certification. Real Telegram testing remains deferred at the user's request.
 
 ## Actual data and reproducible run
 
@@ -15,9 +15,9 @@ Requested research UTC bounds: **2026-04-06 17:20 → 2026-10-06 17:20**. Warmup
 | SP500 M5 | 37,127 | — | Complete |
 | SP500 H1 | 3,128 | 130 | Complete |
 
-Every stream retains two unresolved irregular gaps; possible holiday weekend extensions also retain uncertainty. Early closes on May 25/September 7 and extended holiday weekends are not represented as a verified broker calendar. Repeated identical closure patterns are learned only after three observations. Unresolved breaks reset strategy structure/H1 warmup; downloaded counts do not guarantee valid context at every setup. Quality status remains **`partial_or_unverified_data`**. Endpoint coverage is not a claim that every interval is reliable.
+Every stream retains five unverified intervals: two unresolved irregular gaps and three possible holiday weekend extensions. Early closes on May 25/September 7 and extended holiday weekends are not represented as a verified broker calendar. Repeated identical closure patterns are learned only after three observations. Unresolved breaks reset strategy structure/H1 warmup; downloaded counts do not guarantee valid context at every setup. Quality status remains **`partial_or_unverified_data`**. Endpoint coverage is not a claim that every interval is reliable.
 
-The cache and acquisition provenance are `data/processed/nas100.sqlite` and `nas100.acquisition.json` (ignored by Git). Actual report: `reports/nas100/the5ers-six-month/`, run ID `a7f281e32edfa76a8b6c9e0f`. Manifest includes implementation/data/config hashes, requested bounds, symbol economics, costs, source and acquisition details.
+The cache and acquisition provenance are `data/processed/nas100.sqlite` and `nas100.acquisition.json` (ignored by Git). Actual report: `reports/nas100/the5ers-six-month/`, run ID `3932820a8f435ffe4f625612`. Manifest includes implementation/data/config hashes, requested bounds, symbol economics, costs, source and acquisition details.
 
 ```powershell
 .venv\Scripts\python.exe scripts\run_research.py --source cache --cost-config config\the5ers-nas100-costs.json --output reports\nas100\the5ers-six-month
@@ -62,7 +62,7 @@ This small negative sample does not establish an edge. A/S has no uncertain trad
 | Dashboard UI and local safety | HTTP API tests, denied writes/traversal/Host; headless Edge real-run/account tests, filters/search/details/paging, 390px mobile, no JS errors. Screenshots in `reports/nas100/dashboard-{account,research,mobile}.png`. |
 | Deferred Telegram | Durable dedup/stale/bounded retry tests; current real MT5 monitor scan returned delivery disabled. Real sender requires token/destination and `--send`. No real messages sent. |
 
-Final automated verification: **99 passed**, Ruff **all checks passed**. Artifact audit separately verified exact IDs, finite JSON, development-only sensitivity, uncertain-outcome exclusions, schema v2 run snapshots and retirement/no-trading assertions. The dashboard was restarted on the audited implementation and remains at **http://127.0.0.1:8765**.
+Final automated verification: **100 passed**, Ruff **all checks passed**. Artifact audit separately verified exact IDs, finite JSON, development-only sensitivity, uncertain-outcome exclusions, schema v2 run snapshots and retirement/no-trading assertions. The dashboard was restarted on the audited implementation and remains at **http://127.0.0.1:8765**.
 
 ## Independent review and resolution
 
@@ -81,7 +81,7 @@ One fresh read-only reviewer examined `5c0bb0e..9a72004`, found no Critical and 
 | Contradictory account history | Preserve volume/profit, mark incomplete; excess-volume and same-direction exit tests. |
 | Missing sensitivity trade reviews | All sensitivity trades/setups/skips retained; exhaustive sensitivity test. |
 
-Each principal reproduction was observed failing before its correction and passing afterward; final suite 99/99. Explicit visible financing/outcome warnings were also tested RED→GREEN. No second reviewer was dispatched.
+Each principal reproduction was observed failing before its correction and passing afterward; final suite 100/100. Explicit visible financing/outcome warnings and the unverified-weekend quality counter were also tested RED→GREEN. No second reviewer was dispatched.
 
 ## Rulings and deferred work
 
