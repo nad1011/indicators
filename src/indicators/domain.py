@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-MINUTES = {'M5': 5, 'H1': 60}
+MINUTES = {"M5": 5, "H1": 60}
 
 
 def utc(value: Any) -> datetime:
@@ -17,7 +17,7 @@ def utc(value: Any) -> datetime:
 
     stamp = pd.Timestamp(value)
     if stamp.tzinfo is None:
-        raise ValueError('timestamp must include a timezone')
+        raise ValueError("timestamp must include a timezone")
     return stamp.to_pydatetime().astimezone(UTC)
 
 
@@ -34,18 +34,18 @@ class Candle:
     spread: float | None = None
 
     def __post_init__(self):
-        object.__setattr__(self, 'open_time', utc(self.open_time))
+        object.__setattr__(self, "open_time", utc(self.open_time))
         if self.timeframe not in MINUTES:
-            raise ValueError('only M5/H1 are supported')
+            raise ValueError("only M5/H1 are supported")
         prices = (self.open, self.high, self.low, self.close)
         if not all(math.isfinite(p) and p > 0 for p in prices):
-            raise ValueError('invalid OHLC: prices must be finite and positive')
+            raise ValueError("invalid OHLC: prices must be finite and positive")
         if self.high < max(self.open, self.close, self.low) or self.low > min(prices):
-            raise ValueError('invalid OHLC geometry')
+            raise ValueError("invalid OHLC geometry")
         if not math.isfinite(self.volume) or self.volume < 0:
-            raise ValueError('invalid volume')
+            raise ValueError("invalid volume")
         if self.spread is not None and (not math.isfinite(self.spread) or self.spread < 0):
-            raise ValueError('invalid spread')
+            raise ValueError("invalid spread")
 
     @property
     def close_time(self):
@@ -54,8 +54,8 @@ class Candle:
 
 @dataclass(frozen=True, slots=True)
 class SymbolSpec:
-    symbol: str = 'NAS100'
-    tick_size: float = .1
+    symbol: str = "NAS100"
+    tick_size: float = 0.1
     tick_value: float | None = None
     point: float | None = None
     digits: int | None = None
@@ -71,7 +71,7 @@ class SymbolSpec:
 
     def __post_init__(self):
         if not math.isfinite(self.tick_size) or self.tick_size <= 0:
-            raise ValueError('tick_size must be positive')
+            raise ValueError("tick_size must be positive")
 
     @property
     def money_per_point(self):
@@ -84,15 +84,16 @@ class SymbolSpec:
             return None
         if loss <= 0 or not math.isfinite(loss):
             return None
-        if not all(v is not None and v > 0 for v in
-                   (self.volume_min, self.volume_max, self.volume_step)):
+        if not all(
+            v is not None and v > 0 for v in (self.volume_min, self.volume_max, self.volume_step)
+        ):
             return None
         return loss / self.tick_size
 
 
 @dataclass(frozen=True, slots=True)
 class StrategyConfig:
-    version: str = 'nas100-sweep-mss-ifvg-v1'
+    version: str = "nas100-sweep-mss-ifvg-v1"
     threshold: int = 70
     pivot_window: int = 2
     lookback: int = 72
@@ -102,20 +103,31 @@ class StrategyConfig:
     atr_window: int = 14
     h1_warmup: int = 100
     ema_window: int = 50
-    day_timezone: str = 'UTC'
+    day_timezone: str = "UTC"
     day_rollover_hour: int = 0
     smt_enabled: bool = True
-    risk_fraction: float = .01
+    risk_fraction: float = 0.01
     initial_equity: float = 10000
 
     def __post_init__(self):
         if not 0 <= self.threshold <= 100 or not 0 < self.risk_fraction < 1:
-            raise ValueError('invalid threshold/risk fraction')
+            raise ValueError("invalid threshold/risk fraction")
         if not 0 <= self.day_rollover_hour < 24:
-            raise ValueError('invalid rollover')
-        if min(self.pivot_window, self.lookback, self.mss_expiry, self.sequence_expiry,
-               self.zone_expiry, self.atr_window, self.h1_warmup, self.ema_window) < 1:
-            raise ValueError('windows must be positive')
+            raise ValueError("invalid rollover")
+        if (
+            min(
+                self.pivot_window,
+                self.lookback,
+                self.mss_expiry,
+                self.sequence_expiry,
+                self.zone_expiry,
+                self.atr_window,
+                self.h1_warmup,
+                self.ema_window,
+            )
+            < 1
+        ):
+            raise ValueError("windows must be positive")
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,18 +162,18 @@ class Setup:
     tier: str | None = None
     eligible: bool = True
     level_sources: tuple[str, ...] = ()
-    smt_status: str = 'not_applicable'
-    h1_status: str = 'not_applicable'
+    smt_status: str = "not_applicable"
+    h1_status: str = "not_applicable"
     sessions: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
-    quality: str = 'valid'
-    version: str = 'nas100-sweep-mss-ifvg-v1'
+    quality: str = "valid"
+    version: str = "nas100-sweep-mss-ifvg-v1"
     config: dict = field(default_factory=dict)
     details: dict = field(default_factory=dict)
 
 
 def stable_id(*parts):
-    return hashlib.sha256('|'.join(str(p) for p in parts).encode()).hexdigest()[:24]
+    return hashlib.sha256("|".join(str(p) for p in parts).encode()).hexdigest()[:24]
 
 
 def json_safe(value):
@@ -174,11 +186,11 @@ def json_safe(value):
         for key, item in value.items():
             if isinstance(item, float) and not math.isfinite(item):
                 result[str(key)] = None
-                reasons[str(key)] = 'undefined or nonfinite metric'
+                reasons[str(key)] = "undefined or nonfinite metric"
             else:
                 result[str(key)] = json_safe(item)
         if reasons:
-            result['nonfinite_reasons'] = reasons
+            result["nonfinite_reasons"] = reasons
         return result
     if isinstance(value, (tuple, list)):
         return [json_safe(item) for item in value]
