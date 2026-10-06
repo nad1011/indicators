@@ -187,6 +187,7 @@ Chưa thay tier trong Pine hoặc bộ chấm điểm sản phẩm bằng mô h�
 <a href="../account-guards/report.html">3.240 quy tắc nghỉ sau thua</a> ·
 <a href="../unused-history-check/report.html">Dữ liệu chưa dùng</a></p>
 <p id="context-research"><a href="../context-tiers/report.html">Kết quả mới:864tổ hợp tier có bối cảnh +stress chi phí/drawdown</a></p>
+<p id="intraday-research"><a href="../intraday-context/report.html">Kết quả mới:2.800tổ hợp giờ vào/thời hạn giữ +kiểm tra đủ5năm</a></p>
 <h2>Phạm vi đã kiểm tra và bước tiếp theo</h2><p>Lượt quản lý lệnh: {main_space["count"]:,} cấu hình;
 {len(main_eligible)} đạt giới hạn lịch sử, {sum(x["provisional_stability_passed"] for x in main_eligible)} đạt thêm mốc ổn định tạm đặt.
 Mở rộng vùng trailing: {extended_space["count"]:,} cấu hình,
