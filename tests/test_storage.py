@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from indicators import domain, storage
@@ -9,7 +10,7 @@ def test_sqlite_upsert_refresh_and_restart(tmp_path):
                         100, 102, 99, 101, 1)
     with storage.Store(path) as store:
         store.upsert_candles([bar])
-        store.upsert_candles([domain.replace(bar, close=100.5)])
+        store.upsert_candles([replace(bar, close=100.5)])
         store.save_setup({'setup_id': 'abc', 'entry': 100})
         store.save_setup({'setup_id': 'abc', 'entry': 100})
     with storage.Store(path) as store:
