@@ -93,6 +93,8 @@ Completed results and acceptance evidence are in [the Vietnamese method comparis
 
 The ongoing tier/steady-R investigation adds structure-based breakeven, closed-candle R/ATR/bar trailing and next-open stalled-trade exits. Run `.venv/Scripts/python.exe scripts/run_adaptive_exit_search.py` against the same verified local cache. It declares its grid before simulation and produces `reports/nas100/adaptive-exits` with a tier audit, all configurations, rolling20-trade/quarter/year R and block-bootstrap uncertainty. These five years have already been inspected, so all new findings remain retrospective. Provisional R stability thresholds are disclosed in [the research scope](docs/superpowers/specs/2026-10-07-adaptive-exits.md); they do not establish independent validation or finish the active research goal. Partial exits and production tier changes remain subsequent work.
 
+`scripts/run_tier_calibration.py` separately tests567 expected-R filter configurations. It trains on independent opportunities with labels closed before the development cutoff and freezes model scaling, coefficients, score quantiles and the development-selected method before evaluating later outcomes. It exports models, exact training IDs, tier rankings, account statistics and trades under `reports/nas100/tier-calibration`. This is experimental prediction at executable entry, not a production tier replacement or win probability; the source history remains reused.
+
 ## Verify
 
 ```powershell
