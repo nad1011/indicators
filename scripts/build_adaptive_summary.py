@@ -125,6 +125,7 @@ gap:12px}}.card{{background:#1b273a;padding:16px;border-radius:8px}}.card strong
 font-size:25px;color:#9ce9ca}}.table{{overflow-x:auto}}table{{border-collapse:collapse;width:100%;
 min-width:600px}}td,th{{padding:11px;border-bottom:1px solid #314258;text-align:right}}
 td:first-child,th:first-child{{text-align:left}}.chart{{width:100%;min-width:0}}
+.compact table{{min-width:0}}
 code{{overflow-wrap:anywhere}}.small{{color:#b1c0d3;font-size:14px}}
 @media(max-width:650px){{main{{padding:16px}}.cards{{grid-template-columns:repeat(2,1fr)}}}}
 </style></head><body><main><h1>NAS100: tôi ưu tiên phương pháp nào?</h1>
@@ -156,6 +157,7 @@ R thực nhận thấp hơn vì giá khớp và chi phí.</li>
 nên risk thực tế có thể nhỏ hơn chút. Gap vẫn có thể gây lỗ vượt ngân sách.</li></ol>
 <h2>So sánh quản lý lệnh</h2><p>Cùng tài khoản giả lập 10.000 USD và kịch bản stress.
 Các dòng là lựa chọn thay thế nhau; không cộng số lệnh, R hoặc lợi nhuận giữa chúng.</p>
+<p class="small">Trên điện thoại, vuốt ngang bảng để xem các cột còn lại.</p>
 <div class="table"><table><thead><tr><th>Phương pháp</th><th>Lệnh</th><th>Total R</th>
 <th>Lãi 5 năm</th><th>Max DD</th><th>Win rate</th><th>PF</th></tr></thead><tbody>{rows}</tbody></table></div>
 <p>Chốt một phần giảm R mà chưa cải thiện rõ drawdown của nhóm đứng đầu.
@@ -165,7 +167,7 @@ Tỷ lệ thắng không phải tiêu chí chọn duy nhất: cần cả mức l
 {100 * d["positive_rolling_fraction"]:.1f}% cửa sổ 20 lệnh có R dương.
 Chuỗi 20 lệnh xấu nhất vẫn mất {abs(d["worst_rolling_r"]):.2f}R;
 {100 * (1 - d["positive_quarter_fraction_active"]):.0f}% quý có giao dịch bị âm. Chuỗi thua dài nhất {d["max_losing_streak"]} lệnh.</p>
-<div class="table"><table><thead><tr><th>Năm lịch</th><th>R stress</th></tr></thead><tbody>{years}</tbody></table></div>
+<div class="table compact"><table><thead><tr><th>Năm lịch</th><th>R stress</th></tr></thead><tbody>{years}</tbody></table></div>
 <p class="small">2021 và 2026 là năm không đủ 12 tháng. Khoảng block-bootstrap cho R trung bình là
 [{d["bootstrap_mean_r_95"][0]:.3f}, {d["bootstrap_mean_r_95"][1]:.3f}]R;
 chưa điều chỉnh việc lựa chọn sau hàng chục nghìn cấu hình, nên chưa chứng minh edge.</p>
