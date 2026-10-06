@@ -89,6 +89,8 @@ This uses the same closed-candle core and a durable notification outbox. Default
 
 The first search selects from three development years, freezes a winner, and audits later years without switching to a hindsight winner. `--breakeven` tests cost-covered stop movement after a candle closes at +0.5/+1/+1.5R, affecting subsequent candles only. `--exploratory-full` explicitly fits all five years and is a retrospective candidate generator, not independent validation. Every phase reports both historical-spread and stress costs, sample counts, rejection reasons, exact shortlist trades and Vietnamese commentary. Current swap/margin values are historical proxies. No terminal orders are placed; forward demo requires new observations after the search cutoff.
 
+Completed results and acceptance evidence are in [the Vietnamese method comparison](docs/superpowers/2026-10-07-nas100-constrained-results.md). The best retrospective candidate among configurations with at least 160 trades in both cost scenarios has 166 trades, +19.28% stress return and 7.41% conservative floating drawdown over five years. Its frozen configuration is [config/nas100-forward-demo-candidate.json](config/nas100-forward-demo-candidate.json); this is a research artifact and does not enable order execution. The development-only searches failed overall acceptance; the recommended candidate still needs new forward observations. The local dashboard includes `method-search-summary` for a plain report and charts.
+
 ## Verify
 
 ```powershell
