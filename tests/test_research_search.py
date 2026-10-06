@@ -20,6 +20,20 @@ SPEC = SymbolSpec(
 )
 
 
+def test_positive_account_return_does_not_imply_positive_total_r():
+    result = dict(
+        max_equity_drawdown_pct_upper=1,
+        max_loss_from_initial_pct=1,
+        return_pct=0.03,
+        total_r=-0.3,
+        trade_count=2,
+        uncertain_trades=0,
+    )
+    gate = search.acceptance(result, min_trades=1, require_positive_r=True)
+    assert not gate["passed"]
+    assert "nonpositive_total_r" in gate["reasons"]
+
+
 def test_equity_drawdown_includes_floating_profit_then_reversal():
     data = bars([(100, 101, 99, 100), (100, 109, 99, 100), (100, 101, 90, 90)])
     signal = setup(data, stop_loss=90, take_profit=120)

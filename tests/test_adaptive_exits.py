@@ -78,6 +78,20 @@ def test_structure_breakeven_uses_entry_known_high_and_is_delayed():
     assert ep["stop_updates"] == again["stop_updates"]
 
 
+def test_structure_break_can_arm_before_half_r_when_costs_are_covered():
+    data = bars([(100, 101, 99, 100), (100, 103, 99, 102), (102, 103, 89, 90)])
+    ep = build_episode(
+        setup(data, stop_loss=90, take_profit=120),
+        data,
+        SPEC,
+        Costs(),
+        ExitRule(hours=1, structure_breakeven_bars=1),
+    )
+    assert ep["stop_updates"][0]["stop"] == 100
+    assert ep["exit_reason"] == "breakeven_stop"
+    assert ep["pnl_points"] == 0
+
+
 def test_stagnation_exit_executes_next_open_including_adverse_gap():
     data = bars(
         [(100, 101, 99, 100), (100, 101, 99, 100), (100.5, 101, 99, 100), (99, 101, 98.5, 100)]

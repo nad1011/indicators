@@ -52,3 +52,13 @@ def test_block_bootstrap_reports_loss_uncertainty_even_with_positive_total():
     assert result["mean_r"] > 0
     assert result["bootstrap_mean_r_95"][0] < 0
     assert result["bootstrap_mean_r_95"][1] > 0
+
+
+@pytest.mark.parametrize("stamp", ["2024-01-01T10:00:00+00:00", "2024-02-01T00:00:00+00:00"])
+def test_range_is_exact_not_just_same_calendar_quarter(stamp):
+    with pytest.raises(ValueError, match="range"):
+        r_stability.measure(
+            [dict(entry_time=stamp, net_r=1)],
+            "2024-01-15T00:00:00+00:00",
+            "2024-02-01T00:00:00+00:00",
+        )

@@ -24,7 +24,7 @@ def measure(trades, start, end, window=20, seed=71026):
     for stamp, value in zip(times, values, strict=True):
         stamp = stamp.tz_convert("UTC").tz_localize(None)
         quarter = str(stamp.to_period("Q"))
-        if quarter not in quarters:
+        if stamp < left or stamp > right or quarter not in quarters:
             raise ValueError("trade outside measurement range")
         quarters[quarter] += float(value)
         yearly[str(stamp.year)] += float(value)

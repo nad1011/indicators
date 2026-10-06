@@ -31,6 +31,7 @@ from indicators.research_search import (
     simulate_episodes,
 )
 from indicators.storage import Store
+from indicators.tier_calibration import opportunity_rows
 
 
 def write_json(path, value):
@@ -101,7 +102,7 @@ def filters():
 
 
 def stable_gate(result, detail):
-    reasons = list(acceptance(result, 160)["reasons"])
+    reasons = list(acceptance(result, 160, require_positive_r=True)["reasons"])
     if detail["mean_r"] is None or detail["mean_r"] < 0.15:
         reasons.append("mean_r_below_provisional_0.15")
     if detail["median_rolling_r"] is None or detail["median_rolling_r"] <= 0:
@@ -184,6 +185,7 @@ def main():
         count=len(configs) * len(management) * len(targets) * len(holding),
         risk_fraction=0.01,
         max_floating_drawdown_pct=10,
+        account_currency=spec.account_currency,
         margin_rate=0.04,
         costs=costs,
         swap=swap,
@@ -234,7 +236,8 @@ def main():
                 )
                 record[cost.name] = result
             record["historical_cap_passed"] = all(
-                acceptance(record[cost.name], 160)["passed"] for cost in costs
+                acceptance(record[cost.name], 160, require_positive_r=True)["passed"]
+                for cost in costs
             )
             board.append(record)
             if record["historical_cap_passed"]:
@@ -263,6 +266,17 @@ def main():
             flush=True,
         )
         write_json(out / "checkpoint.json", dict(batch=batch, batches=batches, rows=len(board)))
+        if batch % 8 == 0 or batch == batches:
+            write_json(
+                out / "partial_stability.json",
+                dict(
+                    incomplete=True,
+                    batches_done=batch,
+                    total_batches=batches,
+                    eligible=eligible,
+                    limitation="partial retrospective screen; not a frozen final winner",
+                ),
+            )
     write_json(out / "scoreboard.json", board)
     fields = ["candidate_id", "config", "historical_cap_passed"]
     fields += [
@@ -305,7 +319,7 @@ def main():
         ),
     )
     # Descriptive calibration on common account-executed original-stop3R scenarios.
-    audit = []
+    audit, opportunity_ledger, account_audit, rejected_opportunities = [], [], [], []
     for cost in costs:
         eps = [
             ep
@@ -317,9 +331,22 @@ def main():
             )
         ]
         baseline = simulate_episodes(eps, spec, start=start, end=end, margin_rate=0.04)
+        opportunities, rejected = opportunity_rows(eps, spec, start, end, return_skipped=True)
+        rejected_opportunities.extend(rejected)
+        ep_ids = {ep["setup"].setup_id for ep in eps}
+        rejected_opportunities.extend(
+            dict(
+                setup_id=s.setup_id,
+                cost_scenario=cost.name,
+                reason="episode_not_executable_under_entry_RR_or_deadline_rules",
+            )
+            for s in signals
+            if s.setup_id not in ep_ids
+        )
+        opportunity_ledger.extend(opportunities)
         for t in ("S", "A", "B", "C"):
             group = [r for r in baseline["trades"] if r["tier"] == t]
-            audit.append(
+            account_audit.append(
                 dict(
                     cost=cost.name,
                     original_tier=t,
@@ -329,7 +356,23 @@ def main():
                     stats=measure([r for r in group if not r["outcome_uncertain"]], start, end),
                 )
             )
+            independent = [r for r in opportunities if r["tier"] == t]
+            audit.append(
+                dict(
+                    cost=cost.name,
+                    original_tier=t,
+                    uncertain=sum(r["outcome_uncertain"] for r in independent),
+                    all_count=len(independent),
+                    quality="independent unique opportunities; separate10000USD accounts; fixed3R",
+                    stats=measure(
+                        [r for r in independent if not r["outcome_uncertain"]], start, end
+                    ),
+                )
+            )
     write_json(out / "tier_audit.json", audit)
+    write_json(out / "tier_opportunities.json", opportunity_ledger)
+    write_json(out / "tier_account_cohort.json", account_audit)
+    write_json(out / "tier_rejected_opportunities.json", rejected_opportunities)
     chosen_trades = []
     if winner:
         conf = winner["config"]
@@ -416,7 +459,9 @@ def render(out, board, eligible, stable, winner, trades, audit, declaration):
         "## Tier gốc có dự báo tỷ lệ thắng không?",
         "",
         "Cùng mục tiêu3R, stop gốc và đóng16:00NY. Các tier là nhãn đã có ở thời điểm tín hiệu. "
-        "Thống kê giữ cohort tài khoản một vị thế; không cộng mẫu giữa các mức phí. "
+        "Mỗi tín hiệu có một tài khoản chẩn đoán riêng10.000USD để lệnh tier thấp "
+        "không che mất cơ hội tier cao chồng thời gian; không cộng equity của các tài khoản. "
+        "Không cộng mẫu giữa các mức phí. "
         "Outcome không chắc chắn được đếm riêng và không dùng để suy ra khả năng thắng.",
         "",
         "| Chi phí | Tier | Lệnh chắc chắn | Tỷ lệ thắng | R trung bình | Win rate95% |",
@@ -444,7 +489,8 @@ def render(out, board, eligible, stable, winner, trades, audit, declaration):
         journal += [
             f"## {t['trade_id']}",
             f"{t['cost_scenario']}: {t['direction']}, {t['entry_time']} → {t['exit_time']}; "
-            f"{t['exit_reason']}, {t['net_r']:.3f}R; risk{t['risk_money']:.2f}USD. "
+            f"{t['exit_reason']}, {t['net_r']:.3f}R; risk{t['risk_money']:.2f} "
+            f"{declaration['account_currency']}. "
             f"Tier gốc{t['tier']}, stop thay đổi{len(t['stop_updates'])}lần; "
             f"uncertain={t['outcome_uncertain']}",
             "",
@@ -490,7 +536,7 @@ def render(out, board, eligible, stable, winner, trades, audit, declaration):
             else "stability_not_proven",
             commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
             analysis_coverage=dict(trades=len(trades), analyses=len(trades)),
-            assumptions=dict(money_mode="USD", risk_fraction=0.01),
+            assumptions=dict(money_mode=declaration["account_currency"], risk_fraction=0.01),
             warnings=[
                 "retrospective",
                 "multiple testing",

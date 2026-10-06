@@ -290,11 +290,7 @@ def build_episode(setup, candles, spec, costs, exit_rule, swap=None):
             proposals = []
             if exit_rule.breakeven_r is not None and closed_profit >= exit_rule.breakeven_r * risk:
                 proposals.append((breakeven, "breakeven_stop"))
-            if (
-                structure_level is not None
-                and sign * (bar.close - structure_level) > 0
-                and closed_profit >= 0.5 * risk
-            ):
+            if structure_level is not None and sign * (bar.close - structure_level) > 0:
                 proposals.append((breakeven, "breakeven_stop"))
             if (
                 exit_rule.trail_mode is not None
@@ -501,7 +497,7 @@ def simulate_episodes(
     )
 
 
-def acceptance(result, min_trades=30):
+def acceptance(result, min_trades=30, *, require_positive_r=False):
     reasons = []
     if result["max_equity_drawdown_pct_upper"] > 10:
         reasons.append("equity_drawdown_above_10pct")
@@ -509,6 +505,8 @@ def acceptance(result, min_trades=30):
         reasons.append("initial_account_loss_above_10pct")
     if result["return_pct"] <= 0:
         reasons.append("nonpositive_return")
+    if require_positive_r and result["total_r"] <= 0:
+        reasons.append("nonpositive_total_r")
     if result["trade_count"] < min_trades:
         reasons.append("insufficient_trades")
     if result["uncertain_trades"]:
