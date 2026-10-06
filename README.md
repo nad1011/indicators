@@ -91,6 +91,8 @@ The first search selects from three development years, freezes a winner, and aud
 
 Completed results and acceptance evidence are in [the Vietnamese method comparison](docs/superpowers/2026-10-07-nas100-constrained-results.md). The best retrospective candidate among configurations with at least 160 trades in both cost scenarios has 166 trades, +19.28% stress return and 7.41% conservative floating drawdown over five years. Its frozen configuration is [config/nas100-forward-demo-candidate.json](config/nas100-forward-demo-candidate.json); this is a research artifact and does not enable order execution. The development-only searches failed overall acceptance; the recommended candidate still needs new forward observations. The local dashboard includes `method-search-summary` for a plain report and charts.
 
+The ongoing tier/steady-R investigation adds structure-based breakeven, closed-candle R/ATR/bar trailing and next-open stalled-trade exits. Run `.venv/Scripts/python.exe scripts/run_adaptive_exit_search.py` against the same verified local cache. It declares its grid before simulation and produces `reports/nas100/adaptive-exits` with a tier audit, all configurations, rolling20-trade/quarter/year R and block-bootstrap uncertainty. These five years have already been inspected, so all new findings remain retrospective. Provisional R stability thresholds are disclosed in [the research scope](docs/superpowers/specs/2026-10-07-adaptive-exits.md); they do not establish independent validation or finish the active research goal. Partial exits and production tier changes remain subsequent work.
+
 ## Verify
 
 ```powershell

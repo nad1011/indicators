@@ -7,6 +7,7 @@ guarantee or terminal order placement.
 from __future__ import annotations
 
 import hashlib
+import math
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_FLOOR, Decimal
@@ -25,6 +26,31 @@ class ExitRule:
     flat_hour: int | None = None
     flat_minute: int = 0
     breakeven_r: float | None = None
+    structure_breakeven_bars: int | None = None
+    trail_mode: str | None = None
+    trail_activation_r: float = 2.0
+    trail_distance: float = 1.0
+    trail_lookback: int = 3
+    stagnation_bars: int | None = None
+    stagnation_min_r: float = 0.5
+
+    def __post_init__(self):
+        if self.trail_mode not in (None, "r", "bars", "atr"):
+            raise ValueError("unknown trailing mode")
+        if any(
+            not math.isfinite(v) or v <= 0 for v in (self.trail_activation_r, self.trail_distance)
+        ):
+            raise ValueError("trailing values must be finite and positive")
+        windows = (
+            self.hours,
+            self.trail_lookback,
+            self.structure_breakeven_bars,
+            self.stagnation_bars,
+        )
+        if any(v is not None and (not isinstance(v, int) or v < 1) for v in windows):
+            raise ValueError("management windows must be positive integers")
+        if not math.isfinite(self.stagnation_min_r) or self.stagnation_min_r < 0:
+            raise ValueError("stagnation threshold must be nonnegative")
 
 
 @dataclass(frozen=True)
@@ -183,6 +209,16 @@ def build_episode(setup, candles, spec, costs, exit_rule, swap=None):
     budget_points = risk + costs.slippage_points + commission_points + reserve
     high_path, low_path = [], []
     active_stop = setup.stop_loss
+    stop_kind = "stop_loss"
+    stop_updates = []
+    best_closed_profit = 0.0
+    pending_stagnation = False
+    structure_level = None
+    if exit_rule.structure_breakeven_bars is not None:
+        left = i - exit_rule.structure_breakeven_bars + 1
+        if left >= 0 and not any(series.unresolved[left + 1 : i + 1]):
+            past = series.bars[left : i + 1]
+            structure_level = max(b.high for b in past) if sign == 1 else min(b.low for b in past)
     uncertain, exit_time, raw, reason = False, None, None, None
     for j in range(i + 1, min(len(series.bars), i + 2 + exit_rule.hours * 12)):
         bar = series.bars[j]
@@ -193,6 +229,8 @@ def build_episode(setup, candles, spec, costs, exit_rule, swap=None):
             raw, reason, at_open = bar.open, "gap_stop", True
         elif sign * (bar.open - setup.take_profit) >= 0:
             raw, reason, at_open = setup.take_profit, "gap_target", True
+        elif pending_stagnation:
+            raw, reason, at_open = bar.open, "stagnation_exit", True
         elif bar.open_time >= deadline:
             raw, reason, at_open = bar.open, "time_exit_after_reopening", True
         else:
@@ -201,7 +239,7 @@ def build_episode(setup, candles, spec, costs, exit_rule, swap=None):
                 bar.high >= setup.take_profit if sign == 1 else bar.low <= setup.take_profit
             )
             if stop_hit or target_hit:
-                stop_reason = "breakeven_stop" if active_stop != setup.stop_loss else "stop_loss"
+                stop_reason = stop_kind
                 raw, reason = (
                     (active_stop, stop_reason) if stop_hit else (setup.take_profit, "take_profit")
                 )
@@ -233,20 +271,77 @@ def build_episode(setup, candles, spec, costs, exit_rule, swap=None):
         if reason:
             exit_time = mark_time
             break
-        if exit_rule.breakeven_r is not None:
+        closed_profit = sign * (bar.close - entry)
+        best_closed_profit = max(best_closed_profit, closed_profit)
+        if exit_rule.stagnation_bars and j - i == exit_rule.stagnation_bars:
+            pending_stagnation = best_closed_profit < exit_rule.stagnation_min_r * risk
+        if (
+            exit_rule.breakeven_r is not None
+            or structure_level is not None
+            or exit_rule.trail_mode is not None
+        ):
+            # Costs are reserved at entry, independently of when the position actually exits.
             breakeven = entry + sign * (costs.slippage_points + commission_points + reserve)
             be_ticks = Decimal(str(breakeven)) / Decimal(str(spec.tick_size))
             be_rounding = "ROUND_CEILING" if sign == 1 else ROUND_FLOOR
             breakeven = float(
                 be_ticks.to_integral_value(rounding=be_rounding) * Decimal(str(spec.tick_size))
             )
+            proposals = []
+            if exit_rule.breakeven_r is not None and closed_profit >= exit_rule.breakeven_r * risk:
+                proposals.append((breakeven, "breakeven_stop"))
             if (
-                sign * (bar.close - entry) >= exit_rule.breakeven_r * risk
-                and sign * (bar.close - breakeven) > spec.tick_size
-                and sign * (setup.take_profit - breakeven) > spec.tick_size
+                structure_level is not None
+                and sign * (bar.close - structure_level) > 0
+                and closed_profit >= 0.5 * risk
             ):
-                # Arm after this candle closes; this stop only affects later bars.
-                active_stop = breakeven
+                proposals.append((breakeven, "breakeven_stop"))
+            if (
+                exit_rule.trail_mode is not None
+                and best_closed_profit >= exit_rule.trail_activation_r * risk
+            ):
+                left = j - exit_rule.trail_lookback + 1
+                window_valid = left >= 0 and not any(series.unresolved[left + 1 : j + 1])
+                if exit_rule.trail_mode == "r":
+                    proposed = entry + sign * (best_closed_profit - exit_rule.trail_distance * risk)
+                elif not window_valid:
+                    proposed = active_stop
+                elif exit_rule.trail_mode == "bars":
+                    recent = series.bars[left : j + 1]
+                    extreme = (
+                        min(b.low for b in recent) if sign == 1 else max(b.high for b in recent)
+                    )
+                    proposed = extreme - sign * exit_rule.trail_distance * risk
+                else:
+                    ranges = [
+                        max(
+                            series.bars[k].high - series.bars[k].low,
+                            abs(series.bars[k].high - series.bars[k - 1].close),
+                            abs(series.bars[k].low - series.bars[k - 1].close),
+                        )
+                        if k
+                        else series.bars[k].high - series.bars[k].low
+                        for k in range(left, j + 1)
+                    ]
+                    proposed = entry + sign * (
+                        best_closed_profit - exit_rule.trail_distance * sum(ranges) / len(ranges)
+                    )
+                proposed = max(proposed, breakeven) if sign == 1 else min(proposed, breakeven)
+                ticks = Decimal(str(proposed)) / Decimal(str(spec.tick_size))
+                proposed = float(
+                    ticks.to_integral_value(rounding=ROUND_FLOOR if sign == 1 else "ROUND_CEILING")
+                    * Decimal(str(spec.tick_size))
+                )
+                proposals.append((proposed, "trailing_stop"))
+            for proposed, kind in proposals:
+                if (
+                    sign * (proposed - active_stop) > spec.tick_size / 2
+                    and sign * (bar.close - proposed) > spec.tick_size
+                    and sign * (setup.take_profit - proposed) > spec.tick_size
+                ):
+                    # Only the NEXT bar can execute this newly calculated stop.
+                    active_stop, stop_kind = proposed, kind
+                    stop_updates.append(dict(armed_at=bar.close_time, stop=proposed, kind=kind))
     if exit_time is None:
         return None
     actual_financing = financing_points(first.open_time, exit_time, setup.direction, swap)
@@ -278,6 +373,7 @@ def build_episode(setup, candles, spec, costs, exit_rule, swap=None):
         trough_points=min(low_path),
         dd_pairs=pairs,
         cost_scenario=costs.name,
+        stop_updates=stop_updates,
     )
 
 
@@ -382,6 +478,7 @@ def simulate_episodes(
                     financing_money=ep["financing_points"] * scale,
                     equity_peak_bound=peak,
                     equity_trough_bound=balance - pnl + ep["trough_points"] * scale,
+                    stop_updates=ep.get("stop_updates", []),
                 )
             )
     return dict(
