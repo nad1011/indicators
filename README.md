@@ -77,6 +77,18 @@ Open **http://127.0.0.1:8765**. Research runs include every scenario and trade r
 
 This uses the same closed-candle core and a durable notification outbox. Default delivery is disabled. Stale signals are skipped, duplicate IDs survive restart, retries are bounded, and interrupted sends become delivery-uncertain. Real Telegram testing remains deferred; `--send` requires a supplied token and confirmed destination in the environment.
 
+## Constrained method search
+
+`scripts/run_constrained_search.py` compares IFVG observation control and Sweep–MSS–IFVG filters/targets/time exits on the separately acquired five-year MT5 cache. Risk budget is fixed at 1% of current account equity, with broker lot rounding and declared execution/financing reserves. The 10% gate uses conservative floating-equity drawdown, not just closed-trade balance drawdown. A verified-current 4% notional margin proxy rejects unfinanceable full-risk entries. Gap/deadline/financing-reserve failures reject reliable acceptance.
+
+```powershell
+.\.venv\Scripts\python.exe scripts\run_constrained_search.py
+.\.venv\Scripts\python.exe scripts\run_constrained_search.py --breakeven --output reports\nas100\constrained-search-breakeven
+.\.venv\Scripts\python.exe scripts\run_constrained_search.py --exploratory-full --output reports\nas100\constrained-exploratory-five-year
+```
+
+The first search selects from three development years, freezes a winner, and audits later years without switching to a hindsight winner. `--breakeven` tests cost-covered stop movement after a candle closes at +0.5/+1/+1.5R, affecting subsequent candles only. `--exploratory-full` explicitly fits all five years and is a retrospective candidate generator, not independent validation. Every phase reports both historical-spread and stress costs, sample counts, rejection reasons, exact shortlist trades and Vietnamese commentary. Current swap/margin values are historical proxies. No terminal orders are placed; forward demo requires new observations after the search cutoff.
+
 ## Verify
 
 ```powershell

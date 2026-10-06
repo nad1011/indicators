@@ -224,3 +224,28 @@ def test_shortlist_contains_distinct_development_execution_paths():
         ),
     ]
     assert [r["candidate_id"] for r in search.unique_shortlist(rows, 2)] == ["a", "c"]
+
+
+def test_breakeven_activates_only_after_close_and_then_covers_fill_costs():
+    data = bars([(100, 101, 99, 100), (100, 103, 99, 102.5), (102.5, 103, 99, 100)])
+    ep = search.build_episode(
+        setup(data),
+        data,
+        SPEC,
+        Costs("slip", slippage_points=0.1),
+        search.ExitRule(hours=3, breakeven_r=1),
+    )
+    assert ep["exit_reason"] == "breakeven_stop"
+    assert ep["pnl_points"] == pytest.approx(0)
+    both = bars([(100, 101, 99, 100), (100, 103, 97, 102.5)])
+    ep = search.build_episode(
+        setup(both), both, SPEC, Costs(), search.ExitRule(hours=3, breakeven_r=1)
+    )
+    assert ep["exit_reason"] == "stop_loss"
+    assert ep["pnl_points"] == -2
+
+
+def test_observation_control_stop_is_rounded_outward_before_risk_sizing():
+    s = setup(bars([(100, 101, 99, 100)]), stop_loss=98.005)
+    assert search.retarget(s, 2, SPEC).stop_loss == 98.0
+    assert search.retarget(s, 2, SPEC).take_profit == 104.0

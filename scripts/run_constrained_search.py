@@ -78,6 +78,14 @@ def main():
         "--cache", type=Path, default=Path("data/processed/nas100-five-year.sqlite")
     )
     parser.add_argument("--output", type=Path, default=Path("reports/nas100/constrained-search"))
+    parser.add_argument(
+        "--breakeven", action="store_true", help="Exploratory follow-up exit search"
+    )
+    parser.add_argument(
+        "--exploratory-full",
+        action="store_true",
+        help="Retrospective full-history fit; no untouched validation claim",
+    )
     args = parser.parse_args()
     out = args.output
     out.mkdir(parents=True, exist_ok=True)
@@ -85,6 +93,7 @@ def main():
     selection_end = datetime(2024, 10, 6, 17, 20, tzinfo=UTC)
     validation_end = datetime(2025, 10, 6, 17, 20, tzinfo=UTC)
     end = datetime(2026, 10, 6, 17, 20, tzinfo=UTC)
+    fit_end = end if args.exploratory_full else selection_end
     with Store(args.cache) as store:
         streams = [
             store.load_candles(symbol, tf)
@@ -152,16 +161,27 @@ def main():
     filters = grid()
     targets = [None, 1.25, 1.5, 2.0, 2.5, 3.0]
     exits = [(1, None), (3, None), (6, None), (24, None), (24, 16)]
+    breakeven_levels = (
+        [None, 0.5, 1.0, 1.5]
+        if args.exploratory_full
+        else [0.5, 1.0, 1.5]
+        if args.breakeven
+        else [None]
+    )
     preregistered = dict(
         schema="constrained-search-v1",
         risk_fraction=0.01,
         max_drawdown_pct=10,
-        candidate_count=len(filters) * len(targets) * len(exits),
+        candidate_count=len(filters) * len(targets) * len(exits) * len(breakeven_levels),
         filters=[asdict(f) for f in filters],
         targets=targets,
         exits=exits,
+        breakeven_levels=breakeven_levels,
+        phase="exploratory_followup" if args.breakeven else "first_preregistered_screen",
         selection_start=start,
         selection_end=selection_end,
+        fitting_end=fit_end,
+        retrospective=args.exploratory_full,
         validation_end=validation_end,
         end=end,
         selection_criterion="stress return/DD on development; dedupe; evaluate every dev passer",
@@ -184,28 +204,32 @@ def main():
         f.candidate_id: {s.setup_id for s in families[f.family] if matches(s, f)} for f in filters
     }
     scoreboard = []
-    for batch, (target, (hours, flat_hour)) in enumerate(itertools.product(targets, exits), 1):
+    for batch, (target, (hours, flat_hour), breakeven_r) in enumerate(
+        itertools.product(targets, exits, breakeven_levels), 1
+    ):
         for family, signals in families.items():
             episodes = {}
             for cost in costs:
                 episodes[cost.name] = [
                     ep
                     for s in signals
-                    if start <= s.inversion_time < selection_end
+                    if start <= s.inversion_time < fit_end
                     and (
                         ep := build_episode(
                             retarget(s, target, spec),
                             series,
                             spec,
                             cost,
-                            ExitRule(hours, flat_hour),
+                            ExitRule(hours=hours, flat_hour=flat_hour, breakeven_r=breakeven_r),
                             swap,
                         )
                     )
                     is not None
                 ]
             for f in (f for f in filters if f.family == family):
-                candidate = replace(f, target_r=target, hours=hours, flat_hour=flat_hour)
+                candidate = replace(
+                    f, target_r=target, hours=hours, flat_hour=flat_hour, breakeven_r=breakeven_r
+                )
                 ids = membership[f.candidate_id]
                 row = dict(candidate_id=candidate.candidate_id, **asdict(candidate))
                 for cost in costs:
@@ -215,7 +239,7 @@ def main():
                         spec,
                         keep_trades=False,
                         start=start,
-                        end=selection_end,
+                        end=fit_end,
                         margin_rate=margin_rate,
                     )
                     row[cost.name] = result
@@ -226,9 +250,24 @@ def main():
                     "historical_" + r for r in base_gate["reasons"]
                 ]
                 dd = row["stress"]["max_equity_drawdown_pct_upper"]
-                row["rank_score"] = row["stress"]["return_pct"] / max(dd, 1)
+                row["rank_score"] = (
+                    row["stress"]["return_pct"]
+                    if args.exploratory_full
+                    else row["stress"]["return_pct"] / max(dd, 1)
+                )
+                row["selection_period"] = (
+                    "retrospective_full" if args.exploratory_full else "development"
+                )
                 scoreboard.append(row)
-        print("SEARCH_BATCH", batch, "/", 30, "rows", len(scoreboard), flush=True)
+        print(
+            "SEARCH_BATCH",
+            batch,
+            "/",
+            30 * len(breakeven_levels),
+            "rows",
+            len(scoreboard),
+            flush=True,
+        )
         write_json(out / "checkpoint.json", dict(batch=batch, rows=len(scoreboard)))
     write_json(out / "scoreboard.json", scoreboard)
     flat_rows = [
@@ -253,6 +292,8 @@ def main():
         reverse=True,
     )
     shortlist = unique_shortlist(passing) if passing else unique_shortlist(fallback, 30)
+    if args.exploratory_full:
+        shortlist = shortlist[:30]
     write_json(out / "frozen_development_shortlist.json", shortlist)
     print("FROZEN_SHORTLIST", len(shortlist), "development_passers", len(passing), flush=True)
     # Validation is opened only after the shortlist above has been frozen on development.
@@ -260,7 +301,9 @@ def main():
         out / "frozen_selection.json",
         dict(
             winner=shortlist[0]["candidate_id"] if shortlist else None,
-            rule="development rank frozen before validation/audit; alternatives exploratory",
+            rule="retrospective full-history fit"
+            if args.exploratory_full
+            else "development rank frozen before validation/audit; alternatives exploratory",
         ),
     )
     evaluated = []
@@ -273,6 +316,7 @@ def main():
             config=asdict(candidate),
             development_passed=row["development_passed"],
             development=row["stress"],
+            fitting=row["stress"],
         )
         for cost in costs:
             eps = [
@@ -285,12 +329,17 @@ def main():
                         series,
                         spec,
                         cost,
-                        ExitRule(candidate.hours, candidate.flat_hour),
+                        ExitRule(
+                            hours=candidate.hours,
+                            flat_hour=candidate.flat_hour,
+                            breakeven_r=candidate.breakeven_r,
+                        ),
                         swap,
                     )
                 )
             ]
             for split, left, right in [
+                ("development", start, selection_end),
                 ("validation", selection_end, validation_end),
                 ("audit_partly_reused", validation_end, end),
                 ("full", start, end),
@@ -307,6 +356,7 @@ def main():
                     all_trades.append(t)
                 record[split + "_" + cost.name] = result
         record["validation_gate"] = acceptance(record["validation_stress"], 30)
+        record["development"] = record["development_stress"]
         record["audit_gate"] = acceptance(record["audit_partly_reused_stress"], 30)
         record["full_gate"] = acceptance(record["full_stress"], 160)
         for split in ("validation", "audit_partly_reused", "full"):
@@ -330,6 +380,8 @@ def main():
         out / "selected_method.json",
         dict(
             passed_all_gates=selected_passed,
+            retrospective=args.exploratory_full,
+            historical_cap_passed=bool(selected and selected["full_gate"]["passed"]),
             selected=selected,
             exploratory_alternatives_passing=[r["candidate_id"] for r in robust],
         ),
@@ -379,21 +431,30 @@ def render(out, scoreboard, evaluated, selected, passed, trades, manifest):
         if passed
         else "Chưa tìm được phương pháp đạt đủ yêu cầu"
     )
+    if manifest.get("retrospective"):
+        status = "Sàng lọc hồi cứu — cần forward demo để xác nhận"
     text = [
         "# Nghiên cứu NAS100: risk 1%, equity drawdown tối đa 10%",
         "",
         status,
-        f"Đã thử {len(scoreboard):,} cấu hình trên ba năm development; "
-        f"khóa {len(evaluated)} ứng viên khác nhau.",
+        f"Đã thử {len(scoreboard):,} cấu hình; khóa {len(evaluated)} ứng viên khác nhau.",
         "Validation một năm; audit năm cuối có sáu tháng đã xem trước. "
         "Không bảo đảm kết quả tương lai.",
         "Drawdown gồm lỗ thả nổi, dùng upper bound OHLC bảo thủ. "
         "Swap dùng snapshot hiện tại, không phải lịch sử phí thật.",
         "",
     ]
+    if manifest.get("retrospective"):
+        text += [
+            "TOÀN BỘ 5 NĂM ĐÃ DÙNG ĐỂ CHỌN CẤU HÌNH. Các split chỉ là phân tích lại, "
+            "không phải validation độc lập. Không xem kết quả này là chứng minh edge.",
+            "",
+        ]
     if selected:
         text += [
-            "Cấu hình ứng viên đứng đầu theo development:",
+            "Cấu hình đứng đầu hồi cứu:"
+            if manifest.get("retrospective")
+            else "Cấu hình ứng viên đứng đầu theo development:",
             canonical_json(selected["config"]),
             "",
         ]

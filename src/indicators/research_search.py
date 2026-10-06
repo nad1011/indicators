@@ -24,6 +24,7 @@ class ExitRule:
     hours: int = 24
     flat_hour: int | None = None
     flat_minute: int = 0
+    breakeven_r: float | None = None
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,8 @@ class Candidate:
     target_r: float | None = None
     hours: int = 24
     flat_hour: int | None = None
+
+    breakeven_r: float | None = None
 
     @property
     def candidate_id(self):
@@ -70,10 +73,20 @@ def matches(setup, candidate):
 
 
 def retarget(setup, target_r, spec):
+    sign = 1 if setup.direction == "long" else -1
+    stop_ticks = Decimal(str(setup.stop_loss)) / Decimal(str(spec.tick_size))
+    stop_rounding = ROUND_FLOOR if sign == 1 else "ROUND_CEILING"
+    stop = float(
+        stop_ticks.to_integral_value(rounding=stop_rounding) * Decimal(str(spec.tick_size))
+    )
+    setup = replace(
+        setup,
+        stop_loss=stop,
+        actual_rr=abs(setup.take_profit - setup.entry) / abs(setup.entry - stop),
+    )
     if target_r is None:
         return setup
-    sign = 1 if setup.direction == "long" else -1
-    risk = abs(setup.entry - setup.stop_loss)
+    risk = abs(setup.entry - stop)
     raw = setup.entry + sign * risk * target_r
     ticks = Decimal(str(raw)) / Decimal(str(spec.tick_size))
     # Reward reduced by rounding: floor for long, ceiling for short.
@@ -169,28 +182,28 @@ def build_episode(setup, candles, spec, costs, exit_rule, swap=None):
     reserve = financing_points(first.open_time, deadline, setup.direction, swap)
     budget_points = risk + costs.slippage_points + commission_points + reserve
     high_path, low_path = [], []
+    active_stop = setup.stop_loss
     uncertain, exit_time, raw, reason = False, None, None, None
     for j in range(i + 1, min(len(series.bars), i + 2 + exit_rule.hours * 12)):
         bar = series.bars[j]
         at_open = False
         if j > i + 1 and series.unresolved[j]:
             raw, reason, uncertain, at_open = bar.open, "unresolved_gap_exit", True, True
-        elif sign * (bar.open - setup.stop_loss) <= 0:
+        elif sign * (bar.open - active_stop) <= 0:
             raw, reason, at_open = bar.open, "gap_stop", True
         elif sign * (bar.open - setup.take_profit) >= 0:
             raw, reason, at_open = setup.take_profit, "gap_target", True
         elif bar.open_time >= deadline:
             raw, reason, at_open = bar.open, "time_exit_after_reopening", True
         else:
-            stop_hit = bar.low <= setup.stop_loss if sign == 1 else bar.high >= setup.stop_loss
+            stop_hit = bar.low <= active_stop if sign == 1 else bar.high >= active_stop
             target_hit = (
                 bar.high >= setup.take_profit if sign == 1 else bar.low <= setup.take_profit
             )
             if stop_hit or target_hit:
+                stop_reason = "breakeven_stop" if active_stop != setup.stop_loss else "stop_loss"
                 raw, reason = (
-                    (setup.stop_loss, "stop_loss")
-                    if stop_hit
-                    else (setup.take_profit, "take_profit")
+                    (active_stop, stop_reason) if stop_hit else (setup.take_profit, "take_profit")
                 )
             elif bar.close_time >= deadline:
                 raw, reason = bar.close, "time_exit"
@@ -208,12 +221,32 @@ def build_episode(setup, candles, spec, costs, exit_rule, swap=None):
             high = (
                 min(sign * ((bar.high if sign == 1 else bar.low) - entry), reward) - high_friction
             )
-            low = max(sign * ((bar.low if sign == 1 else bar.high) - entry), -risk) - friction
+            low = (
+                max(
+                    sign * ((bar.low if sign == 1 else bar.high) - entry),
+                    sign * (active_stop - entry),
+                )
+                - friction
+            )
         high_path.append(high)
         low_path.append(low)
         if reason:
             exit_time = mark_time
             break
+        if exit_rule.breakeven_r is not None:
+            breakeven = entry + sign * (costs.slippage_points + commission_points + reserve)
+            be_ticks = Decimal(str(breakeven)) / Decimal(str(spec.tick_size))
+            be_rounding = "ROUND_CEILING" if sign == 1 else ROUND_FLOOR
+            breakeven = float(
+                be_ticks.to_integral_value(rounding=be_rounding) * Decimal(str(spec.tick_size))
+            )
+            if (
+                sign * (bar.close - entry) >= exit_rule.breakeven_r * risk
+                and sign * (bar.close - breakeven) > spec.tick_size
+                and sign * (setup.take_profit - breakeven) > spec.tick_size
+            ):
+                # Arm after this candle closes; this stop only affects later bars.
+                active_stop = breakeven
     if exit_time is None:
         return None
     actual_financing = financing_points(first.open_time, exit_time, setup.direction, swap)
