@@ -171,3 +171,42 @@ def test_new_stop_must_be_legal_at_liquidation_quote():
     data = candles([(100, 100.1, 99.9, 100)] * 2, "M5")
     with pytest.raises(ValueError, match="stop already breached"):
         initialize(short, data[1], SPEC, Costs(spread_points=3), None)
+
+
+def test_regional_trailing_needs_support_and_locks_above_two_gross_r():
+    from indicators.h1_m5_management import manage
+
+    data = candles(
+        [
+            (100, 100.1, 99.9, 100),
+            (100, 100.1, 99.9, 100),
+            (104, 104.2, 103.9, 104.1),
+            (104.1, 105, 104, 104.9),
+            (104.9, 105.2, 104.5, 105),
+        ],
+        "M5",
+    )
+    for mode, expected in (("none", False), ("continuation_fvg", True)):
+        state = initialize(signal(), data[1], SPEC, Costs(), None)
+        state["entry_index"] = 1
+        state["active_target"] = 108
+        manage(state, CandleSeries(data), 4, SPEC, mode, True)
+        trailing = [u for u in state["management_updates"] if u["kind"] == "trailing_stop"]
+        assert bool(trailing) is expected
+        if trailing:
+            assert (trailing[0]["stop"] - state["entry_price"]) / state["gross_risk_points"] > 2
+
+
+def test_future_m5_changes_cannot_change_previous_management_orders():
+    data = candles(
+        [(100, 100.1, 99.9, 100)] * 6
+        + [(100, 102.5, 100, 102.2), (102.2, 102.7, 101, 101.2), (101.2, 101.3, 100.1, 100.5)],
+        "M5",
+    )
+    a = episode(signal(), CandleSeries(data), SPEC, Costs(), None)
+    alt = data[:-1] + [replace(data[-1], high=110, low=97, close=105)]
+    b = episode(signal(), CandleSeries(alt), SPEC, Costs(), None)
+    cutoff = data[-1].open_time
+    assert [e for e in a["management_updates"] if e["armed_at"] <= cutoff] == [
+        e for e in b["management_updates"] if e["armed_at"] <= cutoff
+    ]

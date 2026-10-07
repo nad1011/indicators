@@ -4,7 +4,7 @@
 
 Ngày 07/10/2026, người dùng yêu cầu giữ sàn 90% vốn ban đầu và risk 1%,
 đổi mục tiêu thành **>6R ròng/tháng**, **ít nhất 3 lệnh/ngày**, TP toàn bộ vị
-thế từ 2R, không TP từng phần. R/lệnh, quý/năm dương và độ chắc chắn thống kê
+thế >2R trước phí, không TP từng phần. R/lệnh, quý/năm dương và độ chắc chắn thống kê
 chuyển thành tham khảo. Phương pháp mới cần cấu trúc H1 gần đây, quét thanh
 khoản trước entry M5, SL sau vùng FVG/liquidity/vùng đẩy giá M5 và BE có dấu
 hiệu quét thanh khoản hoặc pullback FVG mạnh khi đã trên 1R.
@@ -15,6 +15,33 @@ TP2,25 baseline, báo đầy đủ ngày thiếu 3 lệnh; không tự biến �
 ngưỡng pass 80/90/95%. Không dùng số pass của mục
 tiêu cũ để khẳng định đã đạt mục tiêu mới. Các mục 1–7 bên dưới mô tả chính
 xác các đợt **đã chạy**, không phải bộ rule mới đã được triển khai.
+
+### Đã triển khai và chạy theo yêu cầu mới
+
+Báo cáo: `reports/nas100/h1-m5-daily-three/report.html`.
+40 cấu hình tín hiệu trên lịch sử năm năm, 39 cấu hình tài khoản với hai kịch bản
+phí mỗi bộ: 78 đường tài khoản. Risk ngân sách tối đa 1% equity hiện tại,
+sàn cố định 90% vốn đầu gồm floating; lot làm tròn xuống; TP toàn vị thế
+2,25/2,5/3R gross. Hai dấu hiệu BE dùng OR sau khi một nến trước đã đóng >1R.
+Giữ lệnh không có cutoff giờ. Kéo target lên 4R và trailing vùng khóa >2R
+chỉ khi có hỗ trợ, so sánh phá cấu trúc và FVG tiếp diễn. SL sau vùng IFVG,
+wick quét hoặc vùng gốc đẩy M5. Tối đa 1/2/3 vị thế là đối chứng nghiên cứu,
+không tăng nhiều entry ở cùng thời điểm để làm đẹp tần suất.
+
+H1 xác nhận swing bằng 2 nến phải được so với bản nới còn 1 nến phải; cả hai
+chỉ dùng nến đã đóng. Không lọc điểm/tier. Sweep trước entry được so sánh
+bắt buộc và chỉ ghi nhận; không dùng lookahead để tạo hướng hoặc vùng SL.
+
+Chưa bộ nào đạt đầy đủ: 0/78. Bộ tín hiệu nới rộng nhất có 7,74 cơ hội/ngày,
+92% ngày đủ ba cơ hội; sau khớp và các giới hạn tài khoản, stress cao nhất
+chỉ 18,06% ngày đủ ba lệnh. R stress cao nhất −0,01361R/tháng và vốn giảm 9,32%.
+Không chọn mô hình chạy thật dựa trên bảng xếp hạng này. Mọi ngày zero do thiếu
+setup hoặc cạn khoảng risk tới sàn đều giữ trong mẫu, gồm hai ngày biên một phần.
+
+R/lệnh, quý/năm dương và khoảng thống kê đều tham khảo. Margin, dữ liệu trống,
+vượt dự phòng swap và vị thế cuối kỳ báo riêng ở độ tin cậy, không nhập vào
+cổng số học. Margin đã được hiệu chỉnh để tính cả vị thế thoát trong nến;
+trades/equity/kết quả mục tiêu gốc giữ nguyên và lưu được đối chiếu.
 
 Thiết kế để cùng chỉnh tiếp:
 `specs/2026-10-07-h1-structure-m5-zone-risk-design.md`.
