@@ -29,8 +29,21 @@ directionalmomentum12/72ATR,efficiency12,NYsin/cos/cash,h1aligned/opposed/unavai
 directionlong. Any72requiredTRgap/missingATR/invalidzone/context makes unavailable.
 No prediction features from entryhigh/low/close/currentspread or futureoutcome.
 
+Exact formulas: zoneage=`log1p(age_seconds/300)`; directional momentum12/72
+is signed close-to-close move over12/72five-minute intervals divided by closed ATR;
+efficiency12 is absolute12-interval close move divided by sum of absolute individual
+close moves, or0 if no travel. Inversion close-location is `(close-low)/(high-low)`
+forlong, `(high-close)/(high-low)` forshort, or0.5 forzero range. H1unavailable is
+explicitonehot; unannotated/unknownstatus is rejected, not encoded as neutral.
+Tier confidence remains descriptive with correlated opportunities and reused history.
+
 Train ridge expectedR on independent opportunity episodes with reliable outcomes,
-excluding uncertain/reserve-breached labels. Each label includes its original
+excluding uncertain/reserve-breached labels.
+The existing `fit_temporal_ridge` rejects uncertainty but does not itself reject
+financing-reserve breaches: the new label producer must explicitly exclude cases
+where `financing_points > financing_reserve_points + 1e-9`, matching account code.
+Keep rejected label IDs/reasons; this restriction must never remove entry forecasts.
+Each eligible label includes its original
 entry/exit/deadline. At each quarter, use only labels whoseexit AND predeclareddeadline
 are strictly before decisionminus24h. Training windows12/24months/expanding;
 penalties10/100/1000;minimum100labels. Standardization/coefficients/tierquantiles
@@ -41,7 +54,12 @@ Firstpredictiondecision2022-10-06T17:20UTCafterone-yearinitial training. Thenqua
 refitsatJan/Apr/Jul/Oct00UTC. Evaluation ends2026-10-06T17:20UTC,48months; denominator
 observed cash market dates in that exact evaluation interval including zero days,
 explicit partial endpointdiagnostic. Keep5-year source fortraining anddeclare48-month
-goal conversion, never divide evaluated4-yearRby60. Both costs: historicalspread and
+goal conversion, never divide evaluated4-yearRby60.
+Observed evaluation denominator verified from source:1,034cashdates, including
+the partial endpointdates (32cashbars first,46last). Required1,034–2,068accepted
+trades; minimum144R anddesired240R in48months. Retain separate diagnostic
+excluding both partial endpoints; do not substitute it into the declared main gate.
+Both costs: historicalspread and
 stress+2spread/+1slippageperfill,commission0;1%risk,nextopen,oneposition,flat16NY,
 margin4%/swapcurrentproxy. Fullaccount/frequency/monthly/data gates atbothcosts.
 
