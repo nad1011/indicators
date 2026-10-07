@@ -79,6 +79,13 @@ Một remedy đúng cần lịch broker riêng được công bố trước entr
 NYSE calendar chỉ có thể làm một bộ lọc riêng khai báo trước, không chứng minh giờ CFD.
 Đợt này giữ nguyên calendar và tất cả gap-affected trades.
 
+Đã kiểm tra [trang giờ/lịch NYSE](https://www.nyse.com/trade/hours-calendars)
+và [The5ers asset specifications](https://the5ers.com/asset-specifications/) ngày07/10/2026.
+NYSE hiện hiển thị2026–2028, không xác minh các case2023–2025. Trang The5ers nêu
+thông số có thể đổi và cần kiểm tra platform; nguồn vừa đọc không cung cấp lịch CFD
+lịch sử. URL thử `/holiday-schedule/` trả404. Snapshot/fetch logs dưới
+`reports/nas100/session-calendar-research/`; không dùng trang hiện tại làm lịch quá khứ.
+
 ## Artifact và kiểm tra
 
 ```powershell
