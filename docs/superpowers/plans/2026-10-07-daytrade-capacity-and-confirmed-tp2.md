@@ -1,0 +1,29 @@
+# Daytrade capacity and confirmed TP2 plan
+
+Use executing-plans inline under existing autonomous research authorization.
+Spec: `../specs/2026-10-07-daytrade-capacity-and-confirmed-tp2.md`.
+
+- [x] Add `indicators.daytrade_capacity.account_goals(result, observed_days, months)`;
+  TDD1–6/day edges, no relaxation of floor/monthly/costcertainty. Existing hashed
+  gates unchanged. `tests/test_daytrade_capacity.py`:2tests REDmissingmodule→GREEN.
+- [x] Prepare `scripts/reclassify_daytrade_capacity.py`: five immutableboards,
+  saved inputhashes, separate capacityboards/review, no fill changes. Execute only
+  when running supportedgrid finishes; audit originalgrid underoriginaldeclaredgates.
+- [ ] Complete currentgrid/audit/report, apply separatelyreclassified1–6/day results,
+  inspect reportcharts/tables/links desktopmobile, update evidence and localcommit.
+- [ ] TDD `indicators.confirmed_tp2.funded_population(decisions, selected_ids,
+  series,spec,cost,management,swap,*,hours,flat_hour)` integration: supportedTP2
+  targetsfromexecutedentry, originalpermissions, chronologicaldelayedentries,
+  declaredholdinglimit and noonflat. Reuse prepare/selection unchanged.
+- [ ] Add `scripts/run_confirmed_tp2_daytrade_search.py`: tenentries,3stops,
+  3body,3windows,3hold,4routes=3,240; declaration beforeoutcomes; knownweekday/
+  observeddaypermissions; allweekday00–16 denominator, exact costgate/stability.
+  Keep full selectedcandidate trades, never deduplicate riskpaths by oldsignatures.
+- [ ] IndependentSol producerreview; tests/lint, then run declaredgrid and persist
+  original/confirmation/execution/management decisions plus accountshortlists.
+- [ ] Audit actualresults, report latestconstraints and sessiondiagnostics without
+  doublecounting overlapping sessions, robustchecks only on genuinepromisingpaths.
+
+Review focus: no confirmationbody substitutedfororiginalbody; both clocks inside
+entrywindow; cutoffhours affect actual funded episodes; only predeclared eligible
+observeddates not outcome-based date exclusions; no peakDD acceptance regression.

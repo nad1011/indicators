@@ -86,3 +86,39 @@ minimum180R/desired300R,1,293–2,586 acceptedtrades. Historicalspread andstress
 frequency/monthly/data gates atbothcosts; every basicpasser gets stability. Only full
 combined promising paths justify freeze and additionalcost/delay/block/neighbor work.
 No Astra reviewers, orders or production tier/Pine changes. Goal remains active.
+
+## Completed supported grid and expanded capacity
+
+Simulation session23182 finished exit0:1,332configs including36fixedTP2controls;
+allpairedfill signatures distinct;775pass original1–2/day frequency,0passbasic/full.
+HigheststressR path `0114b6442ba8d8d43bca809b`: body>=1ATR, cash09:30–16,
+structuralstop×1.5, either support, N6, targetextension5R, lease12bars, trailing3bars
+after2R, defensiveBE. Grossinitialtarget2R; no unconditionalTP5 or earlyBE.
+Stress1,331trades/1.02939day/3.12859Rmonth, floorloss0.19845%, peakDD22.62514%.
+Historicalspread1,346trades/4.71297Rmonth, floorloss0.09185%. Threeuncertaintrades
+andthreereservebreaches atbothcosts prohibitselection;2024/2025slightlynegative.
+9shortlistpaths/23,745trades saved. Independentallaccount/ledgerSol audit currently
+running session49782; no finalauditPASS claimed yet.
+
+Usernowpermits5–6trades/day, roughly1–2persession. Interpret maximumaverage6,
+retain minimumaverage1 andzeroentrydays; sessioncountsdiagnostic, noforcedquota.
+Separatecapacityreclassificationof3,516configs acrossfive studies keeps alloriginal
+metrics/fills/declarations. Supportedgrid1,286frequency passers; allstudiesstill0full.
+Sol independenthash/arithmeticreviewPASSfor all3,516reclassifiedconfigs.
+Artifacts `reports/nas100/daytrade-capacity-six/`; supportedreportlinks separate
+`scoreboard_cap6.json`/`goal_review_cap6.json` and labels olddeclaration explicitly.
+
+Supportedreport `reports/nas100/supported-tp2-fixed-floor/report.html` generated;
+Edge1440desktop/390mobile7tables/2interactivecharts/1,332scatterpoints,cap6band,
+90%equityfloor,alllinks/dashboard/nooverflow/noJSerrorspassed. Sameentryfilter/stop/
+clock breakout/FVG/either comparisons explicitlyallowdifferentmanagementparams.
+242tests/Ruffclean withnew2capacity+3confirmedTP2integrationtests.
+
+Nextdeclareddesign adds10confirmationrules×3stop×3body×3entrywindow×3holding×
+4management=3,240configs. WindowsNYcash09:30–16/broad00–16/morning00–12;
+holding1/2/24h withpredeclaredflat16or12. Existingcausalconfirmation andsupportedTP2
+engines retained; supportbreakout/FVG/either alltested, targetextension4Rconditional.
+Originalmetadata/body/ATRfrozen, bothclockpermissions, delayedactualentrysort,
+allobservedweekday00–16datesdenominator1,293,capacity1–6. Nooutcome-basedclosure
+exclusions. NewproducerindependentSol pre-runreview noImportant/Critical;
+endpointexclusion diagnostic added followingminorreview. Gridnotrunyet.
