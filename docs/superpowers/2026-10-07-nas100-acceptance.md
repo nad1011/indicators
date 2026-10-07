@@ -1,5 +1,15 @@
 # NAS100 implementation acceptance
 
+## Active research requirements — user clarification
+
+The user now requires **at least 3R net average per month after modeled costs**,
+with **5R/month desired**, **1% account risk per accepted trade**, and
+**floating account drawdown no greater than 10%**. Over the five-year research
+window this means at least 180R, with 300R desired. An average is not a promise
+that every month reaches that amount. The earlier software acceptance and
+historical screening gates below do not establish achievement of this goal.
+Research remains active; approximately 0.6R/month is inadequate.
+
 Final: Ruling: Keep this plan's temporary `.superpowers/sdd/2026-10-07-nas100-implementation` workspace after automatic approval rejected its verified-path recursive cleanup as `blocked by policy` — no bypass attempted; acceptance record is already committed — cost if wrong: extra ignored scratch files remain on disk.
 
 The core, actual MT5 research, exhaustive report and localhost dashboard are implemented on `feature/nas100-research-core` in `C:/Dev/indicators`. Research implementation revision: `c8458c6169b48835104f9024f88891bb0217454b`. This is software acceptance with explicitly qualified data/performance evidence, not a profitability certification. Real Telegram testing remains deferred at the user's request.

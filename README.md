@@ -79,6 +79,11 @@ This uses the same closed-candle core and a durable notification outbox. Default
 
 ## Constrained method search
 
+The active user requirement is **minimum average 3R net/month after costs,
+desired 5R/month, at 1% risk per accepted trade and floating DD ≤10%**.
+The best current retrospective methods around0.6R/month fail this requirement.
+Earlier historical/stability pass labels describe narrower screening gates.
+
 `scripts/run_constrained_search.py` compares IFVG observation control and Sweep–MSS–IFVG filters/targets/time exits on the separately acquired five-year MT5 cache. Risk budget is fixed at 1% of current account equity, with broker lot rounding and declared execution/financing reserves. The 10% gate uses conservative floating-equity drawdown, not just closed-trade balance drawdown. A verified-current 4% notional margin proxy rejects unfinanceable full-risk entries. Gap/deadline/financing-reserve failures reject reliable acceptance.
 
 ```powershell
@@ -109,7 +114,13 @@ Initial-stop architecture compares 28 causal definitions in 672 combinations, yi
 
 Entry confirmation compares1,920 combinations (40closed-bar triggers×2stops×scores/windows/management). All5historical passers are immediate controls; waiting methods produce no newpasser. The best3waiting diagnostics have103–124stress trades/+23.16–23.67R, lowerwinrates and DD95=11.16–13.34%;sample/quarter stability remains weak.30cost/delay scenarios and6,000newbootstrap paths are retained;2controls explicitly reuse4,000previously reviewedpaths after exactfullsourceepisode fingerprint agreement. No promotion. See [confirmation results](docs/superpowers/2026-10-07-nas100-entry-confirmation-results.md), dashboard `entry-confirmation`; reproduce sequentially with `scripts/run_entry_confirmation_search.py`, `scripts/run_entry_confirmation_validation.py`, `scripts/build_entry_confirmation_report.py`.
 
+Conditional exit management evaluates1,800 routes+24fixedcontrols using completed-bar momentum/volatility/inversion-body context.714conditional/9control historicalpassers receive stability;235conditional/4control stableconfigs represent198distinctpaired paths. Topvolatility≥1.25 TP2/elseTP5sweep method gives165stress trades/+38.46R/DD7.68%,butdelayedcostscenarios lose160samplegate andDD95=12.16%. Highvolatilitybar3/elsebar7sweep keepssamplegate with+37.67R/DD7.69%,doublefriction+delay+15.86R/DD7.80%,butDD95=11.79%. No promotion.42execution scenarios,24neighbors,10,000newsequencepaths and4,000explicitlyreusedcontrolpaths reviewed. See [regime results](docs/superpowers/2026-10-07-nas100-regime-management-results.md), dashboard `regime-management`; reproduce `scripts/run_regime_management_search.py`, `scripts/run_regime_management_validation.py`, `scripts/build_regime_management_report.py`. Source manifests now include per-file hashes.
+
 `scripts/run_tier_calibration.py` separately tests567 expected-R filter configurations. It trains on independent opportunities with labels closed before the development cutoff and freezes model scaling, coefficients, score quantiles and the development-selected method before evaluating later outcomes. It exports models, exact training IDs, tier rankings, account statistics and trades under `reports/nas100/tier-calibration`. This is experimental prediction at executable entry, not a production tier replacement or win probability; the source history remains reused.
+
+Regime paired diagnostics are reproducible with `scripts/run_regime_paired_diagnostic.py`
+before `scripts/build_regime_management_report.py`. They compare shared entry IDs;
+their resampled R differences are not account drawdown simulations.
 
 ## Verify
 
