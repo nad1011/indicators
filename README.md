@@ -122,6 +122,17 @@ Regime paired diagnostics are reproducible with `scripts/run_regime_paired_diagn
 before `scripts/build_regime_management_report.py`. They compare shared entry IDs;
 their resampled R differences are not account drawdown simulations.
 
+Direct component selection compares2,310 component-gate configurations and168
+summed-score controls. The best eligible stress method uses MSSbody≥1ATR,
+sweeppenetration0.05–0.50ATR and H1aligned/neutral during NYcash;166trades produce
++47.91R/0.80R permonth/DD5.79%. Double added friction+delay gives162trades,
++27.50R/DD5.88%;DD95=10.25% in2,000opportunity-block paths,6.2%above10.
+No method reaches minimum3R/month. Reproduce sequentially with
+`scripts/run_component_selection_search.py`, `scripts/run_component_selection_validation.py`,
+`scripts/build_component_selection_report.py`; dashboard `component-selection`.
+See [component results](docs/superpowers/2026-10-07-nas100-component-selection-results.md).
+No promotion; source grids/stability/uncertainty and20shortlist paths retained.
+
 ## Verify
 
 ```powershell

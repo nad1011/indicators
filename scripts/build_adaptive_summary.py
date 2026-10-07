@@ -192,6 +192,7 @@ Chưa thay tier trong Pine hoặc bộ chấm điểm sản phẩm bằng mô h�
 <p id="stop-research"><a href="../stop-architecture/report.html">672 tổ hợp stop: sweep0,20 tăng R, DD10% chưa đạt</a></p>
 <p id="confirmation-research"><a href="../entry-confirmation/report.html">1.920 tổ hợp chờ entry: chưa cải thiện đối chứng</a></p>
 <p id="regime-research"><a href="../regime-management/report.html">1.800quy tắc thoát theo bối cảnh: tăngR nhẹ,DD10% chưa đạt</a></p>
+<p id="component-research"><a href="../component-selection/report.html">Lọc sweep/MSS:0,80R/tháng, chưa đạt3–5R</a></p>
 <h2>Phạm vi đã kiểm tra và bước tiếp theo</h2><p>Lượt quản lý lệnh: {main_space["count"]:,} cấu hình;
 {len(main_eligible)} đạt giới hạn lịch sử, {sum(x["provisional_stability_passed"] for x in main_eligible)} đạt thêm mốc ổn định tạm đặt.
 Mở rộng vùng trailing: {extended_space["count"]:,} cấu hình,
