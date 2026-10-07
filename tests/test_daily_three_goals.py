@@ -65,6 +65,12 @@ def test_open_position_prevents_complete_data_confidence_without_erasing_entries
     assert result["frequency"]["average"] == 3
 
 
+def test_account_return_remains_visible_without_adding_an_undeclared_hard_gate():
+    result = evaluate(account(return_pct=-0.01), {"a": 3, "b": 3, "c": 3}, 60, 2.25)
+    assert result["numerical_goals"]["passed"]
+    assert result["numerical_goals"]["account_return_pct"] == -0.01
+
+
 def test_daily_deficits_are_chronological_not_dictionary_insertion_order():
     counts = {"2026-10-05": 3, "2026-10-03": 2, "2026-10-02": 1, "2026-10-01": 3}
     result = evaluate(account(), counts, 60, 2.25)

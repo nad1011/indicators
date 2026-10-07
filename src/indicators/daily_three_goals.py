@@ -58,8 +58,6 @@ def evaluate(result, daily_counts, months, target_r):
         reasons.append("initial_equity_floor_breached")
     if result["total_r"] / months <= 6:
         reasons.append("average_net_r_not_above_six")
-    if result["return_pct"] <= 0:
-        reasons.append("nonpositive_account_return")
     if target_r <= 2:
         reasons.append("gross_target_not_above_two")
     if result["risk_budget_violations"]:
@@ -84,6 +82,7 @@ def evaluate(result, daily_counts, months, target_r):
             passed=not reasons,
             reasons=reasons,
             average_net_r_per_month=result["total_r"] / months,
+            account_return_pct=result["return_pct"],
             gross_target_r=target_r,
             initial_equity_floor_fraction=0.9,
             peak_drawdown_diagnostic_only=True,

@@ -238,3 +238,9 @@ regressions observed RED→GREEN. Targetedsuite21passed/Ruffclean.
 New `daily_three_goals` preserves old hashed gates. Tests cover strictmonthly/gross
 boundaries, zero-day counts, execution violations and separate confidence/advisory.
 Tasks2–6 remain pending; no new-strategy backtest or candidate promotion yet.
+
+Task1 review: existingSol checked1,000random arithmeticcases andold49hashes.
+Importantfinding: mandatorypositivecashreturn was not among user numericalgoals.
+Removedthatgate with observedRED→GREENregression; account_return_pct remains
+visible. Negativecashreturn still prevents claiming an economicallyfeasible
+method; numericalgoalpass is not promotion. Now18newtests/22targetedpassed.
