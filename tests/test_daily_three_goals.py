@@ -71,6 +71,13 @@ def test_account_return_remains_visible_without_adding_an_undeclared_hard_gate()
     assert result["numerical_goals"]["account_return_pct"] == -0.01
 
 
+def test_margin_exposure_affects_confidence_separately_from_numerical_goals():
+    result = evaluate(account(margin_breach_bars=1), {"a": 3, "b": 3, "c": 3}, 60, 2.25)
+    assert result["numerical_goals"]["passed"]
+    assert not result["data_confidence"]["passed"]
+    assert "margin_liquidation_unverified" in result["data_confidence"]["reasons"]
+
+
 def test_daily_deficits_are_chronological_not_dictionary_insertion_order():
     counts = {"2026-10-05": 3, "2026-10-03": 2, "2026-10-02": 1, "2026-10-01": 3}
     result = evaluate(account(), counts, 60, 2.25)

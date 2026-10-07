@@ -71,6 +71,8 @@ def evaluate(result, daily_counts, months, target_r):
     if deficient:
         reasons.append("days_with_fewer_than_three_entries")
     confidence_reasons = []
+    if result.get("margin_breach_bars", 0):
+        confidence_reasons.append("margin_liquidation_unverified")
     if result["uncertain_trades"]:
         confidence_reasons.append("unresolved_data_exposure")
     if result["risk_reserve_breaches"]:
