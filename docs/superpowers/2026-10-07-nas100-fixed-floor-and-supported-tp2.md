@@ -122,3 +122,17 @@ Originalmetadata/body/ATRfrozen, bothclockpermissions, delayedactualentrysort,
 allobservedweekday00–16datesdenominator1,293,capacity1–6. Nooutcome-basedclosure
 exclusions. NewproducerindependentSol pre-runreview noImportant/Critical;
 endpointexclusion diagnostic added followingminorreview. Gridnotrunyet.
+
+FinalindependentSol oldgridauditPASS: all2,664accounts,2,549,004executiondecisionrows,
+2,545,748opportunitymanagementledgers,18shortlistcostpaths/23,745trades. Eachsupport/
+defense/trail action reconstructs usingclosedbar evidence; executed-entryTP2,
+funded1%budget, floatingtrough, floor and gates match. Zero signaturescollide in
+either individualcostscenario orpairedgroups. This verifies causal/arithmetic
+consistency ofreusedhistory, notanindependentfreshvalidation orlivetradingguarantee.
+Reportrebuild links finalindependentaudit; Edge1440/390 recheckedPASS.
+
+Nextgridstarted aftercommit97e4318 withdeclaration/source49hashes savedbeforeoutcomes;
+livesession64514 mostrecent2160/3240, nofinaloutcomes yet. Do not restart. Prepared
+nextreportbuilder andSol auditonlyexecute aftergoal_review.json. Latestreportwording
+translates stabilityfailure labels, reportszeroentrydays/maxdaily, anddistinguishes
+averagecapacity6fromharddailycap. Goalactive; no candidate selected.

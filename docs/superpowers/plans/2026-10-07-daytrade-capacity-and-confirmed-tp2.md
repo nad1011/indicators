@@ -9,7 +9,7 @@ Spec: `../specs/2026-10-07-daytrade-capacity-and-confirmed-tp2.md`.
 - [x] Prepare `scripts/reclassify_daytrade_capacity.py`: five immutableboards,
   saved inputhashes, separate capacityboards/review, no fill changes. Execute only
   when running supportedgrid finishes; audit originalgrid underoriginaldeclaredgates.
-- [ ] Complete currentgrid/audit/report, apply separatelyreclassified1–6/day results,
+- [x] Complete currentgrid/audit/report, apply separatelyreclassified1–6/day results,
   inspect reportcharts/tables/links desktopmobile, update evidence and localcommit.
 - [x] TDD `indicators.confirmed_tp2.funded_population(decisions, selected_ids,
   series,spec,cost,management,swap,*,hours,flat_hour)` integration: supportedTP2
@@ -19,7 +19,7 @@ Spec: `../specs/2026-10-07-daytrade-capacity-and-confirmed-tp2.md`.
   3body,3windows,3hold,4routes=3,240; declaration beforeoutcomes; knownweekday/
   observeddaypermissions; allweekday00–16 denominator, exact costgate/stability.
   Keep full selectedcandidate trades, never deduplicate riskpaths by oldsignatures.
-- [ ] IndependentSol producerreview; tests/lint, then run declaredgrid and persist
+- [x] IndependentSol producerreview; tests/lint, then run declaredgrid and persist
   original/confirmation/execution/management decisions plus accountshortlists.
 - [ ] Audit actualresults, report latestconstraints and sessiondiagnostics without
   doublecounting overlapping sessions, robustchecks only on genuinepromisingpaths.
@@ -38,3 +38,10 @@ goal_review.json. Holding1/2/24h(flat12/16caps), nottheearlierinformal4hproposal
 Separatecap6independentauditPASS3,516configs/7,032accounts; originalsupportedreport
 7tables/2charts numericanddesktop/mobilePASS. Originalsupportedgridindependent
 auditsession49782 reached2184/2664, stillrunning, nofinalPASSclaimed.
+
+Originalsupportedaudit nowfinalPASS all2664accounts/2,549,004executiondecisions/
+2,545,748managementledgers/23,745trades; no collisions. Reportlinkupdated andbrowser
+rechecked. Newgrid64514 continues2160/3240, finalartifacts pending; preparedbuilder
+includesreadablefailurelabels, sessionoverlapandzerodays/maxdaily diagnostics.
+The runstep above marksstart only; finalfullgridaccount/ledger verification remains
+inlastuncheckedstep. No goalcompletionclaim.
