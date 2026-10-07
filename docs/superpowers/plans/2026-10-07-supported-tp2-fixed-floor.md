@@ -27,4 +27,9 @@ Engine/floor increment evidence: fullsuite237passed/Ruffclean;14supportedTP2 tes
 renew/expiry/gap/stopfirst/cost/budget checks. One fixture chronology correction
 made before production run; Decimal target arithmetic fixes a demonstrated one-tick
 floatloss. No Important/Critical findings. ReportfixedfloorEdge1440/3902tables/links/
-dashboardpassed.1,332 account grid is ready but has not yet run.
+dashboardpassed.1,332 account grid started aftercommit99a366a; declaration/sourcehashes
+saved before outcomes. Live session23182 reached300configs at checkpoint; no final
+scoreboard/goal_review yet. Poll this live handle, do not restart the simulation.
+Prepared reportbuilder `scripts/build_supported_tp2_report.py`; run only afterfinal
+artifacts. IndependentSol prepares `reports/nas100/supported-tp2-fixed-floor/independent_audit.py`;
+do not execute the audit until goal_review exists. Main must trigger reviewer whenready.
