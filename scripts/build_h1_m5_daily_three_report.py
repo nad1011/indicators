@@ -255,6 +255,7 @@ def main():
     · <a href="declaration.json">Rule khai báo trước khi chạy</a> · <a href="daily_deficits.json">Ngày thiếu lệnh</a>
     · <a href="monthly_results.json">Tháng/năm/quý (New York)</a>
     · <a href="statistical_advisory.json">Thống kê tham khảo, không phải cổng loại (UTC)</a></p>"""
+    body += '<p><a href="../h1-m5-entry-quality/report.html">Thử thêm 36 nhánh lọc entry</a></p>'
     page = f"""<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>{title}</title><style>body{{margin:0;background:#f3f5f9;color:#1c2c3f;font:16px/1.6 system-ui}}
     main{{max-width:1150px;margin:auto;padding:24px}}.notice{{background:#fff0ce;padding:18px}}
