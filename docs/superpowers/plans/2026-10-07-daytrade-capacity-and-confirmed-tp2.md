@@ -11,11 +11,11 @@ Spec: `../specs/2026-10-07-daytrade-capacity-and-confirmed-tp2.md`.
   when running supportedgrid finishes; audit originalgrid underoriginaldeclaredgates.
 - [ ] Complete currentgrid/audit/report, apply separatelyreclassified1–6/day results,
   inspect reportcharts/tables/links desktopmobile, update evidence and localcommit.
-- [ ] TDD `indicators.confirmed_tp2.funded_population(decisions, selected_ids,
+- [x] TDD `indicators.confirmed_tp2.funded_population(decisions, selected_ids,
   series,spec,cost,management,swap,*,hours,flat_hour)` integration: supportedTP2
   targetsfromexecutedentry, originalpermissions, chronologicaldelayedentries,
   declaredholdinglimit and noonflat. Reuse prepare/selection unchanged.
-- [ ] Add `scripts/run_confirmed_tp2_daytrade_search.py`: tenentries,3stops,
+- [x] Add `scripts/run_confirmed_tp2_daytrade_search.py`: tenentries,3stops,
   3body,3windows,3hold,4routes=3,240; declaration beforeoutcomes; knownweekday/
   observeddaypermissions; allweekday00–16 denominator, exact costgate/stability.
   Keep full selectedcandidate trades, never deduplicate riskpaths by oldsignatures.
@@ -27,3 +27,14 @@ Spec: `../specs/2026-10-07-daytrade-capacity-and-confirmed-tp2.md`.
 Review focus: no confirmationbody substitutedfororiginalbody; both clocks inside
 entrywindow; cutoffhours affect actual funded episodes; only predeclared eligible
 observeddates not outcome-based date exclusions; no peakDD acceptance regression.
+
+3confirmedTP2integrationtests REDmissingmodule→GREEN; fullsuite242passed/Ruffclean.
+ExistingSol pre-runreview noImportant/Critical; sourcehashchains/12,253annotations
+andnew1293denominator checked. Gridstartedaftercommit97e4318; livesession64514,
+latest1404/3240. Do not restart thisprocess. No fullgridoutcomeclaimyet.
+Prepared `scripts/build_confirmed_tp2_report.py`, independentSol pre-outcome review
+and `reports/nas100/confirmed-tp2-daytrade/independent_audit.py`; runonlyafterfinal
+goal_review.json. Holding1/2/24h(flat12/16caps), nottheearlierinformal4hproposal.
+Separatecap6independentauditPASS3,516configs/7,032accounts; originalsupportedreport
+7tables/2charts numericanddesktop/mobilePASS. Originalsupportedgridindependent
+auditsession49782 reached2184/2664, stillrunning, nofinalPASSclaimed.
