@@ -184,6 +184,14 @@ exact historical broker sessions remain unverified, and no trades are erased.
 
 ## Verify
 
+Direct IFVG temporal quality ranking adds540configurations (442distinct paired-cost
+paths),12all-raw controls and918purged quarterly models. Over48evaluationmonths,
+51configs reach1–2acceptedtrades/day but zero pass all constraints; highestmodel
+stressR0.521/month has only116trades, while the lowestDD among frequency-qualified
+paths is46.20%. No promotion. See [temporal results](docs/superpowers/2026-10-07-nas100-direct-ifvg-temporal-results.md).
+Reproduce `scripts/run_direct_ifvg_temporal_search.py`, then
+`scripts/build_direct_ifvg_temporal_report.py`; dashboard `direct-ifvg-temporal-quality`.
+
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m ruff check .
