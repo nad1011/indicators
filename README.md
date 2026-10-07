@@ -184,6 +184,14 @@ exact historical broker sessions remain unverified, and no trades are erased.
 
 ## Verify
 
+User clarification changes the risk gate to a fixed90% initial-capital equity floor
+(100k must remain≥90k including realized+floatingP&L); peak DD is diagnostic.
+Reclassified2,184dense configs still have no full daytrade passer. New management
+uses defaultexecuted-entryTP2, conditionalbreakout/FVG support for extension/trailing,
+and onlysweep/rejectionBE. Independent causal/numerical checks pass;1,332configuration
+simulation is in progress. See [fixed-floor and TP2 evidence](docs/superpowers/2026-10-07-nas100-fixed-floor-and-supported-tp2.md)
+and dashboard `funded-floor-audit`. Old tables retain their previously declared gates.
+
 Direct IFVG temporal quality ranking adds540configurations (442distinct paired-cost
 paths),12all-raw controls and918purged quarterly models. Over48evaluationmonths,
 51configs reach1–2acceptedtrades/day but zero pass all constraints; highestmodel
