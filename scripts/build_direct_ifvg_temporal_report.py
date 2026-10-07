@@ -310,7 +310,7 @@ Chưa có kết luận bảo đảm drawdown tương lai≤10%.</p><p>"""
     manifest.update(
         candidate_id=best["candidate_id"],
         evaluation_months=months,
-        performance_status="no_candidate_selected_pending_full_robustness",
+        performance_status="no_candidate_passes_full_daytrade_requirements",
     )
     path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     summary_path = ROOT / "adaptive-summary/report.html"
@@ -319,10 +319,15 @@ Chưa có kết luận bảo đảm drawdown tương lai≤10%.</p><p>"""
         summary = summary.replace(
             "<h2>Phạm vi đã kiểm tra",
             '<p id="direct-ifvg-temporal-quality"><a href="../direct-ifvg-temporal-quality/report.html">'
-            f"Xếp hạng IFVG:540 mô hình, {review['combined_historical_passers']} cấu hình đạt đầy đủ cổng lịch sử"
+            f"Xếp hạng IFVG:540 cấu hình, {review['combined_historical_passers']} cấu hình đạt đầy đủ cổng lịch sử"
             "</a></p><h2>Phạm vi đã kiểm tra",
         )
         summary_path.write_text(summary, encoding="utf-8")
+    elif "Xếp hạng IFVG:540 mô hình" in summary:
+        summary_path.write_text(
+            summary.replace("Xếp hạng IFVG:540 mô hình", "Xếp hạng IFVG:540 cấu hình"),
+            encoding="utf-8",
+        )
     print("DIRECT_TEMPORAL_REPORT_READY", len(board), len(shortlist))
 
 

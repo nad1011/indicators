@@ -3,7 +3,8 @@
 No method meets the user's combined constraints. The declared 540 model configurations
 produce 442 distinct paired-cost account paths. Twelve all-raw controls bring the total
 to 454 paths. Fifty-one configurations satisfy average 1–2 accepted trades per observed
-market day at both costs. Zero pass the basic account or combined daytrade gates.
+market day at both costs. Zero pass the basic account or combined daytrade gates
+at both costs. Historical-spread alone has two basic account passers; stress has none.
 
 Requirements remain: 1% cost-budgeted risk per trade, lots rounded down, floating account
 drawdown ≤10%, average 1–2 accepted trades/day including zero days, minimum 3R net/month,
