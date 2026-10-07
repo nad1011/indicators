@@ -68,6 +68,14 @@ def main():
         )
     controls = [r for r in board if r["config"]["entry_rule"]["mode"] == "immediate"]
     examples.append(("Vào ngay: R cao nhất", max(controls, key=lambda r: r["stress"]["total_r"])))
+    basic = [r for r in board if r["historical_passed"]]
+    if basic:
+        examples.append(
+            (
+                "Giữ sàn và dữ liệu chắc chắn: R cao nhất",
+                max(basic, key=lambda r: r["stress"]["total_r"]),
+            )
+        )
     qualified = [
         r
         for r in shortlist

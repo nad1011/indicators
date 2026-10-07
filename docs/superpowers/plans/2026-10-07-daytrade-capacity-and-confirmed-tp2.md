@@ -45,3 +45,17 @@ rechecked. Newgrid64514 continues2160/3240, finalartifacts pending; preparedbuil
 includesreadablefailurelabels, sessionoverlapandzerodays/maxdaily diagnostics.
 The runstep above marksstart only; finalfullgridaccount/ledger verification remains
 inlastuncheckedstep. No goalcompletionclaim.
+
+Newgrid64514 completedexit0:3240configs/324immediatecontrols,2218frequencypassers,
+14basicpassers,0full/stable,19shortlistaccounts/29030trades;higheststress2.96419Rmonth.
+Reportgenerated andEdge1440/390PASS6tables2charts3240points,links/dashboard/noerrors;
+SolreportnumericauditPASSpersisted. Singlewholegridauditsession47548 remainsrunning
+(432/6480latestreviewermessage), nofinalPASSclaimed. Do notrestartthat audit.
+
+Userasks listallrules andlet themadjustmethod/evaluation beforemoreexperiments.
+`../2026-10-07-rules-for-user-review.md` distinguishes usergoals, actualtradingrules,
+addedbasic/stability gates, simulatorassumptions andeditablefields. Twelveprevious
+supportedTP2configs meetnumericalgoals butdata/financinguncertainty rejects them;
+latestgrid0monthlypassersevenwithoutaddedstability. Optionaluserquestions pending
+about advisory-onlystability andwhichmethodcomponent toadjust. No nextgridstarted;
+existingreadonlyaudit continues. Goal remainsactive, notpaused/completed.
