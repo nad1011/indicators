@@ -2,6 +2,13 @@
 
 Goal active: minimum3R net average/month,desired5R/month,1%cost-budgetedrisk per
 acceptedtrade,floatingDD≤10%. Five years requires180R minimum/300R desired.
+User clarified afterthisgrid: daytrade averaging1–2acceptedtrades permarketday,
+zero-trade days allowed but includedindenominator. New frequencyoverlay finds
+1,293observedNYcashdates;leading166trades/1,293=0.128384/day;1,134zero-trade
+dates(87.703016%). All2,478componentconfigurations failthefrequencytarget.
+Exclude two partialboundarydates diagnostic:0.128582/day,still fails.
+This overridesanyrecommendation ofsparsemethods asmeetingthedaytradegoal.
+Artifact `reports/nas100/daytrade-frequency/`;noGPT-6Astra used fornewreviews.
 Previous reviewed study committed `5fe597e`; incumbent config and Pine unchanged.
 
 ## Declared design and exact execution

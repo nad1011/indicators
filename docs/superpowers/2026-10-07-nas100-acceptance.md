@@ -10,6 +10,15 @@ that every month reaches that amount. The earlier software acceptance and
 historical screening gates below do not establish achievement of this goal.
 Research remains active; approximately 0.6R/month is inadequate.
 
+The user additionally clarified that the strategy is for **day trading, aiming
+for 1–2 trades per market day**. Frequency must be measured over all observed
+open market sessions, including zero-trade days, rather than only days with
+accepted trades. Report average/day and percentage of zero-trade sessions.
+The user confirmed **average 1–2 trades/day, with zero-trade days acceptable**.
+Sparse 165–166-trade five-year candidates
+do not satisfy the day-trading requirement. Future review agents must not use
+GPT-6 Astra, per the user's explicit instruction.
+
 Final: Ruling: Keep this plan's temporary `.superpowers/sdd/2026-10-07-nas100-implementation` workspace after automatic approval rejected its verified-path recursive cleanup as `blocked by policy` — no bypass attempted; acceptance record is already committed — cost if wrong: extra ignored scratch files remain on disk.
 
 The core, actual MT5 research, exhaustive report and localhost dashboard are implemented on `feature/nas100-research-core` in `C:/Dev/indicators`. Research implementation revision: `c8458c6169b48835104f9024f88891bb0217454b`. This is software acceptance with explicitly qualified data/performance evidence, not a profitability certification. Real Telegram testing remains deferred at the user's request.

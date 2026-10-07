@@ -81,6 +81,9 @@ This uses the same closed-candle core and a durable notification outbox. Default
 
 The active user requirement is **minimum average 3R net/month after costs,
 desired 5R/month, at 1% risk per accepted trade and floating DD ≤10%**.
+Daytrade frequency must average **1–2 accepted trades per market day**, including
+zero-trade sessions (which are allowed). Current166tradecandidate averages only
+0.1284/day over1,293observedsessions;all2,478componentconfigs failthiscriterion.
 The best current retrospective methods around0.6R/month fail this requirement.
 Earlier historical/stability pass labels describe narrower screening gates.
 
@@ -132,6 +135,21 @@ No method reaches minimum3R/month. Reproduce sequentially with
 `scripts/build_component_selection_report.py`; dashboard `component-selection`.
 See [component results](docs/superpowers/2026-10-07-nas100-component-selection-results.md).
 No promotion; source grids/stability/uncertainty and20shortlist paths retained.
+
+Seven signal-architecture configurations compare560 methods; best eligible
+190stress trades/+50.12R/DD6.82% yields0.835R/month and0.147trades/observedday.
+All560fail1–2trades/day and3R/month. Reproduce `scripts/run_signal_architecture_search.py`,
+then `scripts/run_daytrade_frequency.py`, then `scripts/build_signal_architecture_report.py`.
+See [signal architecture results](docs/superpowers/2026-10-07-nas100-signal-architecture-results.md)
+and dashboard `signal-architecture`. No production signal changes or promotion.
+
+Broader NY00/02–16 sessions compare504 configurations,126meeting frequency in
+both costs. None passes account/combined goals; best frequency-qualified
+diagnostic1.009trades/day gives0.424R/month/DD51.12% with six uncertain outcomes
+and four financing-reserve breaches. No promotion. Reproduce
+`scripts/run_daytrade_session_search.py`, `scripts/build_daytrade_session_report.py`;
+see [daytrade session results](docs/superpowers/2026-10-07-nas100-daytrade-session-results.md)
+and dashboard `daytrade-sessions`.
 
 ## Verify
 

@@ -116,7 +116,7 @@ def main():
     )
     page = f"""<!doctype html><html lang="vi"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NAS100: phương pháp ưu tiên demo</title><style>
+<title>NAS100: chưa có phương pháp đạt mục tiêu daytrade</title><style>
 *{{box-sizing:border-box}}body{{margin:0;background:#101725;color:#e3edf7;font:16px/1.65 system-ui}}
 main{{max-width:1120px;margin:auto;padding:24px}}h1{{font-size:clamp(24px,4vw,36px)}}
 h2{{font-size:22px;margin-top:32px}}a{{color:#87d7fa}}.notice{{padding:18px;background:#263149;
@@ -128,9 +128,15 @@ td:first-child,th:first-child{{text-align:left}}.chart{{width:100%;min-width:0}}
 .compact table{{min-width:0}}
 code{{overflow-wrap:anywhere}}.small{{color:#b1c0d3;font-size:14px}}
 @media(max-width:650px){{main{{padding:16px}}.cards{{grid-template-columns:repeat(2,1fr)}}}}
-</style></head><body><main><h1>NAS100: tôi ưu tiên phương pháp nào?</h1>
-<p><b>Ưu tiên theo dõi demo bản TP {target}R, hòa vốn ở +{be}R, trailing {lookback} nến từ +{activation}R.</b>
-Đây là ứng viên tốt hơn trong nhóm đã thử. Chưa xác nhận rằng nó sẽ giữ drawdown dưới 10% trên dữ liệu mới.</p>
+</style></head><body><main><h1>NAS100: chưa có phương pháp đạt mục tiêu daytrade</h1>
+<div class="notice" id="current-requirements"><b>Chưa đạt yêu cầu hiện tại của bạn.</b>
+Mục tiêu: trung bình 1–2 lệnh/ngày thị trường mở, tối thiểu 3R ròng/tháng, mong muốn 5R/tháng,
+risk 1% mỗi lệnh và drawdown gồm lỗ đang mở ≤10%. Chấp nhận ngày không có setup tốt nhưng vẫn tính ngày đó.
+Bản đã khóa bên dưới chỉ {r['trade_count'] / 1293:.2f} lệnh/ngày và {r['total_r'] / 60:.2f}R/tháng
+trên lịch sử 5 năm. Nó không đáp ứng mục tiêu daytrade; giữ làm đối chứng nghiên cứu, chưa chọn để triển khai.
+<a href="../daytrade-sessions/report.html">Kết quả thử các phương pháp đủ tần suất</a>.</div>
+<p>Đối chứng đã khóa: TP {target}R, hòa vốn ở +{be}R, trailing {lookback} nến từ +{activation}R.
+Các kết quả và quy tắc dưới đây giúp so sánh thử nghiệm, không xác nhận giới hạn drawdown tương lai.</p>
 <div class="notice"><b>Giới hạn 10% đã đạt trên lịch sử, chưa đạt mức bảo đảm tương lai.</b>
 Trong 2.000 chuỗi lệnh stress lấy mẫu lại, {100 * boot["fraction_paths_above10pct"]:.1f}% chuỗi vượt 10%;
 drawdown ở phân vị 95% là {boot["drawdown_quantiles_pct"]["0.95"]:.2f}%.
@@ -143,7 +149,7 @@ Nếu yêu cầu là tuyệt đối không bao giờ vượt 10%, kết quả hi
 <div class="card">Số lệnh<strong>{r["trade_count"]}</strong></div></div>
 <p>Các số trên là <b>tổng 5 năm</b>, tương đương khoảng {r["total_r"] / 5:.1f}R/năm theo trung bình đơn giản.
 Chỉ khoảng {r["trade_count"] / 60:.1f} lệnh/tháng. Không phải +33R mỗi tháng và chưa phải lợi nhuận cao đều đặn.</p>
-<h2>Quy tắc để theo dõi demo</h2><ol>
+<h2>Quy tắc của đối chứng nghiên cứu</h2><ol>
 <li>Base Sweep → MSS → IFVG trên NAS100 M5; H1 phải cùng chiều, cho phép mua và bán.</li>
 <li>Chỉ nhận tín hiệu 09:30–16:00 giờ New York, tự đổi giờ mùa hè.</li>
 <li>Điểm tối thiểu {threshold} sau khi bỏ điểm thưởng SMT; không bắt buộc có phân kỳ SMT.</li>
@@ -193,6 +199,7 @@ Chưa thay tier trong Pine hoặc bộ chấm điểm sản phẩm bằng mô h�
 <p id="confirmation-research"><a href="../entry-confirmation/report.html">1.920 tổ hợp chờ entry: chưa cải thiện đối chứng</a></p>
 <p id="regime-research"><a href="../regime-management/report.html">1.800quy tắc thoát theo bối cảnh: tăngR nhẹ,DD10% chưa đạt</a></p>
 <p id="component-research"><a href="../component-selection/report.html">Lọc sweep/MSS:0,80R/tháng, chưa đạt3–5R</a></p>
+<p id="daytrade-research"><a href="../daytrade-sessions/report.html">Daytrade1–2lệnh/ngày: chưa qua lợi nhuận/DD</a></p>
 <h2>Phạm vi đã kiểm tra và bước tiếp theo</h2><p>Lượt quản lý lệnh: {main_space["count"]:,} cấu hình;
 {len(main_eligible)} đạt giới hạn lịch sử, {sum(x["provisional_stability_passed"] for x in main_eligible)} đạt thêm mốc ổn định tạm đặt.
 Mở rộng vùng trailing: {extended_space["count"]:,} cấu hình,

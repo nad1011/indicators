@@ -194,11 +194,17 @@ def main():
         full_html=False, include_plotlyjs=True, config=dict(responsive=True, displaylogo=False)
     )
     st = top["stress"]["stability"]
+    frequency_rows = read("daytrade-frequency", "shortlist_daily_counts.json")
+    freq = next(r for r in frequency_rows if r["study"] == folder and r["candidate_id"] == ids[0])
     body = f"""<p class="notice"><b>Kết luận: lọc thành phần cải thiện kết quả, nhưng chưa đạt3–5R/tháng.</b>
 Tốt nhất qua kiểm tra lịch sử:166lệnh,+47,91R trong5năm, tức0,80R/tháng, floatingDD5,79%.
 Yêu cầu của bạn là tối thiểu trung bình3R ròng/tháng, mong muốn5R; risk1%/lệnh,DD≤10%.
 Trong60tháng cần180–300R. Không cấu hình nào trong2.478cấu hình đạt yêu cầu mới.
 DD phân vị95 của ứng viên tốt nhất vẫn10,25%, nên giới hạn10% cũng chưa được xác nhận.</p>
+<p class="notice"><b>Yêu cầu daytrade mới: trung bình1–2lệnh/ngày thị trường mở.</b>
+Tính cả ngày không có setup, ứng viên chỉ{freq['average_trades_per_market_day']:.2f}lệnh/ngày
+trên{freq['observed_market_days']}phiên quan sát;{100 * freq['zero_trade_day_fraction']:.1f}%phiên không giao dịch.
+Nó cũng không đạt yêu cầu tần suất. Ngày không có setup tốt được chấp nhận, nhưng không bỏ ngày đó khỏi mẫu số.</p>
 <h2>Đã thử gì?</h2>{counts}
 <p>55bộ lọc empty/một/hai điều kiện ×7nhóm giờ/H1 ×2stop ×3chính sách=2.310tổ hợp;
 168đối chứng dùng tổng điểm0/55/60/65, bỏ bonusSMT. Các bộ lọc có thể tạo cùng đường giao dịch;
@@ -264,7 +270,7 @@ thêm vài điều kiệnthoát không đủ bù khoảngcách này. Nghiên c�
         ("bootstrap_results.json", "DD/provenance"),
     ]:
         body += f'<a href="{filename}">{description}</a> · '
-    body += '</p><p><a href="../regime-management/report.html">Đợt quản lý theo biến động</a></p>'
+    body += '</p><p><a href="../regime-management/report.html">Đợt quản lý theo biến động</a> · <a href="../daytrade-frequency/summary.json">Kiểm tra1–2lệnh/ngày</a></p>'
     render(
         folder,
         "Lọc sweep/MSS: cải thiện R, chưa đạt3–5R/tháng",
