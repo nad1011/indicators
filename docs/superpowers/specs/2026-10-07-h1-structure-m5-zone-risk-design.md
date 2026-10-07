@@ -122,6 +122,11 @@ vùng sau khi biết MAE/MFE. Ghi `stop_region_id`, `known_at`, biên vùng và 
 - Không dùng time-exit 1/2/24 giờ hoặc flat 12/16h để tối ưu lợi nhuận. Cần
   tính swap theo thời gian thực; dữ liệu kết thúc khi còn vị thế thì đánh dấu
   chưa giải quyết, không giả định đã chốt thắng hoặc xóa vị thế.
+- Helper `CandleSeries.executable_deadline()` cũ tự rút deadline về trước giờ
+  nghỉ quan sát, ngay cả khi `flat_hour=None`. Engine mới không được âm thầm
+  kế thừa cách đóng đó khi tuyên bố không ép đóng theo giờ. Giờ nghỉ không có
+  báo giá khác khoảng trống dữ liệu chưa biết; cần lưu phân loại và đánh dấu
+  floating P&L/gap/slippage đúng phạm vi dữ liệu.
 - Nếu không có ngày đóng tối đa thì phải có cách dự phòng financing khai báo
   trước entry; phí qua đêm không được dùng sau khi biết ngày thoát để sizing.
 - Giữ một vị thế làm đối chứng. Một vị thế giữ lâu có thể giảm số entry; báo
@@ -129,6 +134,14 @@ vùng sau khi biết MAE/MFE. Ghi `stop_region_id`, `known_at`, biên vùng và 
   bỏ qua thành một trong 3 lệnh/ngày.
 - Nhiều vị thế cần xác nhận tổng risk đồng thời, mô phỏng floating P&L tổng và
   margin tổng. Chưa tự bật pyramiding để ép đủ tần suất.
+- Cổng trước entry đề xuất: equity sau chi phí trừ lỗ stop dự kiến của các vị
+  thế đang mở và 1% risk dự kiến của lệnh mới vẫn phải ≥90% vốn ban đầu.
+  Khoản lỗ còn có thể phát sinh của vị thế mở tính từ giá mark hiện tại tới stop,
+  không trừ floating loss đã phản ánh trong equity thêm lần nữa. Khi không có
+  vị thế mở, cổng dùng equity hiện tại trừ risk ngân sách của lệnh mới. Thiếu
+  khoảng chịu lỗ thì bỏ entry, không hạ risk để ép đủ 3 lệnh. Cổng này kiểm bằng
+  thông tin tại quyết định; vẫn phải tính gap thực tế trong kết quả. Nó không
+  chứng minh sàn tuyệt đối khi thị trường mở gap vượt stop.
 
 ## 4. Cổng mục tiêu và chỉ số tham khảo
 
@@ -179,6 +192,28 @@ giao dịch của broker đã xác minh. Các tín hiệu không phải lệnh �
 Bằng chứng và hash nguồn lưu ở:
 `reports/nas100/h1-structure-design-review/prior_grid_screen.json` và
 `reports/nas100/h1-structure-design-review/raw_source_capacity.json`.
+
+Reviewer Sol đã tính độc lập từ bảng và đồng hồ tín hiệu, khớp cả histogram,
+danh sách ngày thiếu và hash nguồn. Bằng chứng:
+`reports/nas100/h1-structure-design-review/independent_prior_screen_audit.json`.
+
+Đường stress R cao nhất của đợt confirmed có 1.331 lệnh, trung vị giữ 75 phút,
+298 cơ hội bị overlap; 400 lần đóng do hỗ trợ hết hạn, 248 lần đóng theo giờ.
+Trong 570 lệnh lãi, 505 có R ròng <2; 36 trong số đó là BE, 469 là nguyên nhân
+khác. Có 42 lần TP có R ròng <2 do target gross và ngân sách chi phí.
+Không có partial fill. Đây là đối chiếu phương pháp **cũ**, chưa chứng minh sẽ
+cải thiện nếu bỏ đóng sớm. Khi người dùng chọn TP ròng/gross mới, engine phải
+kiểm đúng định nghĩa đó, không xóa các lệnh lãi nhỏ khỏi lịch sử để nâng R/lệnh.
+Bằng chứng: `reports/nas100/h1-structure-design-review/holding_cost_diagnostic.json`.
+Reviewer Sol đã đối chiếu độc lập tất cả nhóm nguyên nhân thoát và số lệnh,
+duration, overlap, R và swap proxy trong
+`reports/nas100/h1-structure-design-review/independent_holding_diagnostic_audit.json`.
+
+Giữ lệnh qua đêm cần tính cả swap. Proxy hiện tại đã khai báo là 3,575 điểm cho
+long và 3,438 điểm cho short mỗi rollover thường, thứ Sáu tính ba lần; chưa phải
+biểu phí lịch sử đã xác minh. Chọn thời gian giữ không giới hạn không cho phép
+sizing bằng phí đã biết sau khi lệnh đóng. Phí dự phòng và chính sách thiếu
+dữ liệu cuối kỳ phải được chốt trước chạy.
 
 ## 6. Trình tự sau khi định nghĩa được chốt
 

@@ -248,12 +248,12 @@ def main():
         ["Hành động", "Số lần", "Số lệnh có hành động"],
     )
     tiers = []
-    for tier in ["S", "A", "B", "C"]:
+    for tier in ["S", "A", "B", "C", None]:
         cohort = [t for t in primary if t["tier"] == tier and not t["outcome_uncertain"]]
         n = len(cohort)
         tiers.append(
             [
-                tier,
+                tier if tier is not None else "Chưa chấm tier",
                 n,
                 f"{100 * sum(t['net_r'] > 0 for t in cohort) / n:.1f}%" if n else "—",
                 f"{sum(t['net_r'] for t in cohort) / n:+.3f}R" if n else "—",
@@ -310,8 +310,10 @@ Stop và TP cũ được xử lý trước dấu hiệu của nến hiện tại
 ≥ 3R/tháng hoặc kiểm tra độ bền sau khi chọn phương pháp.</p>
 <h2>Tier gốc trong các lệnh tài khoản này</h2>
 {table(tiers, ["Tier gốc", "Lệnh có kết quả chắc chắn", "Thắng", "R/lệnh"])}
-<p>Bảng chỉ chứa lệnh chắc chắn của đường R cao nhất. Tier vẫn là phép chấm điểm gốc;
-tỷ lệ thắng riêng chưa đủ để kết luận tier A tốt hơn. Cần xét R ròng và mẫu đủ lớn.</p>
+<p>Bảng chỉ chứa lệnh chắc chắn của đường R cao nhất. Nguồn direct IFVG của đợt này
+chưa có điểm hoặc tier: các dòng A/S bằng 0 không phải bằng chứng rằng bộ lọc đã loại hết lệnh.
+Dòng “Chưa chấm tier” giữ các lệnh không có nhãn; tỷ lệ thắng riêng chưa đủ để kết luận
+tier A tốt hơn. Đợt này chưa đánh giá khả năng phân loại của tier.</p>
 <h2>Các đường đã lưu đầy đủ</h2>{table([cells(label(r["config"]), r, days, months) for r in shortlist], HEADERS)}
 <h2>Dữ liệu và giới hạn</h2>
 <p>Nguồn gồm 12.253 quan sát IFVG trong 60 tháng, 06/10/2021–06/10/2026.
@@ -344,6 +346,15 @@ ngoài mẫu độc lập hoặc bảo đảm sàn vốn tương lai.</p><p>"""
             "chưa là điều kiện bắt buộc. Đợt này mới thử giờ 06:00–16:00 hoặc 09:30–16:00 New York."
         )
     body += "</p><p>File local: execution_decisions.jsonl, management_decisions.jsonl.</p>"
+    body = (
+        '<p class="notice"><b>Đợt này dùng mục tiêu cũ:</b> ≥3R ròng/tháng, '
+        f'trung bình 1–{limit} lệnh/ngày và các cổng nghiên cứu đã khai báo. '
+        'Yêu cầu mới là &gt;6R/tháng, ít nhất 3 lệnh/ngày, cấu trúc H1, entry/stop vùng M5, '
+        'không TP từng phần; thời gian giữ không phải mục tiêu tối ưu. Phương pháp mới chưa được chạy. '
+        '<a href="../h1-structure-design-review/prior_grid_screen.json">'
+        'Đối chiếu số học với mục tiêu mới</a>: không cấu hình trong đợt này '
+        'vượt 6R/tháng ở cả hai mức chi phí.</p>'
+    ) + body
     body += '<p><a href="../funded-floor-audit/report.html">Giải thích sàn vốn cố định</a></p>'
     audit = ROOT / FOLDER / "independent_audit.json"
     if audit.exists():

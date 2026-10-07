@@ -59,3 +59,29 @@ supportedTP2configs meetnumericalgoals butdata/financinguncertainty rejects them
 latestgrid0monthlypassersevenwithoutaddedstability. Optionaluserquestions pending
 about advisory-onlystability andwhichmethodcomponent toadjust. No nextgridstarted;
 existingreadonlyaudit continues. Goal remainsactive, notpaused/completed.
+
+## Revised objectives and report clarification
+
+The user now requires >6R/month, at least3trades/day, full-positionTP>=2R,
+no partialTP, recentH1structure/M5entry and zone-basedM5stop. Fixed90%initial
+equity floor and1%currentrisk retained. MeanR/quarter/year/bootstrap thresholds
+become diagnostic. Frequency average-vs-each-day, net-vs-grossTP and BE predicates
+await clarification. Draftspec: `../specs/2026-10-07-h1-structure-m5-zone-risk-design.md`.
+No new grid or revised signal engine started pending those definitions.
+
+Read-only screen of4,572previousconfigs:0above6R/month atbothcosts; sourcecapacity
+and inputhashes independentlychecked bySol. These results do not validate the
+new H1strategy. Producers/declarations/fills unchanged; wholegridaudit47548
+continues underoriginaldeclaredgoals (latestreviewer3888/6480accounts).
+
+Bothreportbuilders now explicitly markoldgoals and linktheread-onlyscreen.
+Supportedreport includesmissing-tiercohort instead of silentlyshowingzeroA/S
+rows alone: the directIFVGsource hasempty scores andnulltier/total for all12,253
+signals. This is not evidence of zeroA/S opportunities undertheoriginalreducer.
+Reportrebuilds/Ruff/Edge1440+390 passed; confirmedreportarithmeticaudit refreshed.
+Supportedreportaudit refreshedPASS byexistingSol:17links/missing-tier1328certain
+trades/43.0%wins/+0.142meanR verified. Confirmed13links withold-goalnotice PASS.
+Holdingdiagnostic independentlychecked1331stressfills:469positivebelow2netR
+withoutBEexit,0partialfills; newexitconstraints neednewengine,notlabelchanges.
+Liveaudit47548 latest5400/6480accounts(25/30geometry), nofinding; stillpendingfinal.
+No newtestgrid.
