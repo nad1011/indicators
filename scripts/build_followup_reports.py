@@ -54,7 +54,7 @@ td,th{{text-align:left;padding:12px;border-bottom:1px solid #dde3eb;white-space:
 th{{background:#e1e9f3}}a{{color:#075db0;overflow-wrap:anywhere}}.small{{font-size:14px;color:#546274}}
 .chart{{width:100%;overflow:hidden}}@media(max-width:600px){{main{{padding:14px}}h1{{font-size:25px}}}}
 </style><main><h1>{title}</h1>
-<p><a href="../adaptive-summary/report.html">Ứng viên đã khóa</a> ·
+<p><a href="../adaptive-summary/report.html">Đối chứng đã khóa</a> ·
 <a href="../temporal-tiers/report.html">Hiệu chỉnh tier</a> ·
 <a href="../account-guards/report.html">Nghỉ sau thua</a> ·
 <a href="../unused-history-check/report.html">Dữ liệu chưa dùng</a></p>

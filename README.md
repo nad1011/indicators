@@ -103,7 +103,7 @@ The tier/steady-R investigation adds structure-based breakeven, closed-candle R/
 
 The next experiments are reproducible with `scripts/run_adaptive_extended.py` (1,296 trailing combinations), `scripts/run_scale_out_search.py` (720 partial-exit combinations), `scripts/run_adaptive_validation.py` (cost/delay scenarios and block-resampled account paths), and `scripts/build_adaptive_summary.py` (Vietnamese report). Run them in that order after the reviewed adaptive search. Partial exits use actual allocated broker lots, close only at the next open after a confirmed closing-price threshold, and preserve the original cost-reserved 1% risk denominator; floating equity includes realized partial proceeds plus remaining position value.
 
-The current preferred retrospective candidate has 165 stress trades, +33.35R / +37.50% over five years and 6.28% floating DD. It uses the previous score65/NY/H1 entry filter, TP5R, cost-covered BE after +0.5R and a seven-bar trailing stop after +1R with a 0.05R buffer. The frozen paper-observation configuration is [config/nas100-adaptive-forward-candidate.json](config/nas100-adaptive-forward-candidate.json). It does not enable terminal orders. Double added spread/slippage plus one M5 entry delay still produces +11.94R with 9.31% DD in this history. However, 19.55% of 2,000 retrospective block-resampled sequences exceed 10% DD; the live account ceiling is unproven. See [the research acceptance record](docs/superpowers/2026-10-07-nas100-adaptive-results.md) and local dashboard run `adaptive-summary`. Production tier changes and new forward observations remain outstanding.
+The frozen retrospective comparator has 165 stress trades, +33.35R / +37.50% over five years and 6.28% floating DD. Its 0.128 trades/day and 0.556R/month fail the user's daytrade frequency and monthly-return requirements; it is retained only as a research comparator. It uses the previous score65/NY/H1 entry filter, TP5R, cost-covered BE after +0.5R and a seven-bar trailing stop after +1R with a 0.05R buffer. The frozen configuration is [config/nas100-adaptive-forward-candidate.json](config/nas100-adaptive-forward-candidate.json). It does not enable terminal orders. Double added spread/slippage plus one M5 entry delay still produces +11.94R with 9.31% DD in this history. However, 19.55% of 2,000 retrospective block-resampled sequences exceed 10% DD; the live account ceiling is unproven. See [the research acceptance record](docs/superpowers/2026-10-07-nas100-adaptive-results.md) and local dashboard run `adaptive-summary`. Production tier changes and new forward observations remain outstanding.
 
 Follow-up research adds 567 temporally calibrated tier combinations and 9 controls, 3,240 full-risk account cooldown combinations, and a frozen-candidate check on previously unused July–September 2021 M5 history. Neither calibration nor cooldowns improves the leading candidate meaningfully; the new opportunity-block bootstrap has 19.45% of baseline paths above 10% DD. The unused earlier period yields only four stress trades (+0.24R), insufficient validation. See [the follow-up acceptance record](docs/superpowers/2026-10-07-nas100-tiers-and-guards-results.md). Reproduce with `scripts/run_temporal_tier_search.py`, `scripts/run_account_guard_search.py`, `scripts/run_guard_bootstrap.py`, `scripts/run_unused_history_check.py`, then `scripts/build_followup_reports.py`. Dashboard runs `temporal-tiers`, `account-guards`, and `unused-history-check` provide plain Vietnamese reports. The trading research goal remains open.
 
@@ -150,6 +150,18 @@ and four financing-reserve breaches. No promotion. Reproduce
 `scripts/run_daytrade_session_search.py`, `scripts/build_daytrade_session_report.py`;
 see [daytrade session results](docs/superpowers/2026-10-07-nas100-daytrade-session-results.md)
 and dashboard `daytrade-sessions`.
+
+Direct IFVG daytrade research returns to the user's FVG inversion opportunity
+branch without mandatory Sweep/MSS. It compares 360 configurations and three
+controls on 12,253 original observations. 120 configurations meet average
+1–2 trades/day in both costs; none passes the full account requirements.
+The best reported stress-R method has 1,432 trades, 1.108/day and 3.096R/month,
+but floating DD is 24.446% with three uncertain outcomes and three reserve breaches.
+It is rejected. Reproduce `scripts/run_direct_ifvg_daytrade_search.py`, then
+`scripts/build_direct_ifvg_report.py`; dashboard `direct-ifvg-daytrade`.
+See [direct IFVG results](docs/superpowers/2026-10-07-nas100-direct-ifvg-results.md).
+This is a research adaptation, not proven Pine position-lifecycle/feed parity.
+All history remains retrospective; no candidate is promoted.
 
 ## Verify
 
