@@ -205,8 +205,8 @@ Latest user objectives supersede those old thresholds: fixed90%initialequityfloo
 1%currentequity risk, >6R/month, at least3trades/day and full-positionTP>=2R without
 partialTP. RecentH1structure, M5IFVG/sweeps and zone-basedM5stops replace the old
 entry/stop architecture. Extra meanR/quarter/year/statistical thresholds become
-diagnostics. Frequencyaverage-vs-eachday, net-vs-grossTP and BEpredicate await
-clarification; the new method hasnotrun. See
+diagnostics. User clarified daily3 nearlymandatory, TP>2R beforefees and either
+BEpattern. Native implementation plan prepared; the new method hasnotrun. See
 [revised design](docs/superpowers/specs/2026-10-07-h1-structure-m5-zone-risk-design.md).
 Both reports now explicitly labeloldgoals. The directIFVG research source has
 empty scores and nulltiers, so its zeroA/S rows do not measure the original tier classifier.

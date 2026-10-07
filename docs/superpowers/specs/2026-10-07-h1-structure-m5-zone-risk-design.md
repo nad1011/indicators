@@ -1,6 +1,7 @@
 # IFVG theo cấu trúc H1, entry M5 và SL theo vùng
 
-Trạng thái: bản thiết kế để người dùng chỉnh; chưa triển khai hoặc chạy grid.
+Trạng thái: người dùng đã chốt ba lựa chọn ngày 07/10/2026; lập kế hoạch
+triển khai trên nhánh nghiên cứu, chưa chạy phương pháp mới.
 Thay thế mục tiêu cũ ≥3R/tháng và trung bình 1–6 lệnh/ngày. Giữ nguyên dữ liệu,
 khai báo và kết quả của các nghiên cứu trước; audit đã PASS theo rule cũ.
 
@@ -9,14 +10,17 @@ khai báo và kết quả của các nghiên cứu trước; audit đã PASS the
 - Risk ngân sách tối đa 1% vốn hiện tại mỗi lệnh, có chi phí và lot làm tròn xuống.
 - Equity sau phí, gồm realized và floating P&L, không dưới 90% vốn ban đầu.
 - Lợi nhuận ròng >6R/tháng; không đổi dấu > thành ≥.
-- Ít nhất 3 lệnh/ngày; cách tính theo trung bình hay từng ngày đang chờ trả lời.
-- TP toàn bộ vị thế từ 2R; không TP từng phần. BE là ngoại lệ bảo vệ lệnh.
+- 3 lệnh mỗi ngày gần như bắt buộc; ưu tiên số ngày có ≥3 lệnh đã khớp, không
+  chỉ trung bình. Được nới điều kiện tín hiệu để tăng cơ hội, không ép setup giả.
+- TP toàn bộ vị thế **>2R trước phí**, không đổi dấu > thành ≥. Đề xuất baseline
+  2,25R, so sánh 2,5R và 3R. Không TP từng phần. BE là ngoại lệ bảo vệ lệnh.
 - Chọn hướng theo cấu trúc H1 trong khoảng gần đây; entry IFVG ở M5 và chú ý
   quét thanh khoản trước entry.
 - SL nằm sau một vùng xác định: FVG, liquidity hoặc vùng đẩy giá M5; không nhân
   khoảng SL cũ với 1/1,5/2 để thay cho cấu trúc.
-- BE cần dấu hiệu quét liquidity hoặc pullback FVG mạnh khi đã trên 1R;
-  quan hệ OR/AND và ngưỡng áp dụng cho dấu hiệu quét đang chờ trả lời.
+- BE cần một trong hai dấu hiệu: quét liquidity/rejection **OR** pullback FVG
+  mạnh. Dùng định nghĩa đã trình bày: nến đóng từng đạt >1R trước khi cấp phép
+  BE; không BE tự động chỉ vì giá vượt ngưỡng.
 - Thời gian giữ không là mục tiêu cần tối ưu; không ép đóng mỗi ngày lúc 12/16h.
 - R/lệnh, quý/năm dương và độ chắc chắn thống kê là tham khảo, không loại cấu hình.
 - Không gửi lệnh MT5; không sửa Pine/tier production hoặc merge/push.
@@ -55,7 +59,8 @@ gắn yêu cầu sweep bắt buộc cho người dùng khi chưa được xác n
   xứng. Ghi nhận swing đối diện đã xác nhận tại lúc phá làm vùng bảo vệ.
 - Đóng phá vùng bảo vệ làm hướng mất hiệu lực; phá cấu trúc đối diện xác nhận
   hướng mới. Trạng thái trung tính/thiếu dữ liệu không cấp phép entry.
-- “Gần đây”: so sánh hiệu lực 4 hoặc 8 giờ từ nến H1 phá cấu trúc. Tuổi tính theo
+- “Gần đây”: so sánh hiệu lực 4/8/24 giờ từ nến H1 phá cấu trúc để đo tác động
+  nới thời hạn. Tuổi tính theo
   thời gian UTC thực, không chỉ số nến; phiên đóng không tự gia hạn context.
 - Gap chưa xác minh làm context không chắc chắn; không nối swing qua khoảng
   trống để khẳng định cấu trúc. Không thay cấu trúc bằng EMA50 cũ.
@@ -75,7 +80,9 @@ gắn yêu cầu sweep bắt buộc cho người dùng khi chưa được xác n
 
 - FVG ba nến đã đóng: long cần bearish FVG bị nến đóng phá biên trên; short
   cần bullish FVG bị nến đóng phá biên dưới. Hướng phải đồng thuận H1 tại entry.
-- Đề xuất tuổi FVG tối đa 6 hoặc 12 nến, thay vì mặc định 30 nến. Vùng giữ ID,
+- So sánh tuổi FVG tối đa 6/12/30 nến để có đối chứng nới thời hạn. Bộ quét giữ
+  nhiều vùng đang chờ độc lập, không làm mất vùng còn hợp lệ chỉ vì có FVG mới.
+  Vùng giữ ID,
   ngày tạo và ngày inversion; không tái sử dụng một inversion đã giao dịch.
 - So sánh vào giá mở nến sau inversion và retest biên IFVG có nến đóng lấy lại
   trong tối đa 3 nến. Context hết hạn, stop bị phá hoặc dữ liệu trống thì hủy
@@ -99,11 +106,11 @@ vùng sau khi biết MAE/MFE. Ghi `stop_region_id`, `known_at`, biên vùng và 
 
 ### TP, BE và trailing
 
-- TP toàn bộ vị thế; so sánh 2R và 3R. Tính R trước/sau chi phí chờ người dùng
-  chọn; nếu chọn ròng thì dùng ngân sách risk gồm phí làm mẫu số, cộng phí thoát
-  vào khoảng target. Không gọi TP giá 2R là bảo đảm lãi ròng 2R.
+- TP toàn bộ vị thế, so sánh 2,25/2,5/3R **gross**, tính từ giá khớp và SL ban
+  đầu. Làm tròn target ra ngoài để vẫn >2R; spread/slippage/commission/swap
+  trừ khi báo R ròng. Không đòi từng lệnh TP có R ròng >2.
 - Có hỗ trợ bằng phá cấu trúc M5 hoặc FVG tiếp diễn thì được kéo target lên 4R.
-  Thiếu hỗ trợ không tự động đóng lệnh dưới 2R. Bỏ cơ chế support-expiry exit cũ.
+  Thiếu hỗ trợ không tự động đóng lệnh sớm. Bỏ cơ chế support-expiry exit cũ.
 - Quét phòng vệ: long quét đỉnh liquidity biết trước rồi đóng xuống lại mức;
   short quét đáy rồi đóng lên lại mức. Mức có ID và thời điểm được biết.
 - Pullback FVG mạnh đề xuất: sau khi nến đóng từng đạt >1R, nến ngược có thân
@@ -111,11 +118,11 @@ vùng sau khi biết MAE/MFE. Ghi `stop_region_id`, `known_at`, biên vùng và 
   Đây là một định nghĩa để người dùng sửa, không suy diễn đã được đồng ý.
 - BE chỉ hiệu lực từ nến tiếp theo sau dấu hiệu đã đóng, bù phí thoát và phí
   giữ đã phát sinh/dự phòng. Không BE tự động chỉ vì vượt +1R. Stop không nới.
-- Trailing theo vùng thuận mới chỉ khi market hỗ trợ và có thể khóa ít nhất
-  mức lời 2R theo cách tính đã chọn. Nếu chưa có stop vùng hợp lệ tại ≥2R thì
+- Trailing theo vùng thuận mới chỉ khi market hỗ trợ và có thể khóa mức lời
+  >2R gross. Nếu chưa có stop vùng hợp lệ trên 2R thì
   giữ stop cũ hoặc BE hợp lệ; không trailing chốt thắng 0,5/1R.
 - SL và gap vẫn có thể làm lỗ; BE có thể âm khi gap/slippage vượt dự phòng.
-  Quy định TP≥2R không có nghĩa mọi lệnh đều thắng ≥2R.
+  Quy định TP>2R gross không có nghĩa mọi lệnh đều thắng >2R ròng.
 
 ### Giữ lệnh, chi phí và công suất
 
@@ -146,7 +153,7 @@ vùng sau khi biết MAE/MFE. Ghi `stop_region_id`, `known_at`, biên vùng và 
 ## 4. Cổng mục tiêu và chỉ số tham khảo
 
 Cổng số học mới: giữ sàn vốn, risk đúng ngân sách, >6R ròng/tháng, tần suất mới,
-không TP từng phần, TP đủ 2R theo định nghĩa đã chọn và quản lý đúng nguyên nhân.
+không TP từng phần, target >2R gross và quản lý đúng nguyên nhân.
 Kiểm cả spread lịch sử và stress, báo riêng kết quả mỗi chi phí. Không tiếp tục
 dùng `monthly_goal()` cũ ≥3R hoặc `account_goals()` cũ trung bình 1–6.
 
@@ -155,9 +162,9 @@ là tham khảo. Mọi tháng/năm vẫn được báo; chuyển về tham khả
 Độ đầy đủ dữ liệu, phí/margin và nhân quả thực thi báo riêng khỏi đạt số học;
 thiếu dữ liệu không được tự coi lệnh thắng chắc chắn hoặc kết luận live khả thi.
 
-Tạm giữ chẩn đoán trung bình 3–6/ngày theo mức tối đa trước đó; chưa tự coi số 6
-là giới hạn mới bắt buộc. Nếu người dùng chọn từng ngày ≥3, báo ngày thiếu trực
-tiếp; phương pháp không đạt thì không ép tạo setup giả.
+Trung bình 3–6/ngày giữ làm chẩn đoán theo trao đổi trước; không coi số 6 là
+trần bắt buộc mới. Ưu tiên từng ngày ≥3 và báo ngày thiếu trực tiếp; phương pháp
+không đạt thì không ép tạo setup giả.
 
 ## 5. Đối chiếu đọc lại dữ liệu cũ, không chạy lại mô phỏng
 
@@ -202,8 +209,8 @@ danh sách ngày thiếu và hash nguồn. Bằng chứng:
 Trong 570 lệnh lãi, 505 có R ròng <2; 36 trong số đó là BE, 469 là nguyên nhân
 khác. Có 42 lần TP có R ròng <2 do target gross và ngân sách chi phí.
 Không có partial fill. Đây là đối chiếu phương pháp **cũ**, chưa chứng minh sẽ
-cải thiện nếu bỏ đóng sớm. Khi người dùng chọn TP ròng/gross mới, engine phải
-kiểm đúng định nghĩa đó, không xóa các lệnh lãi nhỏ khỏi lịch sử để nâng R/lệnh.
+cải thiện nếu bỏ đóng sớm. Người dùng đã chọn TP>2R gross; engine mới kiểm đúng
+định nghĩa đó, không xóa các lệnh lãi nhỏ khỏi lịch sử để nâng R/lệnh.
 Bằng chứng: `reports/nas100/h1-structure-design-review/holding_cost_diagnostic.json`.
 Reviewer Sol đã đối chiếu độc lập tất cả nhóm nguyên nhân thoát và số lệnh,
 duration, overlap, R và swap proxy trong
@@ -224,17 +231,29 @@ dữ liệu cuối kỳ phải được chốt trước chạy.
    IFVG/retest, stop theo vùng, BE/pullback/TP và tổng floor của account.
 4. Đo công suất tín hiệu và overlap trước; không chạy grid lớn khi entry universe
    không đủ tần suất theo định nghĩa đã chốt.
-5. Chạy đối chứng TP2 đầy đủ, rồi các cách quản lý đã khai báo; lưu mọi fill, BE,
-   financing, rejected setup và tháng âm. Chỉ mở rộng khi kết quả đổi bước tiếp.
+5. Chạy đối chứng TP2,25 đầy đủ, rồi các cách quản lý đã khai báo; lưu mọi fill, BE,
+  financing, rejected setup và tháng âm. Chỉ mở rộng khi kết quả đổi bước tiếp.
 6. Kiểm lại độc lập bằng reviewer Sol hiện có, không GPT-6 Astra. Dữ liệu 5 năm
    đã được xem nhiều lần; không gọi kết quả chọn lại trên đó là ngoài mẫu mới.
 
-## 7. Các điểm cần người dùng làm rõ trước triển khai
+## 7. Cách triển khai các lựa chọn đã chốt
 
-- 3 lệnh/ngày theo trung bình hay từng ngày; có còn trần 6/ngày không?
-- 2R ròng hay gross; chấp nhận trailing khóa ≥2R với full position không?
-- Quan hệ hai dấu hiệu BE, áp dụng +1R và định nghĩa pullback FVG mạnh.
-- Định nghĩa H1 gần đây, vùng gốc đẩy M5 và các tuổi vùng/quét đề xuất ở mục 3.
-- Một hay nhiều vị thế đồng thời nếu thời gian giữ không bị giới hạn.
-- Dự phòng phí qua đêm khi không dùng hạn giữ lệnh; báo riêng dữ liệu chưa giải
-  quyết và các kịch bản xấu trước khi kết luận khả thi.
+- Lưu histogram số lệnh, ngày 0/1/2 lệnh, tỷ lệ ngày đạt ≥3 và số ngày thiếu;
+  primary gate vẫn yêu cầu từng ngày ≥3 để không âm thầm hạ yêu cầu. “Gần như”
+  báo bằng tỷ lệ liên tục, không tự biến thành ngưỡng 80/90/95% pass. Nếu chỉ
+  gần đạt thì trình mức thiếu cho người dùng, không gọi đã đạt đầy đủ.
+- Giữ ngày không có lệnh. Hai ngày biên không đủ thời gian quan sát báo riêng,
+  cả full interval và calendar-day interior; không bỏ ngày vì lệnh thua.
+- Nới theo 4/8/24h H1; 6/12/30 nến FVG; sweep bắt buộc hoặc chỉ ghi nhận;
+  không lọc thân inversion trong baseline rộng. H1 direction luôn có căn cứ.
+- Đối chứng một vị thế. Kế hoạch cho phép so sánh tối đa 2/3 vị thế sau khi
+  book vốn tổng đã kiểm đúng risk 1% từng entry, margin và floor tổng. Chưa
+  triển khai pyramiding qua helper một vị thế cũ.
+- Dự phòng chi phí giữ qua đêm theo 7 ngày lịch tiếp theo từ thời điểm entry,
+  không dựa vào ngày thoát tương lai; không dùng hạn này để đóng lệnh. Giữ
+  swap thực tế qua mọi rollover, báo vượt dự phòng riêng khỏi số học.
+- Giữ lệnh chưa thoát tại cuối dữ liệu trong open-position ledger và equity
+  mark-to-market. Không ép đóng để đủ thống kê, không xóa sau khi biết kết quả.
+- Sáu ngưỡng ổn định bổ sung đều thành tham khảo; báo độ tin cậy dữ liệu riêng.
+- Phương thức thực thi tiếp tục native trong nhánh hiện tại theo ủy quyền
+  nghiên cứu đã có; review qua Sol hiện có, không GPT-6 Astra.

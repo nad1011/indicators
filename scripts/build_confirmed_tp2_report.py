@@ -209,8 +209,9 @@ def main():
     body = f"""<p class="notice"><b>Đợt này kiểm mục tiêu cũ:</b> trung bình 1–6 lệnh/ngày,
 ≥3R ròng/tháng, TP giá 2R và các cổng dữ liệu/ổn định đã khai báo.
 Yêu cầu mới là &gt;6R/tháng, ít nhất 3 lệnh/ngày, cấu trúc H1, entry/stop vùng M5,
-không TP từng phần; thời gian giữ không phải mục tiêu tối ưu. Định nghĩa tần suất, 2R trước/sau phí
-và dấu hiệu BE mới còn chờ chốt; chưa chạy phương pháp mới.
+không TP từng phần; thời gian giữ không phải mục tiêu tối ưu. Người dùng đã chốt:
+ưu tiên 3 lệnh từng ngày, TP &gt;2R trước phí và BE dùng một trong hai dấu hiệu;
+chưa chạy phương pháp mới.
 <a href="../h1-structure-design-review/prior_grid_screen.json">Đối chiếu số học với mục tiêu mới</a>:
 không cấu hình trong đợt này vượt 6R/tháng ở cả hai mức chi phí.</p>
 <p class="notice"><b>{title}</b> {review["configs"]:,} cấu hình;

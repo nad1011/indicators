@@ -9,8 +9,10 @@ chuyển thành tham khảo. Phương pháp mới cần cấu trúc H1 gần đ�
 khoản trước entry M5, SL sau vùng FVG/liquidity/vùng đẩy giá M5 và BE có dấu
 hiệu quét thanh khoản hoặc pullback FVG mạnh khi đã trên 1R.
 
-Định nghĩa tần suất theo trung bình hay từng ngày, 2R trước/sau chi phí và
-quan hệ giữa hai dấu hiệu BE đang chờ làm rõ. Không dùng số pass của mục
+Người dùng đã chốt: 3 lệnh từng ngày gần như bắt buộc, được nới điều kiện entry;
+TP **>2R trước phí**; BE dùng **một trong hai** dấu hiệu. Kế hoạch mới dùng
+TP2,25 baseline, báo đầy đủ ngày thiếu 3 lệnh; không tự biến “gần như” thành
+ngưỡng pass 80/90/95%. Không dùng số pass của mục
 tiêu cũ để khẳng định đã đạt mục tiêu mới. Các mục 1–7 bên dưới mô tả chính
 xác các đợt **đã chạy**, không phải bộ rule mới đã được triển khai.
 
