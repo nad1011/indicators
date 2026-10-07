@@ -195,8 +195,21 @@ supportedTP2 configs meet frequency, none meets all requirements. Highest stress
 3.129R/month has three uncertain outcomes/reserve breaches and is not selected.
 See [fixed-floor and TP2 evidence](docs/superpowers/2026-10-07-nas100-fixed-floor-and-supported-tp2.md)
 and dashboards `funded-floor-audit`, `supported-tp2-fixed-floor`. Old tables retain
-their previously declared gates. NextconfirmedTP2 design declares3,240configs,
-broader hours,1/2/24h holds, and bothsupporttypes before new outcomes.
+their previously declared gates. ConfirmedTP2 completed3,240configs and a single
+Sol causal/numericalaudit of6,480costaccounts,367,590confirmationdecisions,
+5,671,704executiondecisions and5,670,036managementledgers.14basicpassers,0full;
+higheststress2.964R/month. Dashboard `confirmed-tp2-daytrade`; this is reused
+history, not fresh independent validation. No candidate selected.
+
+Latest user objectives supersede those old thresholds: fixed90%initialequityfloor,
+1%currentequity risk, >6R/month, at least3trades/day and full-positionTP>=2R without
+partialTP. RecentH1structure, M5IFVG/sweeps and zone-basedM5stops replace the old
+entry/stop architecture. Extra meanR/quarter/year/statistical thresholds become
+diagnostics. Frequencyaverage-vs-eachday, net-vs-grossTP and BEpredicate await
+clarification; the new method hasnotrun. See
+[revised design](docs/superpowers/specs/2026-10-07-h1-structure-m5-zone-risk-design.md).
+Both reports now explicitly labeloldgoals. The directIFVG research source has
+empty scores and nulltiers, so its zeroA/S rows do not measure the original tier classifier.
 
 Direct IFVG temporal quality ranking adds540configurations (442distinct paired-cost
 paths),12all-raw controls and918purged quarterly models. Over48evaluationmonths,

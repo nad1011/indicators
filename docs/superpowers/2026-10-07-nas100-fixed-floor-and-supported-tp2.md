@@ -136,3 +136,33 @@ livesession64514 mostrecent2160/3240, nofinaloutcomes yet. Do not restart. Prepa
 nextreportbuilder andSol auditonlyexecute aftergoal_review.json. Latestreportwording
 translates stabilityfailure labels, reportszeroentrydays/maxdaily, anddistinguishes
 averagecapacity6fromharddailycap. Goalactive; no candidate selected.
+
+## Confirmed TP2: final audit and changed requirements
+
+The confirmed producer completed all3,240configs; original audit47548 ran once
+and completedexit0. Sol checked all6,480costaccounts,367,590confirmationdecisions,
+5,671,704executiondecisions,5,670,036opportunitymanagementledgers and29,030saved
+shortlisttrades. Twelve bounded closed-prefixchecks supplement existingcausal
+engine evidence. Source49hashes unchanged; no Important/Critical findings.
+Artifact: `reports/nas100/confirmed-tp2-daytrade/independent_audit.json` PASS,
+2026-10-07T05:36:09.990557UTC. This checks reused-history arithmetic/causality,
+not fresh independent validation or funded-account protection in live markets.
+
+Under the original1–6average/≥3R declaration:2,218frequency passers,14basic,
+0full/stable,maximumstress2.964189495308126R/month. This does not establish a
+feasible method.3,213pairedfillsignatures represent3,240configs; no candidate
+account was dropped as a duplicate because fillidentity is not floatingriskidentity.
+
+The user now requires >6R/month, at least3trades/day, whole-positionTP>=2R,
+recentH1structure/M5IFVG and zone-basedSL; no partialTP. The added R/trade,
+quarter/year and statistical gates become advisory. Fixed90%initialequityfloor
+and1%currentequity risk remain. These supersede the old numericalgoals but do
+not rewrite prior declarations/fills. Across the1,332+3,240prior configurations,
+none exceeds6R/month atbothcosts even without additionalstabilitygates.
+
+The source directIFVG annotations are unscored: all12,253 haveempty score and
+nulltotal/tier. Supportedreport explicitly includes the missing-tiercohort;
+zeroA/S rows are not evidence of zeroA/S candidates undertheoriginalscoremodel.
+Both reports explicitly labeloldgoals and linkthenew read-only arithmetic review.
+Design: `specs/2026-10-07-h1-structure-m5-zone-risk-design.md`. Newmethod notrun;
+frequencyaverage-vs-eachday, net-vs-gross2R and BEpredicate needclarification.

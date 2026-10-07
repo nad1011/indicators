@@ -174,8 +174,9 @@ các kịch bản xử lý xấu, nếu bạn chọn hướng đánh giá đó.
 Đợt mới: 3.240 cấu hình, 2.218 đủ tần suất, 271 giữ sàn ở cả hai mức chi phí,
 14 qua cổng cơ bản, 0 đạt ≥3R/tháng ở cả hai mức chi phí. Cao nhất 2,964R/tháng;
 mẫu qua cổng cơ bản tốt nhất đạt 0,875R/tháng và 0,407 lệnh/ngày. Vì vậy bỏ sáu
-ngưỡng ổn định vẫn không làm đợt mới đạt mục tiêu 3R. Các số này đang được
-kiểm tra lại bằng audit toàn bộ lệnh.
+ngưỡng ổn định vẫn không làm đợt mới đạt mục tiêu 3R. Các số này đã khớp audit
+toàn bộ 6.480 đường tài khoản và 29.030 giao dịch shortlist, PASS theo rule cũ.
+Đây không phải xác nhận phương pháp H1/M5 hoặc mục tiêu >6R mới.
 
 ## 7. Hướng đề xuất để bạn chỉnh
 

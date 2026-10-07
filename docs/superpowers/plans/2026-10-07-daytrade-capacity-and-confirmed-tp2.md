@@ -21,7 +21,7 @@ Spec: `../specs/2026-10-07-daytrade-capacity-and-confirmed-tp2.md`.
   Keep full selectedcandidate trades, never deduplicate riskpaths by oldsignatures.
 - [x] IndependentSol producerreview; tests/lint, then run declaredgrid and persist
   original/confirmation/execution/management decisions plus accountshortlists.
-- [ ] Audit actualresults, report latestconstraints and sessiondiagnostics without
+- [x] Audit actualresults, report latestconstraints and sessiondiagnostics without
   doublecounting overlapping sessions, robustchecks only on genuinepromisingpaths.
 
 Review focus: no confirmationbody substitutedfororiginalbody; both clocks inside
@@ -85,3 +85,19 @@ Holdingdiagnostic independentlychecked1331stressfills:469positivebelow2netR
 withoutBEexit,0partialfills; newexitconstraints neednewengine,notlabelchanges.
 Liveaudit47548 latest5400/6480accounts(25/30geometry), nofinding; stillpendingfinal.
 No newtestgrid.
+
+## Final confirmed TP2 audit
+
+The single audit session47548 completedexit0 at2026-10-07T05:36:09.990557UTC.
+Artifact `reports/nas100/confirmed-tp2-daytrade/independent_audit.json` PASS:
+all3,240configs/6,480costaccounts;367,590confirmationdecisions,
+5,671,704executiondecisions,5,670,036opportunitymanagementledgers and29,030
+shortlisttrades. Twelve bounded confirmation-prefixcases supplement the earlier
+causalengine checks; do not describe this as exhaustive prefixreconstruction.
+3,213pairedfillsignatures remainnotfullfloatingpathidentity; no candidateaccount
+was deduplicated. Original49sourcehashes unchanged; noImportant/Critical findings.
+
+Oldgoalreviewexact:324immediatecontrols,2,218frequency passers,14basicpassers,
+0combined/combinedstable,maximumstress2.964189495308126R/month. Causal/numerical
+audit is complete; the usergoal remains unmet. The newH1/M5method hasnotrun.
+No originalproducer/audit restarted and no additionalparametergrid started.

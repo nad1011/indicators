@@ -2,7 +2,7 @@
 
 Trạng thái: bản thiết kế để người dùng chỉnh; chưa triển khai hoặc chạy grid.
 Thay thế mục tiêu cũ ≥3R/tháng và trung bình 1–6 lệnh/ngày. Giữ nguyên dữ liệu,
-khai báo và kết quả của các nghiên cứu trước; audit đang chạy kiểm rule cũ.
+khai báo và kết quả của các nghiên cứu trước; audit đã PASS theo rule cũ.
 
 ## 1. Yêu cầu đã xác nhận
 
@@ -171,7 +171,7 @@ Nguồn: `scoreboard.json`, `search_space.json` của hai đợt; 1.293 ngày, 6
 
 Không cấu hình cũ nào đạt mục tiêu mới dù bỏ các cổng thống kê. Bảng này chỉ
 đối chiếu số học; không kiểm chứng cấu trúc H1/SL theo vùng mới. Audit confirmed
-TP2 đang chạy tiếp trên declaration cũ, không được đổi nhãn thành audit rule mới.
+TP2 đã PASS trên declaration cũ, không được đổi nhãn thành audit rule mới.
 
 Trong các cấu hình đủ trung bình ≥3/ngày, tốt nhất ở stress vẫn âm: đợt supported
 −2,748965R/tháng, đợt confirmed −2,019876R/tháng. Vì vậy cần cải thiện lợi thế của
