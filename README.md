@@ -172,6 +172,16 @@ with five uncertain outcomes/reserve breaches; no promotion. Reproduce
 dashboard `direct-ifvg-risk-architecture`,
 [risk architecture results](docs/superpowers/2026-10-07-nas100-direct-ifvg-risk-results.md).
 
+Direct IFVG economics compares864 friction/closed-volatility configurations,
+with36 reference controls.490 meet frequency in both costs; all fail stress DD.
+Best reported stress R is3.251R/month/1.083trades perday/DD24.613%; minimumDD11.393%
+has0.488trades/day/0.887Rmonth. No promotion. Reproduce
+`scripts/run_direct_ifvg_economics_search.py`, `scripts/audit_direct_ifvg_sessions.py`,
+`scripts/build_direct_ifvg_economics_report.py`; dashboard `direct-ifvg-economics`.
+See [economics results](docs/superpowers/2026-10-07-nas100-direct-ifvg-economics-results.md).
+Five earlier reserve breaches cross synchronized holiday-like NAS100/SP500closures;
+exact historical broker sessions remain unverified, and no trades are erased.
+
 ## Verify
 
 ```powershell

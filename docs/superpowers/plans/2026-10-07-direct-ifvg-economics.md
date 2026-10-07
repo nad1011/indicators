@@ -19,10 +19,18 @@ transformed stop → explicit gate → existing episode/account simulator.
 
 ## Tasks
 
-- [ ] Verify/reuse reviewed snapshot and gate tests; implement driver with source
+- [x] Verify/reuse reviewed snapshot and gate tests; implement driver with source
       chain/grid declared before outcomes, per-stop features/permissions/ledgers.
-- [ ] Run864bothcostaccounts and36 exact control comparisons; fullcombinedgates,
+- [x] Run864bothcostaccounts and36 exact control comparisons; fullcombinedgates,
       stabilityalloldpassers andunique shortlisttrades.
-- [ ] Independent audit including gap/reserve explanation; punishment only for
+- [x] Independent audit including gap/reserve explanation; punishment only for
       fullcombinedpromisingpaths; plain Vietnamese report/docs, appropriate
       checks/browser/localcommit. Keep goalactiveuntil achieved.
+
+Evidence: all864stressDD>10%,490frequencyboth,zeroaccount/combinedpassers.
+Best R3.251R/month/DD24.613%;lowestDD11.393% at0.488trades/day/0.887Rmonth.
+GPT-6.1Sol full independent numerical/code/report review PASS, no Important/Critical.
+210 tests and Ruff pass; Edge desktop/mobile4tables16links, no errors/overflow.
+Audit5uncertaincases20crossstreamclosures,allprior72unknown0 andreserve0.
+No retrospective exclusions/calendar changes. Extra punishment not justified.
+Record: `../2026-10-07-nas100-direct-ifvg-economics-results.md`.

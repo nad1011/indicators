@@ -202,6 +202,7 @@ Chưa thay tier trong Pine hoặc bộ chấm điểm sản phẩm bằng mô h�
 <p id="daytrade-research"><a href="../daytrade-sessions/report.html">Daytrade1–2lệnh/ngày: chưa qua lợi nhuận/DD</a></p>
 <p id="direct-ifvg-research"><a href="../direct-ifvg-daytrade/report.html">IFVG trực tiếp: 1,11 lệnh/ngày và 3,10R/tháng, drawdown 24,45% nên bị loại</a></p>
 <p id="direct-ifvg-risk"><a href="../direct-ifvg-risk-architecture/report.html">Stop IFVG rộng hơn: 2,86R/tháng, drawdown13,79%, chưa đạt</a></p>
+<p id="direct-ifvg-economics"><a href="../direct-ifvg-economics/report.html">Lọc phí IFVG: 864 cấu hình, chưa đạt đầy đủ daytrade/R/DD</a></p>
 <h2>Phạm vi đã kiểm tra và bước tiếp theo</h2><p>Lượt quản lý lệnh: {main_space["count"]:,} cấu hình;
 {len(main_eligible)} đạt giới hạn lịch sử, {sum(x["provisional_stability_passed"] for x in main_eligible)} đạt thêm mốc ổn định tạm đặt.
 Mở rộng vùng trailing: {extended_space["count"]:,} cấu hình,
