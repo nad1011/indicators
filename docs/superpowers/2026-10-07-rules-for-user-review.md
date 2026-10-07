@@ -1,5 +1,47 @@
 # Các rule hiện tại để cùng chỉnh sửa
 
+## Cập nhật từ người dùng: thay thế mục tiêu cũ
+
+Ngày 07/10/2026, người dùng yêu cầu giữ sàn 90% vốn ban đầu và risk 1%,
+đổi mục tiêu thành **>6R ròng/tháng**, **ít nhất 3 lệnh/ngày**, TP toàn bộ vị
+thế từ 2R, không TP từng phần. R/lệnh, quý/năm dương và độ chắc chắn thống kê
+chuyển thành tham khảo. Phương pháp mới cần cấu trúc H1 gần đây, quét thanh
+khoản trước entry M5, SL sau vùng FVG/liquidity/vùng đẩy giá M5 và BE có dấu
+hiệu quét thanh khoản hoặc pullback FVG mạnh khi đã trên 1R.
+
+Định nghĩa tần suất theo trung bình hay từng ngày, 2R trước/sau chi phí và
+quan hệ giữa hai dấu hiệu BE đang chờ làm rõ. Không dùng số pass của mục
+tiêu cũ để khẳng định đã đạt mục tiêu mới. Các mục 1–7 bên dưới mô tả chính
+xác các đợt **đã chạy**, không phải bộ rule mới đã được triển khai.
+
+Thiết kế để cùng chỉnh tiếp:
+`specs/2026-10-07-h1-structure-m5-zone-risk-design.md`.
+
+## Điểm `total` và tier khác tổng lợi nhuận R
+
+Trong `src/indicators/scoring.py`, điểm chất lượng ban đầu có công thức
+`total = sweep + mss + smt + h1 + plan`, tối đa 100:
+
+| Nhóm | Cách cộng điểm | Tối đa |
+| --- | --- | ---: |
+| Sweep | Nguồn khác M5: 15, chỉ M5: 8; độ xuyên 0,05–0,5 ATR: 5, ngoài khoảng: 2; mức lấy lại ≥2/3 biên nến: 5, thấp hơn: 2 | 25 |
+| MSS | Thân ≥1 / ≥0,6 / ≥0,3 ATR: 15 / 10 / 5, nhỏ hơn: 0; thân/biên ≥0,7 / ≥0,5: 5 / 3, nhỏ hơn: 0; phá cấu trúc ≥0,1 ATR: 5, nhỏ hơn: 2 | 25 |
+| SMT | Có phân kỳ: 20; không có: 0 | 20 |
+| H1 | Cùng hướng: 15; trung tính: 5; khác trạng thái trên: 0 | 15 |
+| Plan | RR ≥2 / ≥1,5 / ≥1,2: 10 / 7 / 4; khoảng SL 0,5–2,5 ATR: 5, ngoài khoảng: 0 | 15 |
+
+Tier S: 85–100; A: 70–<85; B: 55–<70; C: <55. Đây là điểm heuristic,
+**70 điểm không có nghĩa xác suất thắng 70%**. Điểm thiếu SMT không được
+chia lại về thang 100. Nhãn A chưa chứng minh có lợi thế sau chi phí.
+H1 trong điểm này là bias của reducer cũ; không phải cấu trúc H1 mới mà
+người dùng vừa yêu cầu.
+
+Nguồn direct IFVG của hai đợt 1.332/3.240 cấu hình có `score={}`,
+`total=null`, `tier=null`: không chấm A/S và không lọc theo điểm. `total_r`
+trong bảng kết quả là tổng R ròng của các lệnh đã khớp, không phải điểm
+`total`. Pine `ifvg_entry_planner.pine` hiện cũng không chứa công thức tier
+trên; không được xem đây là chứng minh Pine và reducer đã đồng nhất.
+
 Đây là bản rà soát, chưa thay đổi rule chạy backtest. Bạn có thể sửa trực tiếp
 nội dung bên dưới hoặc trả lời trong chat. Các kết quả cũ giữ nguyên khai báo.
 
