@@ -163,6 +163,15 @@ See [direct IFVG results](docs/superpowers/2026-10-07-nas100-direct-ifvg-results
 This is a research adaptation, not proven Pine position-lifecycle/feed parity.
 All history remains retrospective; no candidate is promoted.
 
+Direct IFVG stop/exit architecture adds 420 unique configurations and two prior
+fingerprint reference controls. 207 configurations meet average 1–2 trades/day
+in both costs; all fail the 10% stress floating-DD gate. Widening the original
+stop to 1.5 times gives 1,299 stress trades, 1.005/day, 2.865R/month and 13.792% DD
+with five uncertain outcomes/reserve breaches; no promotion. Reproduce
+`scripts/run_direct_ifvg_risk_search.py`, `scripts/build_direct_ifvg_risk_report.py`;
+dashboard `direct-ifvg-risk-architecture`,
+[risk architecture results](docs/superpowers/2026-10-07-nas100-direct-ifvg-risk-results.md).
+
 ## Verify
 
 ```powershell
