@@ -21,6 +21,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+research = [
+    "ijson>=3.3,<4",
+]
 bot = [
     "MetaTrader5>=5.0.45",
 ]
@@ -36,6 +39,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 indicators = ["ui/*.html"]
+az03_mt5 = ["ui/*.html"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

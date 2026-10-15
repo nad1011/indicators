@@ -4,6 +4,7 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
+.superpowers/
 .tmp/
 .pip-tmp/
 pytest-cache-files-*/
@@ -15,3 +16,10 @@ data/raw/
 data/processed/
 reports/
 *.log
+
+# Local bot credentials and durable execution state belong outside source control.
+telegram-config.json
+telegram.sqlite*
+AZ03-MT5/
+build/
+dist/

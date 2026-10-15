@@ -2,7 +2,7 @@
 
 Local Python research for **NAS100 Sweep → MSS → IFVG**, M5 signals, separate closed H1 context and SP500 SMT comparison. All sessions are allowed; only A/S (score >=70) are entry-eligible by default. Tier is a rule-based score, not a win probability.
 
-MT5 access is **read-only**. The former automated-order bot is retired and exits without importing MT5. Positions, orders and account history can be monitored; there are no trading controls. Telegram live testing remains deferred until the user supplies the bot account and destination.
+The research dashboard uses read-only MT5 access. The separate **AZ03 MT5 bot** supports authorized live NAS100 orders, a local control dashboard, selected manual-position BE management and Telegram notifications. See [AZ03 setup and operations](docs/az03-mt5-bot.md) for installation, controls and account safeguards. Its fixed TP is 2.25R; the local account configuration sets the cash risk per entry. Credentials and live account state stay outside Git in `%LOCALAPPDATA%\AZ03-MT5`.
 
 ## Setup
 
