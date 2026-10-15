@@ -1,0 +1,23 @@
+# AX review on user-selected AV02
+
+Eight initial RED→GREEN; malformeddirection/originalATR/futureformingextrema
+threeRED then strictvalidation;11supplied+6independent17PASS0.98s/Ruff.
+Fullsuite1555PASS20.26s/freshapproveddiagnostic/native69/qualityflags preserved.
+Independent8555/primary86358EXIT0, auditorSHA256:
+DB20DD528F21A765C83DF13BF3242CC881B65E8EC6AF4DE56F9B2B2AD8D683C8.
+Helper223ADA0AF65D25AD037BDB78373EAA25BF841628B1F932C99F281E093600E10B.
+44cycles79710paths415BE/native69/frozen189/raw129092M5/twoprefix/recursive
+40M5+958H1flags/fullfollowunion/token/ATR/priority/journals/AV02source22cycles/
+originalS04/allhash/export/accountarithmetic exact. No exclusions/simreruns.
+AX02 3.611R/33.547%/29.86entries/12positive/157empty; no observedfloor/
+actualmargin/plannedrisk/regional breach, realizedbudgetoverruns39 (control40).
+Worseprofit/wins/frequency/monthcoverage; no substitute forAV02,40%unmet.
+AX01exactAV02floor8999.77549 is accepted userbase-specifictinydeficit.
+Finalpublicationbrowser/review/primary/bindings pending; preserve actualevidence.
+
+Finalizer/browser78094EXIT0:46families178newprofiles4950cycles141574trades/
+312268dispositions675selections46filters92policycombos180rows169fixedTP/noJS.
+Finalreview81572/sequentialprimary51406EXIT0 unchangedauditorhash; allfive
+preservedoriginalmetadata/currentmanifestentries/metrics/declaration/frozen
+snapshotprovenance verifiedwithoutexclusions. Bindings+overviewmanifest verified.
+Currentfullsuite1555PASS20.26s/scopedRuff; AV02userselected/>40unmet explicit.

@@ -1,7 +1,8 @@
 """Plain trade journals and reconciled monthly account statements."""
 
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
+from dataclasses import asdict, is_dataclass
 from datetime import timedelta
 
 from indicators.domain import utc
@@ -13,6 +14,10 @@ def local_time(value):
 
 
 def trade_note(trade, config):
+    trade = trade.copy()
+    for key in ("setup", "costs"):
+        if is_dataclass(trade[key]):
+            trade[key] = asdict(trade[key])
     setup, detail = trade["setup"], trade["setup"]["details"]
     direction = "BUY" if setup["direction"] == "long" else "SELL"
     structure = detail.get("h1_structure", {})
@@ -24,6 +29,14 @@ def trade_note(trade, config):
         f"{setup['zone_low']:g}–{setup['zone_high']:g} lúc "
         f"{local_time(setup['inversion_time'])}. Entry ở open M5 kế tiếp."
     )
+    reclaim = detail.get("reclaim_evidence")
+    if reclaim:
+        entry_reason = (
+            f"H1 theo hướng {direction}; IFVG gốc {setup['zone_low']:g}–{setup['zone_high']:g} "
+            f"đảo chiều lúc {local_time(detail['parent_inversion_time'])}. "
+            f"Sau đó chờ pullback và nến M5 đóng reclaim mức {reclaim['reclaim_level']:g} "
+            f"lúc {local_time(reclaim['known_at'])}. Entry ở open M5 kế tiếp."
+        )
     if known:
         entry_reason += f" H1 xác nhận cấu trúc lúc {local_time(known)}."
     if setup.get("entry") is not None:
@@ -32,7 +45,11 @@ def trade_note(trade, config):
         )
     if structure.get("protected_level") is not None:
         entry_reason += f" Swing bảo vệ H1 ở {structure['protected_level']:g}."
-    if sweep:
+    if reclaim and reclaim["liquidity_sweep"]:
+        entry_reason += f" Nến xác nhận quét liquidity {reclaim['liquidity_level']:g} rồi phục hồi."
+    elif reclaim:
+        entry_reason += " Nến reclaim không quét liquidity mới; cấu hình này cho phép điều đó."
+    elif sweep:
         entry_reason += (
             f" Trước entry đã quét mức liquidity {sweep['level']['price']:g} "
             f"lúc {local_time(sweep['known_at'])}."
@@ -40,11 +57,26 @@ def trade_note(trade, config):
     else:
         entry_reason += " Không có sweep được ghi nhận trước entry; cấu hình này cho phép điều đó."
     region = trade["stop_region"]
-    anchors = {"ifvg": "IFVG", "sweep": "wick sweep", "origin": "vùng giá đẩy"}
+    anchors = {
+        "ifvg": "IFVG",
+        "sweep": "wick sweep",
+        "origin": "vùng giá đẩy",
+        "pullback": "vùng pullback đến nến xác nhận",
+        "regional": "vùng M5 đã biết",
+    }
     sl_reason = (
         f"SL sau {anchors.get(config['stop_mode'], config['stop_mode'])} "
         f"{region['low']:g}–{region['high']:g}; buffer {trade['buffer']:g} điểm."
     )
+    regional = detail.get("regional_evidence")
+    if config["stop_mode"] == "regional" and regional:
+        components = "; ".join(
+            f"{c['name']} {c['low']:g}–{c['high']:g}" for c in regional["components"]
+        )
+        sl_reason += (
+            f" Vùng gồm {components}. Buffer cấu hình {regional['buffer_atr']:g} ATR"
+            f" với ATR gốc {regional['original_atr']:g} điểm tại tín hiệu."
+        )
     tp_reason = f"TP toàn bộ {trade['initial_gross_rr']:.2f}R trước phí, tính từ giá entry thực tế."
     management = []
     for update in trade["management_updates"]:
@@ -98,6 +130,27 @@ def trade_note(trade, config):
     money_per_point = trade["planned_risk_money"] / trade.get(
         "budget_points", trade["gross_risk_points"]
     )
+    stop_risk = trade["gross_risk_points"] * money_per_point
+    reserve = trade["financing_reserve_points"] * money_per_point
+    profit_pct = pnl / trade["entry_equity"] * 100 if pnl is not None else None
+    exceeds = pnl is not None and -pnl > trade["entry_risk_budget_money"] + 1e-6
+    reserve_days = trade.get("financing_reserve_days", 7)
+    reserve_note = (
+        f"dự phòng {reserve_days} ngày phí giữ lệnh: {reserve:.2f} USD. "
+        if reserve_days
+        else "khối lượng không dự phòng phí giữ lệnh tương lai. "
+    )
+    risk_reason = (
+        f"Ngân sách 1% equity entry: {trade['entry_risk_budget_money']:.2f} USD. "
+        f"Rủi ro giá tại SL ban đầu: {stop_risk:.2f} USD; "
+        + reserve_note
+        + "Khối lượng tính trên SL cộng dự phòng và phí, làm tròn lots xuống. "
+        "SL kích hoạt theo giá, không đợi lỗ đủ 1% tài khoản."
+    )
+    if pnl is not None:
+        risk_reason += f" Profit thực tế: {profit_pct:+.2f}% equity lúc entry."
+    if exceeds:
+        risk_reason += " Lỗ thực tế vượt ngân sách 1%; sizing ban đầu không bảo đảm mức lỗ tối đa."
     best_close = max(prior_marks) * money_per_point if prior_marks else None
     worst_close = min(prior_marks) * money_per_point if prior_marks else None
     if outcome == "loss" and best_close is not None and best_close > 1e-8:
@@ -151,6 +204,13 @@ def trade_note(trade, config):
         entry_equity=trade["entry_equity"],
         risk_budget_money=trade["entry_risk_budget_money"],
         planned_risk_money=trade["planned_risk_money"],
+        planned_risk_pct=trade["planned_risk_money"] / trade["entry_equity"] * 100,
+        initial_stop_risk_money=stop_risk,
+        financing_reserve_money=reserve,
+        financing_reserve_days=reserve_days,
+        profit_pct_entry_equity=profit_pct,
+        loss_exceeds_budget=exceeds,
+        risk_reason=risk_reason,
         uncertain=trade["uncertain"],
         costs=dict(
             slippage_per_fill_points=trade["costs"]["slippage_points"],
@@ -167,6 +227,11 @@ def journal(result, config, start, end):
     month = first.year * 12 + first.month - 1
     months = []
     entered, closed, snapshots = defaultdict(list), defaultdict(list), {}
+    rejected = defaultdict(Counter)
+    for decision in result.get("entry_decisions", []):
+        if not decision["allowed"]:
+            label = utc(decision["decision_time"]).astimezone(NY).strftime("%Y-%m")
+            rejected[label][decision["reason"]] += 1
     for trade in trades:
         entered[trade["entry_month"]].append(trade)
         if trade["exit_month"]:
@@ -187,6 +252,25 @@ def journal(result, config, start, end):
             if not math.isclose(point["balance"], balance, abs_tol=1e-6):
                 raise ValueError(f"monthly balance mismatch {label}")
             equity, last_mark = point["equity"], local_time(point["time"])
+        no_entry_reason = None
+        if not entered[label]:
+            floor_count = rejected[label]["initial_floor_admission"]
+            if floor_count:
+                no_entry_reason = (
+                    f"Không mở lệnh: {floor_count} tín hiệu bị chặn vì ngân sách risk 1% "
+                    f"cộng rủi ro lệnh đang mở có thể vượt sàn vốn "
+                    f"{0.9 * result['initial_equity']:.2f} USD. "
+                    "Tài khoản chạy liên tục từ đầu dữ liệu, không reset mỗi tháng/năm."
+                )
+                other = sum(rejected[label].values()) - floor_count
+                if other:
+                    no_entry_reason += f" Ngoài ra có {other} lần từ chối vì điều kiện khác."
+            elif rejected[label]:
+                no_entry_reason = "Có tín hiệu nhưng không khớp lệnh: " + ", ".join(
+                    f"{reason} ({count})" for reason, count in sorted(rejected[label].items())
+                )
+            else:
+                no_entry_reason = "Không ghi nhận tín hiệu entry trong tháng này."
         months.append(
             dict(
                 month=label,
@@ -208,6 +292,8 @@ def journal(result, config, start, end):
                     for t in trades
                 ),
                 partial_month=label in (first.strftime("%Y-%m"), last.strftime("%Y-%m")),
+                entry_rejections=dict(rejected[label]),
+                no_entry_reason=no_entry_reason,
             )
         )
         month += 1
@@ -230,5 +316,6 @@ def journal(result, config, start, end):
             closed_trades=sum(t["exit_time"] is not None for t in trades),
             open_trades=sum(t["exit_time"] is None for t in trades),
             total_r=sum(m["profit_r"] for m in months),
+            losses_exceeding_budget=sum(t["loss_exceeds_budget"] for t in trades),
         ),
     )

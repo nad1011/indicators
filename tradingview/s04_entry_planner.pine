@@ -1,0 +1,1084 @@
+//@version=6
+indicator("AZ03 · S04 + Opening / M5", overlay=true, max_boxes_count=12, max_lines_count=36, max_labels_count=350, max_bars_back=200)
+// AZ03 port: required S04 / optional opening M5 protection + opening H1 consensus.
+// TradingView compile, realtime behavior and feed/account parity need validation.
+// Original S04 is archived in tradingview/archive/s04_entry_planner_v1.pine.
+// Bid/ask, spread history, money economics and physical SHA tie breaks differ by feed.
+// Fixed rules; cost inputs calibrate the paper account, never optimize the strategy.
+showH1 = input.bool(false, "Vùng H1", group="Hiển thị")
+showLiquidity = input.bool(false, "Liquidity đã sweep", group="Hiển thị")
+showSetup = input.bool(true, "Vùng setup đang xem", group="Hiển thị")
+showStatus = input.bool(true, "Trạng thái nhỏ", group="Hiển thị")
+showMarkers = input.bool(true, "Tam giác entry", group="Hiển thị")
+showDetails = input.bool(true, "Bảng chi tiết setup", group="Chi tiết setup")
+historyLimit = input.int(60, "Số setup lưu để xem lại", minval=20, maxval=120, group="Chi tiết setup")
+inspectHistory = input.bool(true, "Chọn lệnh trên chart", group="Chi tiết setup")
+selectedSetupTime = input.time(0, "Nến entry muốn xem", confirm=true, group="Chi tiết setup", tooltip="Chọn nến có tam giác bằng Reset points trong menu của indicator, hoặc kéo vạch thời gian khi indicator được chọn. Pine không nhận click trực tiếp vào tam giác. Tắt Chọn lệnh trên chart để xem tự động.")
+notifySetup = input.bool(true, "Setup xác nhận", group="Desktop alert")
+notifyEntry = input.bool(false, "Entry mô phỏng", group="Desktop alert")
+notifyBE = input.bool(true, "Cập nhật BE", group="Desktop alert")
+spreadInput = input.float(1.52, "Spread (điểm giá)", minval=0, group="Chi phí mô phỏng")
+moneyPoint = input.float(1.0, "USD / điểm / lot", minval=0.0001, group="Chi phí mô phỏng")
+lotStep = input.float(0.01, "Bước lot", minval=0.0001, group="Chi phí mô phỏng")
+minLot = input.float(0.01, "Lot tối thiểu", minval=0.0001, group="Chi phí mô phỏng")
+maxLot = input.float(100.0, "Lot tối đa", minval=0.0001, group="Chi phí mô phỏng")
+swapLong = input.float(3.575, "Swap long / ngày (điểm)", minval=0, group="Chi phí mô phỏng")
+swapShort = input.float(3.438, "Swap short / ngày (điểm)", minval=0, group="Chi phí mô phỏng")
+// Monthly paper balance matches the research study; it is not a broker account.
+float initialCapital = 10000.0
+float riskFraction = 0.01
+float targetR = 2.25
+float bufferATR = 0.25
+float marginRate = 0.04
+float tick = syminfo.mintick
+float spread = math.max(1.52, spreadInput)
+color bull = color.rgb(64, 170, 139)
+color bear = color.rgb(208, 112, 124)
+color neutral = color.rgb(137, 162, 194)
+if timeframe.period != "5"
+    runtime.error("AZ03 dùng chart M5. H1 được lấy tự động.")
+
+type HZone
+    int sign
+    float low
+    float high
+    int formed
+    int respected
+
+type Level
+    int side
+    float price
+    int index
+    int known
+    int expires
+
+type Sweep
+    int sign
+    float low
+    float high
+    float level
+    int index
+    int known
+    string source
+    int levelKnown
+
+type FZone
+    int sign
+    float low
+    float high
+    int index
+    int formed
+    int lowFormed
+    int highFormed
+
+type Block
+    int sign
+    float low
+    float high
+    float originLow
+    float originHigh
+    float level
+    float displacement
+    float atr
+    int index
+    int formed
+    int touched
+    int candle
+
+type Candidate
+    int sign
+    string source
+    int known
+    int formed
+    float low
+    float high
+    float regionLow
+    float regionHigh
+    float atr
+    float liquidity
+    int sweepKnown
+    string liquiditySource
+    int liquidityKnown
+    float sweepLow
+    float sweepHigh
+    float originLow
+    float originHigh
+    // Original source extrema are never refreshed by protective swings.
+    string evidence
+    int evidenceKnown
+    int structureKnown
+    int lowFormed
+    int highFormed
+    int protectionKnown
+    float protectionLow
+    float protectionHigh
+    int trendKnown
+    float trendFast
+    float trendSlow
+
+type Position
+    int sign
+    string id
+    int entered
+    float entry
+    float initialStop
+    float activeStop
+    float pendingStop
+    int pendingAt
+    float tp
+    float lots
+    float atr
+    float risk
+    bool earned
+    float regionLow
+    float regionHigh
+    float liquidity
+
+type RegionLock
+    float low
+    float high
+    string evidence
+    int entered
+    int structureKnown
+
+type ProtectPivot
+    int side
+    float price
+    int index
+    int centerOpen
+    int formed
+    int known
+    float legLow
+    float legHigh
+
+type OpeningRange
+    int start
+    int phase = 0
+    int count = 0
+    float low
+    float high
+    int lowFormed
+    int highFormed
+    float legLow
+    float legHigh
+
+// Presentation archive only. All primitive fields allow realtime varip updates.
+// Records never enter H1/M5 decisions, sizing, admission or alert gates.
+type SetupView
+    string id
+    int sign
+    string source
+    int barTime
+    int known
+    int formed
+    float zoneLow
+    float zoneHigh
+    float regionLow
+    float regionHigh
+    float atr
+    int h1Known
+    float h1Low
+    float h1High
+    string liquiditySource
+    int liquidityKnown
+    int sweepKnown
+    float liquidity
+    float sweepLow
+    float sweepHigh
+    float originLow
+    float originHigh
+    float referenceEntry
+    float entry
+    float evaluatedOpen
+    float initialStop
+    float activeStop
+    float pendingStop
+    float tp
+    bool entered
+    int entryTime
+    float equity
+    float riskBudget
+    float lots
+    string state
+    string denied
+    int beKnown
+    string beReason
+    int exitTime
+    float exitPrice
+    float pnl
+    int protectionKnown
+    float protectionLow
+    float protectionHigh
+    int lowFormed
+    int highFormed
+    int trendKnown
+    float trendFast
+    float trendSlow
+
+f_round(float value, bool up) =>
+    (up ? math.ceil(value / tick) : math.floor(value / tick)) * tick
+
+f_stamp(int clock) =>
+    str.format_time(clock, "yyyy-MM-dd'T'HH:mm:ss'Z'", "UTC")
+
+f_id(int clock, int sign, string source, string kind) =>
+    "az03-v1:" + syminfo.tickerid + ":" + str.tostring(clock) + ":" + str.tostring(sign) + ":" + source + ":" + kind
+
+f_candidate_id(Candidate c, string kind) =>
+    f_id(c.known, c.sign, c.source, kind) + ":" + str.tostring(c.formed) + ":" + str.tostring(c.sweepKnown) + ":" + str.tostring(c.low, format.mintick) + ":" + str.tostring(c.high, format.mintick) + ":" + str.tostring(c.protectionKnown)
+
+f_merge_candidates(array<Candidate> candidates) =>
+    // One candidate per direction/close. IFVG first; earliest scanned zone wins.
+    // This declared ordering differs from Python SHA256 ties until platform parity.
+    array<Candidate> selected = array.new<Candidate>()
+    if array.size(candidates) > 0
+        for c in candidates
+            int existing = -1
+            if array.size(selected) > 0
+                for j = 0 to array.size(selected)-1
+                    if array.get(selected, j).sign == c.sign
+                        existing := j
+            if existing == -1
+                array.push(selected, c)
+            else if c.source == "IFVG" and array.get(selected, existing).source != "IFVG"
+                array.set(selected, existing, c)
+    selected
+
+f_event(string kind, string id, int clock, int sign, float entry, float sl, float tp) =>
+    '{"type":"' + kind + '","event_id":"' + id + '","direction":"' + (sign == 1 ? "BUY" : "SELL") + '","source_utc":"' + f_stamp(clock) + '","entry":' + str.tostring(entry, format.mintick) + ',"sl":' + str.tostring(sl, format.mintick) + ',"tp":' + str.tostring(tp, format.mintick) + '}'
+
+f_send(array<string> events) =>
+    if barstate.isrealtime and array.size(events) > 0
+        // One batch per execution. varip stage guards below survive realtime rollback.
+        alert('{"version":"az03-v1","symbol":"' + syminfo.tickerid + '","timeframe":"M5","generated_utc":"' + f_stamp(timenow) + '","mode":"signal/paper account; manual execution","events":[' + array.join(events, ",") + ']}', alert.freq_all)
+
+f_finance(Position p, int clock) =>
+    int day = timestamp("UTC", year(p.entered, "UTC"), month(p.entered, "UTC"), dayofmonth(p.entered, "UTC") + 1, 0, 0)
+    float charge = 0.0
+    while day <= clock
+        int wd = dayofweek(day - 1, "UTC")
+        if wd >= dayofweek.monday and wd <= dayofweek.friday
+            charge += (p.sign == 1 ? swapLong : swapShort) * (wd == dayofweek.friday ? 3 : 1)
+        day += 86400000
+    charge
+
+f_profit(Position p, float quote, int clock) =>
+    (p.sign * (quote - p.entry) - f_finance(p, clock)) * p.lots * moneyPoint
+
+f_price(float value) =>
+    na(value) ? "—" : str.tostring(value, format.mintick)
+
+f_wrap(string detailText, int width) =>
+    string wrapped = ""
+    array<string> paragraphs = str.split(detailText, "\n")
+    for i = 0 to array.size(paragraphs)-1
+        if i > 0
+            wrapped += "\n"
+        int used = 0
+        for word in str.split(array.get(paragraphs, i), " ")
+            int length = str.length(word)
+            if used > 0 and used+1+length > width
+                wrapped += "\n"
+                used := 0
+            wrapped += (used > 0 ? " " : "") + word
+            used += (used > 0 ? 1 : 0) + length
+    wrapped
+
+f_time(int clock) =>
+    na(clock) ? "—" : str.format_time(clock, "yyyy-MM-dd HH:mm", "UTC") + " UTC"
+
+f_find_record(array<SetupView> history, string id) =>
+    SetupView found = na
+    for record in history
+        if record.id == id
+            found := record
+    found
+
+f_selected_setup(array<SetupView> history, int requested) =>
+    SetupView selected = na
+    for record in history
+        // Only entry candles carry triangles. Do not substitute a nearby setup.
+        if record.entered and requested >= record.entryTime and requested < record.entryTime+300000
+            selected := record
+    selected
+
+f_new_record(Candidate c, int barTime, float reference, int hKnown, float hLow, float hHigh) =>
+    SetupView record = SetupView.new()
+    record.id := f_candidate_id(c, "entry")
+    record.sign := c.sign
+    record.source := c.source
+    record.barTime := barTime
+    record.known := c.known
+    record.formed := c.formed
+    record.zoneLow := c.low
+    record.zoneHigh := c.high
+    record.regionLow := c.regionLow
+    record.regionHigh := c.regionHigh
+    record.atr := c.atr
+    record.h1Known := hKnown
+    record.h1Low := hLow
+    record.h1High := hHigh
+    record.liquiditySource := c.liquiditySource
+    record.liquidityKnown := c.liquidityKnown
+    record.sweepKnown := c.sweepKnown
+    record.liquidity := c.liquidity
+    record.sweepLow := c.sweepLow
+    record.sweepHigh := c.sweepHigh
+    record.originLow := c.originLow
+    record.originHigh := c.originHigh
+    record.referenceEntry := reference
+    record.entry := reference
+    record.initialStop := f_round((c.sign == 1 ? c.regionLow : c.regionHigh)-c.sign*math.max(tick, bufferATR*c.atr), c.sign == -1)
+    record.activeStop := record.initialStop
+    record.tp := f_round(reference+targetR*(reference-record.initialStop), c.sign == 1)
+    record.state := "Chờ open kế tiếp"
+    record.entered := false
+    record.denied := ""
+    record.beReason := ""
+    record.protectionKnown := c.protectionKnown
+    record.protectionLow := c.protectionLow
+    record.protectionHigh := c.protectionHigh
+    record.lowFormed := c.lowFormed
+    record.highFormed := c.highFormed
+    record.trendKnown := c.trendKnown
+    record.trendFast := c.trendFast
+    record.trendSlow := c.trendSlow
+    record
+
+f_trim_records(array<SetupView> history, int limit) =>
+    while array.size(history) > limit
+        int removable = -1
+        for i = 0 to array.size(history)-1
+            if array.get(history, i).state != "Đang mở"
+                removable := i
+                break
+        // At most six records are open; limit is at least twenty.
+        if removable == 0
+            array.shift(history)
+        else if removable > 0
+            array.remove(history, removable)
+        else
+            break
+    array.size(history)
+
+f_record_exit(array<SetupView> history, Position p, string reason, float fill, int clock, float pnl) =>
+    SetupView record = f_find_record(history, p.id)
+    if not na(record)
+        record.state := reason
+        record.activeStop := p.activeStop
+        record.pendingStop := na
+        record.exitTime := clock
+        record.exitPrice := fill
+        record.pnl := pnl
+
+f_reason(SetupView record) =>
+    string reason = record.source == "IFVG" ? "M5 đóng xuyên mép IFVG theo hướng H1; có sweep trước entry." : record.source == "OB" ? "M5 retest rồi đóng lấy lại mép gần order block, nến cùng hướng; có sweep trước entry." : "Break đầu tiên của range 15 phút, thân ≥0,5 ATR; H1 đã đóng: giá/EMA20/hướng EMA20/EMA50 đồng thuận."
+    reason += record.source == "OPENING" ? "; swing M5 bổ sung khi có." : "; bắt buộc có swing M5 bảo vệ."
+    reason
+
+f_stop_reason(SetupView record) =>
+    string detailText = "Union SL " + f_price(record.regionLow) + "–" + f_price(record.regionHigh) + " gồm " + record.source + " " + f_price(record.zoneLow) + "–" + f_price(record.zoneHigh)
+    if record.source == "OPENING"
+        detailText += ", toàn bộ nến từ đầu range đến breakout"
+    else
+        detailText += ", sweep " + f_price(record.sweepLow) + "–" + f_price(record.sweepHigh)
+    if not na(record.originLow)
+        detailText += ", origin " + f_price(record.originLow) + "–" + f_price(record.originHigh)
+    if not na(record.protectionKnown)
+        detailText += ", toàn bộ đoạn swing M5 → entry " + f_price(record.protectionLow) + "–" + f_price(record.protectionHigh)
+    detailText += ". Buffer max(tick, 0,25 ATR gốc) = " + f_price(math.max(tick, bufferATR*record.atr)) + ". SL ban đầu " + f_price(record.initialStop) + "."
+    detailText
+
+f_outcome(SetupView record) =>
+    string detailText = record.state
+    if not na(record.pnl)
+        detailText += " · Lãi/lỗ mô phỏng: " + str.tostring(record.pnl, "#.##") + " USD"
+        detailText += "\n" + (record.state == "TP" ? "Giá chạm TP 2,25R trước SL theo mô phỏng OHLC." : str.contains(record.state, "Gap") ? "Giá mở vượt stop đang có hiệu lực; khớp open, có thể vượt risk dự kiến." : str.contains(record.state, "BE") ? "Giá quay lại stop BE sau liquidity rejection đã xác nhận." : "Giá chạm SL đang có hiệu lực; cấu trúc dùng đặt stop không giữ được tới TP.")
+    if record.denied != ""
+        detailText += "\nLý do không nhận entry: " + record.denied
+    if record.state == "Kết thúc chu kỳ tháng"
+        detailText += "\nReset chu kỳ nghiên cứu; không tạo fill thoát giả."
+    detailText
+
+f_draw_price(array<line> lines, array<label> labels, int start, int finish, float price, string name, color tint) =>
+    if not na(price)
+        array.push(lines, line.new(start, price, finish, price, xloc=xloc.bar_time, color=tint, style=line.style_dashed))
+        array.push(labels, label.new(finish, price, name+" "+f_price(price), xloc=xloc.bar_time, style=label.style_label_left, color=color.new(tint, 90), textcolor=tint, size=size.small))
+
+f_overlap(float lowA, float highA, float lowB, float highB) =>
+    lowA <= highB and lowB <= highA
+
+f_region_reason(Candidate c, array<RegionLock> locks, array<Position> live) =>
+    string reason = ""
+    for p in live
+        if f_overlap(c.regionLow, c.regionHigh, p.regionLow, p.regionHigh)
+            reason := "Vùng trùng vị thế đang mở"
+            break
+    if reason == ""
+        for previous in locks
+            if c.evidence == previous.evidence
+                reason := "Cấu trúc đã có entry"
+                break
+            if f_overlap(c.regionLow, c.regionHigh, previous.low, previous.high)
+                bool fresh = not na(c.structureKnown) and not na(c.lowFormed) and not na(c.highFormed) and c.structureKnown != previous.structureKnown and c.structureKnown > previous.entered and c.structureKnown <= c.known and c.lowFormed > previous.entered and c.highFormed > previous.entered and c.evidenceKnown > previous.entered
+                if not fresh
+                    reason := "Vùng đã có entry; chờ cấu trúc mới"
+                    break
+    reason
+
+f_protect_candidates(array<Candidate> candidates, array<ProtectPivot> pivots, float quote) =>
+    array<Candidate> protected = array.new<Candidate>()
+    for c in candidates
+        ProtectPivot selected = na
+        for p in pivots
+            bool eligible = p.side == -c.sign and p.known <= c.known and c.known-p.formed >= 0 and c.known-p.formed <= 3600000 and c.sign*(quote-p.price) >= tick-0.0000000001
+            if eligible
+                if na(selected)
+                    selected := p
+                else if p.formed > selected.formed or (p.formed == selected.formed and p.known > selected.known)
+                    selected := p
+        if not na(selected)
+            c.regionLow := math.min(c.regionLow, selected.legLow)
+            c.regionHigh := math.max(c.regionHigh, selected.legHigh)
+            c.protectionKnown := selected.known
+            c.protectionLow := selected.legLow
+            c.protectionHigh := selected.legHigh
+        // Filter S04 before cross-source merge: rejected S04 cannot hide opening.
+        if c.source == "OPENING" or not na(selected)
+            array.push(protected, c)
+    protected
+
+f_update_protection(array<ProtectPivot> pivots, int closed, float quote, float l, float h, bool gap) =>
+    if gap
+        array.clear(pivots)
+    int i = 0
+    while i < array.size(pivots)
+        ProtectPivot p = array.get(pivots, i)
+        if closed-p.formed > 3600000 or -p.side*(quote-p.price) < 0
+            array.remove(pivots, i)
+        else
+            p.legLow := math.min(p.legLow, l)
+            p.legHigh := math.max(p.legHigh, h)
+            i += 1
+    array.size(pivots)
+
+f_trend_sign(float quote, float fast, float previousFast, float slow, int observedHours) =>
+    int sign = 0
+    if observedHours >= 100
+        sign := quote > fast and fast > previousFast and fast > slow ? 1 : quote < fast and fast < previousFast and fast < slow ? -1 : 0
+    sign
+
+f_opening_step(OpeningRange state, int start, int opened, int closed, float o, float h, float l, float q, float atr, int trendDirection, int trendObserved, bool gap) =>
+    Candidate result = na
+    if na(state.start) or state.start != start
+        state.start := start
+        state.phase := opened == start ? 0 : 2
+        state.count := 0
+        state.low := na
+        state.high := na
+        state.legLow := na
+        state.legHigh := na
+    else if gap
+        state.phase := 2
+    if state.phase != 2
+        state.legLow := na(state.legLow) ? l : math.min(state.legLow, l)
+        state.legHigh := na(state.legHigh) ? h : math.max(state.legHigh, h)
+        if state.phase == 0
+            state.count += 1
+            if na(state.low) or l < state.low
+                state.low := l
+                state.lowFormed := closed
+            if na(state.high) or h > state.high
+                state.high := h
+                state.highFormed := closed
+            if closed == start+900000 and state.count == 3
+                state.phase := 1
+            else if closed >= start+900000
+                state.phase := 2
+        else if closed >= start+5400000
+            state.phase := 2
+        else if not na(atr)
+            int sign = q-state.high >= tick-0.0000000001 ? 1 : state.low-q >= tick-0.0000000001 ? -1 : 0
+            if sign != 0 and sign*(q-o) > 0 and sign*(q-o) >= 0.5*atr
+                // Original O02 slope and AZ03 dual consensus share this first break.
+                // Even a rejected break consumes the window; never retry later.
+                state.phase := 2
+                bool fresh = not na(trendObserved) and trendObserved <= closed and trendObserved >= closed-closed%3600000
+                if fresh and sign == trendDirection
+                    result := Candidate.new(sign, "OPENING", closed, start+900000, state.low, state.high, state.legLow, state.legHigh, atr, na, na, "Không yêu cầu sweep tại entry opening", na, na, na, na, na)
+                    result.evidence := "OPENING:"+str.tostring(start)
+                    result.evidenceKnown := start+900000
+                    result.structureKnown := closed
+                    result.lowFormed := state.lowFormed
+                    result.highFormed := state.highFormed
+                    result.trendKnown := trendObserved
+    result
+
+// H1 pure closed-bar timeline, including causal third-observation gap recognition.
+f_h1() =>
+    var array<float> ranges = array.new_float()
+    var map<string, int> closures = map.new<string, int>()
+    var HZone active = na
+    var HZone pending = na
+    var int segment = 0
+    bool gap = not na(time_close[1]) and time > time_close[1]
+    bool recognized = false
+    if gap
+        int duration = time - time_close[1]
+        string signature = (duration >= 86400000 ? str.tostring(dayofweek(time_close[1], "UTC")) : "daily") + ":" + str.format_time(time_close[1], "HH:mm", "UTC") + ":" + str.format_time(time, "HH:mm", "UTC") + ":" + str.tostring(duration)
+        int count = (map.contains(closures, signature) ? map.get(closures, signature) : 0) + 1
+        map.put(closures, signature, count)
+        recognized := count >= 3
+        pending := na
+        segment := bar_index
+        if not recognized
+            active := na
+            array.clear(ranges)
+    float priorATR = array.size(ranges) == 14 ? array.avg(ranges) : na
+    float previous = gap and not recognized or na(close[1]) ? open : close[1]
+    array.push(ranges, math.max(high-low, math.max(math.abs(high-previous), math.abs(low-previous))))
+    if array.size(ranges) > 14
+        array.shift(ranges)
+    if not na(active)
+        float far = active.sign == 1 ? active.low : active.high
+        if time_close-active.formed > 86400000 or active.sign*(close-far) < 0
+            active := na
+            pending := na
+    if not na(pending)
+        float far = pending.sign == 1 ? pending.low : pending.high
+        float near = pending.sign == 1 ? pending.high : pending.low
+        bool invalid = time_close-pending.formed > 43200000 or pending.sign*(close-far) < 0
+        if invalid
+            pending := na
+        else if pending.sign*((pending.sign == 1 ? low : high)-near) <= 0
+            bool respect = pending.sign*(close-open) > 0 and pending.sign*(close-near) >= tick
+            if respect
+                active := HZone.new(pending.sign, pending.low, pending.high, pending.formed, time_close)
+            pending := na
+    if bar_index-segment >= 2 and not na(priorATR[1])
+        int direction = low-high[2] >= tick and close[1]-open[1] >= 0.5*priorATR[1] ? 1 : low[2]-high >= tick and open[1]-close[1] >= 0.5*priorATR[1] ? -1 : 0
+        if direction != 0
+            float zl = direction == 1 ? high[2] : high
+            float zh = direction == 1 ? low : low[2]
+            if not na(active) and direction != active.sign
+                active := na
+            pending := HZone.new(direction, zl, zh, time_close, na)
+    int direction = na(active) ? 0 : active.sign
+    float zlow = na(active) ? na : active.low
+    float zhigh = na(active) ? na : active.high
+    int respected = na(active) ? na : active.respected
+    [direction, zlow, zhigh, respected, time_close, direction[1], zlow[1], zhigh[1], respected[1], time_close[1]]
+
+// Completed H1 at the closing M5 boundary is consumed immediately; otherwise [1].
+[hNow, hLowNow, hHighNow, hKnownNow, hObservedNow, hp, hlp, hhp, hkp, hop] = request.security(syminfo.tickerid, "60", f_h1(), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
+[hPrior, hLowPrior, hHighPrior, hKnownPrior, hObservedPrior, unused1, unused2, unused3, unused4, unused5] = request.security(syminfo.tickerid, "60", f_h1(), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
+// The second tuple's [1] outputs are safe throughout a developing H1 candle.
+bool hBoundary = time_close == time_close("60") and barstate.isconfirmed
+int hDirection = hBoundary ? hNow : unused1
+float hLow = hBoundary ? hLowNow : unused2
+float hHigh = hBoundary ? hHighNow : unused3
+int hKnown = hBoundary ? hKnownNow : unused4
+int hObserved = hBoundary ? hObservedNow : unused5
+
+// EMA values persist across gaps, exactly as the researched observed H1 timeline.
+// Consume current tuple only at completed H1 close; offset tuple otherwise.
+f_h1_trend() =>
+    var float fast = na
+    var float slow = na
+    float previousFast = fast
+    fast := na(fast) ? close : fast+2.0/21.0*(close-fast)
+    slow := na(slow) ? close : slow+2.0/51.0*(close-slow)
+    int direction = f_trend_sign(close, fast, previousFast, slow, bar_index+1)
+    [direction, fast, slow, time_close, direction[1], fast[1], slow[1], time_close[1]]
+
+[trendNow, fastNow, slowNow, trendClockNow, tp1, tp2, tp3, tp4] = request.security(syminfo.tickerid, "60", f_h1_trend(), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
+[td1, td2, td3, td4, trendPrior, fastPrior, slowPrior, trendClockPrior] = request.security(syminfo.tickerid, "60", f_h1_trend(), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
+int trendDirection = hBoundary ? trendNow : trendPrior
+float trendFast = hBoundary ? fastNow : fastPrior
+float trendSlow = hBoundary ? slowNow : slowPrior
+int trendObserved = hBoundary ? trendClockNow : trendClockPrior
+
+varip array<Position> positions = array.new<Position>()
+varip array<Candidate> waiting = array.new<Candidate>()
+varip array<SetupView> setupHistory = array.new<SetupView>()
+// Filled regions persist after exit, independent of presentation history trimming.
+varip array<RegionLock> consumedRegions = array.new<RegionLock>()
+varip float balance = initialCapital
+varip int paperMonth = na
+varip int openedAt = na
+varip int confirmedAt = na
+varip int entryMark = 0
+varip string admission = ""
+var array<Level> levels = array.new<Level>()
+var array<FZone> fzones = array.new<FZone>()
+var array<Block> blocks = array.new<Block>()
+var array<string> usedBlocks = array.new_string()
+var array<float> ranges = array.new_float()
+var array<ProtectPivot> protectivePivots = array.new<ProtectPivot>()
+var OpeningRange openingRange = OpeningRange.new()
+var Sweep sweptLong = na
+var Sweep sweptShort = na
+var int segment = 0
+var int lastM5Gap = na
+var int dailyEnd = na
+var float dayHigh = na
+var float dayLow = na
+var bool firstPartial = true
+var int publishedDay = na
+var Candidate latest = na
+var int setupMark = 0
+
+// Open phase precedes any intrabar outcomes. Historical and realtime share ordering.
+if barstate.isnew and (na(openedAt) or openedAt != time)
+    openedAt := time
+    entryMark := 0
+    admission := ""
+    int cycle = year(time, "America/New_York")*100 + month(time, "America/New_York")
+    if na(paperMonth) or cycle != paperMonth
+        // Mark/reset as separate research cycles; no synthetic TP/SL notification.
+        for p in positions
+            SetupView record = f_find_record(setupHistory, p.id)
+            if not na(record)
+                record.state := "Kết thúc chu kỳ tháng"
+                record.pendingStop := na
+        balance := initialCapital
+        array.clear(positions)
+        array.clear(consumedRegions)
+        paperMonth := cycle
+    array<string> openEvents = array.new_string()
+    if array.size(positions) > 0
+        for i = array.size(positions)-1 to 0
+            Position p = array.get(positions, i)
+            if not na(p.pendingStop) and time >= p.pendingAt
+                p.activeStop := p.pendingStop
+                p.pendingStop := na
+                SetupView record = f_find_record(setupHistory, p.id)
+                if not na(record)
+                    record.activeStop := p.activeStop
+                    record.pendingStop := na
+            float quote = open + (p.sign == -1 ? spread : 0)
+            if p.sign*(quote-p.activeStop) <= 0 or p.sign*(quote-p.tp) >= 0
+                float fill = p.sign*(quote-p.activeStop) <= 0 ? quote : p.tp
+                string reason = p.sign*(quote-p.activeStop) <= 0 ? (p.activeStop == p.initialStop ? "Gap SL" : "Gap BE") : "TP"
+                f_record_exit(setupHistory, p, reason, fill, time, f_profit(p, fill, time))
+                balance += f_profit(p, fill, time)
+                array.remove(positions, i)
+    bool acceptedHere = false
+    if array.size(waiting) > 0
+        // IFVG wins same-direction collisions. Cross-direction source ties are rare;
+        // Pine lacks Python SHA256 ordering; never call this verified account parity.
+        for i = 0 to array.size(waiting)-1
+            Candidate c = array.get(waiting, i)
+            SetupView record = f_find_record(setupHistory, f_candidate_id(c, "entry"))
+            if time == c.known and dayofweek(time, "America/New_York") >= dayofweek.monday and dayofweek(time, "America/New_York") <= dayofweek.friday
+                float equity = balance
+                float remaining = 0.0
+                float liveLots = 0.0
+                if array.size(positions) > 0
+                    for j = 0 to array.size(positions)-1
+                        Position p = array.get(positions, j)
+                        float q = open+(p.sign == -1 ? spread : 0)
+                        equity += f_profit(p, q, time)
+                        remaining += math.max(0, p.sign*(q-p.activeStop))*p.lots*moneyPoint
+                        liveLots += p.lots
+                float sl = f_round((c.sign == 1 ? c.regionLow : c.regionHigh)-c.sign*math.max(tick, bufferATR*c.atr), c.sign == -1)
+                float liquidation = open+(c.sign == -1 ? spread : 0)
+                float entry = open+(c.sign == 1 ? spread : 0)
+                float risk = c.sign*(entry-sl)
+                float budget = equity*riskFraction
+                float lots = risk > 0 ? math.floor(math.min(maxLot, budget/(risk*moneyPoint))/lotStep)*lotStep : 0
+                float tp = f_round(entry+targetR*(entry-sl), c.sign == 1)
+                string regionDenied = f_region_reason(c, consumedRegions, positions)
+                string denied = acceptedHere ? "Cùng thời điểm" : regionDenied != "" ? regionDenied : array.size(positions) >= 6 ? "Đủ 6 vị thế" : c.sign*(liquidation-sl) <= 0 ? "Open đã vượt SL" : lots < minLot ? "Lot dưới tối thiểu" : equity-remaining-budget < initialCapital*0.9-0.00000001 ? "Dự phòng sàn vốn" : (liveLots+lots)*open*moneyPoint*marginRate > equity ? "Thiếu margin" : ""
+                if not na(record)
+                    record.evaluatedOpen := entry
+                    record.denied := denied
+                    record.state := denied == "" ? "Đang mở" : "Không nhận entry"
+                if denied == ""
+                    string id = f_candidate_id(c, "entry")
+                    Position p = Position.new(c.sign, id, time, entry, sl, sl, na, na, tp, lots, c.atr, risk, false, c.regionLow, c.regionHigh, c.liquidity)
+                    array.push(positions, p)
+                    // Only accepted fills consume a source/region, never a setup alert.
+                    array.push(consumedRegions, RegionLock.new(c.regionLow, c.regionHigh, c.evidence, time, c.structureKnown))
+                    if not na(record)
+                        record.entered := true
+                        record.entry := entry
+                        record.entryTime := time
+                        record.initialStop := sl
+                        record.activeStop := sl
+                        record.tp := tp
+                        record.lots := lots
+                        record.equity := equity
+                        record.riskBudget := budget
+                    acceptedHere := true
+                    entryMark := c.sign
+                    admission := "Entry mô phỏng"
+                    if notifyEntry
+                        array.push(openEvents, f_event("paper_entry", id, time, c.sign, entry, sl, tp))
+                else
+                    admission := denied
+            else if not na(record)
+                record.state := "Không nhận entry"
+                record.denied := time != c.known ? "Không có open liên tục ngay sau setup" : "Ngoài ngày giao dịch của paper account"
+        array.clear(waiting)
+    f_send(openEvents)
+
+if barstate.isconfirmed and (na(confirmedAt) or confirmedAt != time_close)
+    confirmedAt := time_close
+    array<string> closeEvents = array.new_string()
+    // Full position stops/targets act before management. Ambiguous bar: SL first.
+    if array.size(positions) > 0
+        for i = array.size(positions)-1 to 0
+            Position p = array.get(positions, i)
+            float adjustment = p.sign == -1 ? spread : 0
+            bool stopped = p.sign == 1 ? low <= p.activeStop : high+adjustment >= p.activeStop
+            bool reached = p.sign == 1 ? high >= p.tp : low+adjustment <= p.tp
+            if stopped or reached
+                string reason = stopped ? (p.activeStop == p.initialStop ? "SL" : "BE") : "TP"
+                f_record_exit(setupHistory, p, reason, stopped ? p.activeStop : p.tp, time_close, f_profit(p, stopped ? p.activeStop : p.tp, time_close))
+                balance += f_profit(p, stopped ? p.activeStop : p.tp, time_close)
+                array.remove(positions, i)
+            else
+                float quote = close+adjustment
+                bool continuous = not na(time_close[6]) and time == time_close[1] and time[1] == time_close[2] and time[2] == time_close[3] and time[3] == time_close[4] and time[4] == time_close[5] and time[5] == time_close[6]
+                float liq = p.sign == 1 ? math.max(high[1], math.max(high[2], math.max(high[3], math.max(high[4], math.max(high[5], high[6]))))) : math.min(low[1], math.min(low[2], math.min(low[3], math.min(low[4], math.min(low[5], low[6])))))
+                bool reject = continuous and p.sign*((p.sign == 1 ? high : low)-liq) >= tick-0.0000000001 and p.sign*(close-liq) < 0 and p.sign*(close-open) <= -0.25*p.atr
+                float proposed = f_round(p.entry+p.sign*f_finance(p, time_close), p.sign == 1)
+                if p.earned and reject and p.sign*(proposed-p.activeStop) > 0 and p.sign*(quote-proposed) > tick
+                    p.pendingStop := proposed
+                    p.pendingAt := time_close
+                    SetupView record = f_find_record(setupHistory, p.id)
+                    if not na(record)
+                        record.pendingStop := proposed
+                        record.beKnown := time_close
+                        record.beReason := "Một nến trước đóng >1R; nến này quét range liquidity 6 nến " + f_price(liq) + " rồi đóng ngược, thân ít nhất 0,25 ATR. Áp dụng từ open sau."
+                    if notifyBE
+                        array.push(closeEvents, f_event("BE_next_bar", p.id+":BE:"+str.tostring(time_close), time_close, p.sign, p.entry, proposed, p.tp))
+                // Earned status updates after the decision: a separate earlier close.
+                p.earned := p.earned or p.sign*(quote-p.entry)/p.risk > 1
+
+    bool gap = not na(time_close[1]) and time != time_close[1]
+    if gap
+        segment := bar_index
+        lastM5Gap := time
+        array.clear(fzones)
+        array.clear(blocks)
+        array.clear(usedBlocks)
+        array.clear(ranges)
+        sweptLong := na
+        sweptShort := na
+        if array.size(levels) > 0
+            for i = array.size(levels)-1 to 0
+                if na(array.get(levels, i).expires)
+                    array.remove(levels, i)
+    // A protective pivot is independent of sweep liquidity levels (which get consumed).
+    f_update_protection(protectivePivots, time_close, close, low, high, gap)
+    if bar_index-segment >= 4
+        float legLow = math.min(low[2], math.min(low[1], low))
+        float legHigh = math.max(high[2], math.max(high[1], high))
+        if high[2] > high[4] and high[2] > high[3] and high[2] > high[1] and high[2] > high
+            array.push(protectivePivots, ProtectPivot.new(1, high[2], bar_index-2, time[2], time_close[2], time_close, legLow, legHigh))
+        if low[2] < low[4] and low[2] < low[3] and low[2] < low[1] and low[2] < low
+            array.push(protectivePivots, ProtectPivot.new(-1, low[2], bar_index-2, time[2], time_close[2], time_close, legLow, legHigh))
+    float atr = array.size(ranges) == 14 ? array.avg(ranges) : na
+    float previous = bar_index > segment ? close[1] : open
+    array.push(ranges, math.max(high-low, math.max(math.abs(high-previous), math.abs(low-previous))))
+    if array.size(ranges) > 14
+        array.shift(ranges)
+
+    // Observed previous trading-day extrema: 17 NY anchors, not exchange D candles.
+    int anchor = timestamp("America/New_York", year(time, "America/New_York"), month(time, "America/New_York"), dayofmonth(time, "America/New_York")+(hour(time, "America/New_York") >= 17 ? 1 : 0), 17, 0)
+    if na(dailyEnd)
+        dailyEnd := anchor
+        int startDay = timestamp("America/New_York", year(anchor, "America/New_York"), month(anchor, "America/New_York"), dayofmonth(anchor, "America/New_York")-1, 17, 0)
+        firstPartial := time > startDay
+        dayHigh := high
+        dayLow := low
+    else if anchor != dailyEnd
+        int wd = dayofweek(dailyEnd, "America/New_York")
+        if not firstPartial and wd >= dayofweek.monday and wd <= dayofweek.friday and dailyEnd <= time and (na(publishedDay) or publishedDay != dailyEnd)
+            if array.size(levels) > 0
+                for i = array.size(levels)-1 to 0
+                    if not na(array.get(levels, i).expires)
+                        array.remove(levels, i)
+            array.push(levels, Level.new(-1, dayLow, bar_index, dailyEnd, dailyEnd+345600000))
+            array.push(levels, Level.new(1, dayHigh, bar_index, dailyEnd, dailyEnd+345600000))
+            publishedDay := dailyEnd
+        firstPartial := false
+        dailyEnd := anchor
+        dayHigh := high
+        dayLow := low
+    else
+        dayHigh := math.max(dayHigh, high)
+        dayLow := math.min(dayLow, low)
+    Sweep hitLong = na
+    Sweep hitShort = na
+    bool hitLongDaily = false
+    bool hitShortDaily = false
+    if array.size(levels) > 0
+        // Oldest to newest; a daily hit keeps precedence over later pivot hits.
+        int i = 0
+        while i < array.size(levels)
+            Level l = array.get(levels, i)
+            bool expired = not na(l.expires) ? time >= l.expires : bar_index-l.index > 72
+            bool hit = not expired and l.known <= time and (l.side == -1 ? l.price-low >= tick and close > l.price : high-l.price >= tick and close < l.price)
+            if hit
+                int sign = -l.side
+                string source = not na(l.expires) ? (l.side == -1 ? "previous day low" : "previous day high") : (l.side == -1 ? "pivot low M5 đã xác nhận" : "pivot high M5 đã xác nhận")
+                Sweep s = Sweep.new(sign, low, high, l.price, bar_index, time_close, source, l.known)
+                if sign == 1 and (not hitLongDaily or not na(l.expires))
+                    hitLong := s
+                    hitLongDaily := not na(l.expires)
+                if sign == -1 and (not hitShortDaily or not na(l.expires))
+                    hitShort := s
+                    hitShortDaily := not na(l.expires)
+            if expired or hit
+                array.remove(levels, i)
+            else
+                i += 1
+    bool ambiguous = not na(hitLong) and not na(hitShort)
+    if not ambiguous
+        if not na(hitLong)
+            sweptLong := hitLong
+        if not na(hitShort)
+            sweptShort := hitShort
+    if not na(sweptLong) and bar_index-sweptLong.index > 12
+        sweptLong := na
+    if not na(sweptShort) and bar_index-sweptShort.index > 12
+        sweptShort := na
+    if bar_index-segment >= 4
+        if high[2] > high[4] and high[2] > high[3] and high[2] > high[1] and high[2] > high
+            array.push(levels, Level.new(1, high[2], bar_index-2, time_close, na))
+        if low[2] < low[4] and low[2] < low[3] and low[2] < low[1] and low[2] < low
+            array.push(levels, Level.new(-1, low[2], bar_index-2, time_close, na))
+
+    if time_close >= dailyEnd and (na(publishedDay) or publishedDay != dailyEnd) and not firstPartial
+        int wd = dayofweek(dailyEnd, "America/New_York")
+        if wd >= dayofweek.monday and wd <= dayofweek.friday
+            if array.size(levels) > 0
+                for i = array.size(levels)-1 to 0
+                    if not na(array.get(levels, i).expires)
+                        array.remove(levels, i)
+            array.push(levels, Level.new(-1, dayLow, bar_index, dailyEnd, dailyEnd+345600000))
+            array.push(levels, Level.new(1, dayHigh, bar_index, dailyEnd, dailyEnd+345600000))
+            publishedDay := dailyEnd
+
+    array<Candidate> candidates = array.new<Candidate>()
+    setupMark := 0
+    bool ifvgH1Known = hDirection != 0 and not na(hKnown) and time_close-hKnown <= 86400000 and (na(lastM5Gap) or hObserved >= lastM5Gap)
+    if array.size(fzones) > 0
+        int i = 0
+        while i < array.size(fzones)
+            FZone z = array.get(fzones, i)
+            bool expired = bar_index-z.index > 30
+            bool invert = z.sign == 1 ? close > z.high : close < z.low
+            if invert and not expired
+                Sweep s = z.sign == 1 ? sweptLong : sweptShort
+                if ifvgH1Known and z.sign == hDirection and not ambiguous and not na(atr) and not na(s)
+                    float rl = math.min(z.low, s.low)
+                    float rh = math.max(z.high, s.high)
+                    float originLow = na
+                    float originHigh = na
+                    if z.sign*(close-open) >= 0.5*atr
+                        for k = 1 to 3
+                            if bar_index-k >= segment and z.sign*(close[k]-open[k]) < 0
+                                rl := math.min(rl, low[k])
+                                rh := math.max(rh, high[k])
+                                originLow := low[k]
+                                originHigh := high[k]
+                                break
+                    Candidate c = Candidate.new(z.sign, "IFVG", time_close, z.formed, z.low, z.high, rl, rh, atr, s.level, s.known, s.source, s.levelKnown, s.low, s.high, originLow, originHigh)
+                    c.evidence := "IFVG:"+str.tostring(z.formed)+":"+str.tostring(z.sign)
+                    c.evidenceKnown := z.formed
+                    c.structureKnown := time_close
+                    c.lowFormed := z.lowFormed
+                    c.highFormed := z.highFormed
+                    array.push(candidates, c)
+            if invert or expired
+                array.remove(fzones, i)
+            else
+                i += 1
+
+    bool blockAligned = hDirection != 0 and not na(hKnown) and time_close-hKnown <= 86400000 and hObserved >= time_close-time_close%3600000
+    if array.size(blocks) > 0
+        int i = 0
+        while i < array.size(blocks)
+            Block b = array.get(blocks, i)
+            float distal = b.sign == 1 ? b.low : b.high
+            bool canceled = not blockAligned or b.sign != hDirection or bar_index-b.index > 12 or b.sign*(close-distal) < 0
+            if not canceled
+                if na(b.touched) and b.sign*((b.sign == 1 ? low : high)-b.level) <= 0
+                    b.touched := time_close
+                bool qualifies = not na(b.touched) and b.sign*(close-b.level) >= tick and b.sign*(close-open) > 0 and b.sign*(close-b.displacement) < 0
+                if qualifies
+                    Sweep s = b.sign == 1 ? sweptLong : sweptShort
+                    bool collision = false
+                    if array.size(candidates) > 0
+                        for j = 0 to array.size(candidates)-1
+                            if array.get(candidates, j).sign == b.sign
+                                collision := true
+                    if not collision and not na(s) and not ambiguous
+                        float rl = math.min(b.low, math.min(b.originLow, s.low))
+                        float rh = math.max(b.high, math.max(b.originHigh, s.high))
+                        Candidate c = Candidate.new(b.sign, "OB", time_close, b.formed, b.low, b.high, rl, rh, b.atr, s.level, s.known, s.source, s.levelKnown, s.low, s.high, b.originLow, b.originHigh)
+                        c.evidence := "OB:"+str.tostring(b.candle)+":"+str.tostring(b.sign)
+                        c.evidenceKnown := b.formed
+                        c.structureKnown := b.formed
+                        c.lowFormed := b.candle
+                        c.highFormed := b.candle
+                        array.push(candidates, c)
+                    canceled := true
+                else if bar_index-b.index == 12
+                    canceled := true
+            if canceled
+                array.remove(blocks, i)
+            else
+                i += 1
+
+    // Order block: new completed six-bar range break and last opposing candle.
+    if blockAligned and bar_index-segment >= 14 and not na(atr)
+        int sign = hDirection
+        float level = sign == 1 ? math.max(high[1], math.max(high[2], math.max(high[3], math.max(high[4], math.max(high[5], high[6]))))) : math.min(low[1], math.min(low[2], math.min(low[3], math.min(low[4], math.min(low[5], low[6])))))
+        bool displacement = sign*(close-open) >= 0.5*atr and sign*(close-level) >= tick and sign*(close[1]-level) <= 0
+        if displacement
+            int opposing = na
+            for k = 1 to 6
+                if sign*(close[k]-open[k]) < 0
+                    opposing := k
+                    break
+            if not na(opposing)
+                string key = str.tostring(time_close[opposing])+":"+str.tostring(sign)
+                if not array.includes(usedBlocks, key)
+                    float rl = low
+                    float rh = high
+                    for k = 1 to opposing
+                        rl := math.min(rl, low[k])
+                        rh := math.max(rh, high[k])
+                    float near = sign == 1 ? high[opposing] : low[opposing]
+                    array.push(blocks, Block.new(sign, low[opposing], high[opposing], rl, rh, near, close, atr, bar_index, time_close, na, time_close[opposing]))
+                    array.push(usedBlocks, key)
+    if bar_index-segment >= 2
+        if high < low[2]
+            array.push(fzones, FZone.new(1, high, low[2], bar_index, time_close, time_close, time_close[2]))
+        else if low > high[2]
+            array.push(fzones, FZone.new(-1, high[2], low, bar_index, time_close, time_close[2], time_close))
+
+    // O02 observed first 15-minute ranges: 03:00, 09:30, 14:00 New York.
+    // DST is handled by timestamp's IANA timezone, not a fixed UTC offset.
+    int localMinute = hour(time, "America/New_York")*60+minute(time, "America/New_York")
+    int window = localMinute >= 180 and localMinute < 270 ? 180 : localMinute >= 570 and localMinute < 660 ? 570 : localMinute >= 840 and localMinute < 930 ? 840 : na
+    bool weekday = dayofweek(time, "America/New_York") >= dayofweek.monday and dayofweek(time, "America/New_York") <= dayofweek.friday
+    if weekday and not na(window)
+        int start = timestamp("America/New_York", year(time, "America/New_York"), month(time, "America/New_York"), dayofmonth(time, "America/New_York"), int(math.floor(window/60)), window%60)
+        Candidate opening = f_opening_step(openingRange, start, time, time_close, open, high, low, close, atr, trendDirection, trendObserved, gap)
+        if not na(opening)
+            opening.trendFast := trendFast
+            opening.trendSlow := trendSlow
+            array.push(candidates, opening)
+
+    // Required S04 / optional opening full M5 leg protection precedes shared merge.
+    candidates := f_protect_candidates(candidates, protectivePivots, close)
+    candidates := f_merge_candidates(candidates)
+    if array.size(candidates) > 0
+        latest := array.first(candidates)
+        for i = 0 to array.size(candidates)-1
+            Candidate c = array.get(candidates, i)
+            array.push(waiting, c)
+            array.push(setupHistory, f_new_record(c, time, close, c.source == "OPENING" ? c.trendKnown : hKnown, c.source == "OPENING" ? na : hLow, c.source == "OPENING" ? na : hHigh))
+            f_trim_records(setupHistory, historyLimit)
+            setupMark := c.sign
+            if notifySetup
+                float referenceStop = f_round((c.sign == 1 ? c.regionLow : c.regionHigh)-c.sign*math.max(tick, bufferATR*c.atr), c.sign == -1)
+                float referenceTarget = f_round(close+targetR*(close-referenceStop), c.sign == 1)
+                array.push(closeEvents, f_event("setup_confirmed_reference_close", f_candidate_id(c, "setup"), time_close, c.sign, close, referenceStop, referenceTarget))
+    f_send(closeEvents)
+
+// Entry triangles have no hover panels; one inspected setup owns lines and table.
+// Pine has no label click callbacks. Reset points / dragging selects the time input.
+var array<line> drawingLines = array.new_line()
+var array<box> drawingBoxes = array.new_box()
+var array<label> drawingLabels = array.new_label()
+var table status = table.new(position.bottom_right, 2, 2, bgcolor=color.new(color.black, 88))
+var table detail = table.new(position.top_right, 2, 10, bgcolor=color.new(color.black, 88))
+SetupView inspect = na
+if inspectHistory
+    inspect := f_selected_setup(setupHistory, selectedSetupTime)
+else if array.size(positions) > 0
+    inspect := f_find_record(setupHistory, array.last(positions).id)
+else if array.size(setupHistory) > 0
+    inspect := array.last(setupHistory)
+if barstate.islast
+    for l in drawingLines
+        line.delete(l)
+    array.clear(drawingLines)
+    for b in drawingBoxes
+        box.delete(b)
+    array.clear(drawingBoxes)
+    for l in drawingLabels
+        label.delete(l)
+    array.clear(drawingLabels)
+    if showMarkers
+        for record in setupHistory
+            color tint = record.sign == 1 ? bull : bear
+            // Only accepted entries have a triangle, anchored to their entry candle.
+            if record.entered
+                bool selected = not na(inspect) ? record.id == inspect.id : false
+                array.push(drawingLabels, label.new(record.entryTime, record.entry, "", xloc=xloc.bar_time, yloc=record.sign == 1 ? yloc.belowbar : yloc.abovebar, style=record.sign == 1 ? label.style_triangleup : label.style_triangledown, color=selected ? color.yellow : tint, size=selected ? size.small : size.tiny))
+    if showSetup and not na(inspect)
+        array.push(drawingBoxes, box.new(inspect.barTime, inspect.zoneHigh, time_close+900000, inspect.zoneLow, xloc=xloc.bar_time, bgcolor=color.new(neutral, 88), border_color=color.new(neutral, 45)))
+        array.push(drawingBoxes, box.new(inspect.barTime, inspect.regionHigh, time_close+900000, inspect.regionLow, xloc=xloc.bar_time, bgcolor=color.new(bear, 95), border_color=color.new(bear, 80)))
+    if showH1 and not na(inspect) and inspect.source != "OPENING"
+        array.push(drawingBoxes, box.new(inspect.h1Known, inspect.h1High, time_close+900000, inspect.h1Low, xloc=xloc.bar_time, bgcolor=color.new(inspect.sign == 1 ? bull : bear, 95), border_color=color.new(neutral, 80)))
+    else if showH1 and not inspectHistory and hDirection != 0
+        array.push(drawingBoxes, box.new(hKnown, hHigh, time_close+900000, hLow, xloc=xloc.bar_time, bgcolor=color.new(hDirection == 1 ? bull : bear, 95), border_color=color.new(neutral, 80)))
+    if showLiquidity and not na(inspect) and not na(inspect.liquidity) and not na(inspect.sweepKnown)
+        array.push(drawingLines, line.new(inspect.sweepKnown, inspect.liquidity, time_close+900000, inspect.liquidity, xloc=xloc.bar_time, color=color.new(color.rgb(172, 154, 102), 45), style=line.style_dotted))
+    if not na(inspect)
+        int start = inspect.entered ? inspect.entryTime : inspect.barTime
+        int finish = time_close+900000
+        float shownSL = inspect.entered ? inspect.activeStop : inspect.initialStop
+        f_draw_price(drawingLines, drawingLabels, start, finish, inspect.entry, inspect.entered ? "Entry" : "Close tham chiếu", neutral)
+        f_draw_price(drawingLines, drawingLabels, start, finish, shownSL, "SL", bear)
+        f_draw_price(drawingLines, drawingLabels, start, finish, inspect.tp, "TP", bull)
+        if not na(inspect.pendingStop)
+            f_draw_price(drawingLines, drawingLabels, start, finish, inspect.pendingStop, "BE từ open sau", neutral)
+    if showStatus
+        table.cell(status, 0, 0, "AZ03", text_color=neutral, text_size=size.small)
+        table.cell(status, 1, 0, hDirection == 1 ? "H1 ↑" : hDirection == -1 ? "H1 ↓" : "H1 —", text_color=hDirection == 1 ? bull : hDirection == -1 ? bear : neutral, text_size=size.small)
+        table.cell(status, 0, 1, array.size(positions) > 0 ? "Paper · "+str.tostring(array.size(positions))+"/6" : "Không có vị thế mở", text_color=neutral, text_size=size.small)
+        string message = inspectHistory and na(inspect) ? "Không có entry tại nến đã chọn" : not na(inspect) ? inspect.state : array.size(ranges) < 14 ? "Chờ đủ dữ liệu M5 / ATR" : "Chờ S04 + swing M5 / opening + H1"
+        table.cell(status, 1, 1, message, text_color=neutral, text_size=size.small)
+    else
+        table.clear(status, 0, 0, 1, 1)
+    if (showDetails or inspectHistory) and not na(inspect)
+        table.cell(detail, 0, 0, "AZ03 · "+inspect.source, text_color=neutral, text_size=size.small)
+        table.cell(detail, 1, 0, (inspect.sign == 1 ? "BUY" : "SELL")+" · "+inspect.state, text_color=inspect.sign == 1 ? bull : bear, text_size=size.small)
+        table.cell(detail, 0, 1, "Thời điểm", text_color=neutral, text_size=size.small)
+        table.cell(detail, 1, 1, "Setup: "+f_time(inspect.barTime)+"\nClose xác nhận: "+f_time(inspect.known)+(inspect.entered ? "\nEntry: "+f_time(inspect.entryTime) : ""), text_color=neutral, text_size=size.small)
+        table.cell(detail, 0, 2, inspect.source == "OPENING" ? "Đồng thuận H1" : "H1 đã respect", text_color=neutral, text_size=size.small)
+        table.cell(detail, 1, 2, inspect.source == "OPENING" ? "EMA20 "+f_price(inspect.trendFast)+" · EMA50 "+f_price(inspect.trendSlow)+"\n"+f_time(inspect.trendKnown) : f_price(inspect.h1Low)+"–"+f_price(inspect.h1High)+"\n"+f_time(inspect.h1Known), text_color=neutral, text_size=size.small)
+        table.cell(detail, 0, 3, "Sweep", text_color=neutral, text_size=size.small)
+        table.cell(detail, 1, 3, inspect.source == "OPENING" ? "Entry không yêu cầu sweep\nBE vẫn cần sweep/rejection" : inspect.liquiditySource+" "+f_price(inspect.liquidity)+"\n"+f_time(inspect.sweepKnown), text_color=neutral, text_size=size.small)
+        table.cell(detail, 0, 4, "Vì sao entry", text_color=neutral, text_size=size.small)
+        table.cell(detail, 1, 4, f_wrap(f_reason(inspect), 48)+"\nVùng "+f_price(inspect.zoneLow)+"–"+f_price(inspect.zoneHigh)+"\nFormation: "+f_time(inspect.formed), text_color=neutral, text_size=size.small)
+        table.cell(detail, 0, 5, inspect.entered ? "Entry mô phỏng" : "Close tham chiếu", text_color=neutral, text_size=size.small)
+        table.cell(detail, 1, 5, f_price(inspect.entry)+" · SL "+f_price(inspect.activeStop)+" · TP "+f_price(inspect.tp), text_color=neutral, text_size=size.small)
+        table.cell(detail, 0, 6, "Vì sao SL", text_color=neutral, text_size=size.small)
+        table.cell(detail, 1, 6, f_wrap(f_stop_reason(inspect), 48)+(not na(inspect.protectionKnown) ? "\nSwing biết từ: "+f_time(inspect.protectionKnown) : ""), text_color=neutral, text_size=size.small)
+        table.cell(detail, 0, 7, "BE", text_color=neutral, text_size=size.small)
+        table.cell(detail, 1, 7, na(inspect.beKnown) ? "Chưa có tín hiệu BE" : f_time(inspect.beKnown)+"\n"+f_wrap(inspect.beReason, 48)+(not na(inspect.pendingStop) ? "\nSL từ open sau: "+f_price(inspect.pendingStop) : ""), text_color=neutral, text_size=size.small)
+        table.cell(detail, 0, 8, "Kết quả tới hiện tại", text_color=neutral, text_size=size.small)
+        table.cell(detail, 1, 8, f_wrap(f_outcome(inspect), 48)+(not na(inspect.exitTime) ? "\nThoát: "+f_time(inspect.exitTime)+" @ "+f_price(inspect.exitPrice) : ""), text_color=neutral, text_size=size.small)
+        table.cell(detail, 0, 9, "Paper account", text_color=neutral, text_size=size.small)
+        table.cell(detail, 1, 9, inspect.entered ? "Risk "+f_price(inspect.riskBudget)+" USD · lot "+str.tostring(inspect.lots) : "Chưa có fill entry", text_color=neutral, text_size=size.small)
+    else
+        table.clear(detail, 0, 0, 1, 9)
+        if showDetails or inspectHistory
+            table.cell(detail, 0, 0, "Chi tiết setup", text_color=neutral, text_size=size.small)
+            table.cell(detail, 1, 0, inspectHistory ? "Không có entry tại nến đã chọn\nReset points → chọn nến có tam giác" : "Chưa có setup", text_color=neutral, text_size=size.small)
+float lastEntry = not na(inspect) ? inspect.entry : na
+float lastStop = not na(inspect) ? inspect.activeStop : na
+float lastTP = not na(inspect) ? inspect.tp : na
+plot(lastEntry, "Entry", display=display.data_window)
+plot(lastStop, "SL", display=display.data_window)
+plot(lastTP, "TP 2.25R", display=display.data_window)

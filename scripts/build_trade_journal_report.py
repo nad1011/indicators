@@ -99,6 +99,7 @@ def main():
                 "open_trades_end",
                 "equity_observed_at",
                 "partial_month",
+                "no_entry_reason",
             ],
         )
         csv_file(
@@ -125,6 +126,12 @@ def main():
                 "tp_reason",
                 "outcome_reason",
                 "planned_risk_money",
+                "planned_risk_pct",
+                "initial_stop_risk_money",
+                "financing_reserve_money",
+                "profit_pct_entry_equity",
+                "loss_exceeds_budget",
+                "risk_reason",
                 "entry_equity",
                 "uncertain",
             ],

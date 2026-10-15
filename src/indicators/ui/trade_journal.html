@@ -18,8 +18,10 @@ select,button{font:inherit;padding:9px;border:1px solid #c5cedc;border-radius:6p
 </head><body><main>
 <h1>NAS100: từng lệnh và kết quả tháng</h1>
 <p>Chọn strat và mức phí để xem các lệnh đã test. Mỗi mô phỏng bắt đầu với
-<b>10.000 USD</b>, risk tối đa <b>1% equity/lệnh</b>, sàn vốn <b>9.000 USD</b>.
+<b>10.000 USD</b>, ngân sách risk dự kiến <b>1% equity/lệnh</b>, sàn vốn <b>9.000 USD</b>.
+Gap có thể làm lỗ thực tế vượt ngân sách.
 Giờ và tháng theo <b>New York</b>. Tháng đầu/cuối chỉ có một phần dữ liệu.</p>
+<p id="account-mode"></p>
 <div class="panel">
 <div class="toolbar">
 <label>Strat<select id="strategy"></select></label>
@@ -30,25 +32,28 @@ quản lý lệnh được ghi nhận; không khẳng định nguyên nhân như
 Nếu SL và TP cùng chạm trong một nến M5, mô phỏng chọn SL trước.</p>
 </div>
 <section class="panel"><h2>Từng tháng: bao nhiêu lệnh, lời/lỗ, tài khoản còn bao nhiêu</h2>
-<p>“Lệnh mở” tính theo ngày entry. Profit tính các lệnh <b>đã đóng trong tháng</b>.
+<p>“Lệnh mở” tính theo ngày entry. Profit đã chốt tính các lệnh <b>đã đóng trong tháng</b>.
 Balance là số dư đã chốt; equity cộng cả lãi/lỗ lệnh đang mở, tại giá cuối cùng quan sát.
+Ở chế độ reset, profit tháng = equity cuối tháng − 10.000 USD; lệnh chưa đóng có profit thực hiện để trống.
 Chọn tháng để xem các lệnh tạo ra profit tháng đó.</p>
 <p><a id="monthly-csv">Tải bảng tháng CSV</a></p>
-<div class="scroll"><table id="months"><thead><tr><th>Tháng</th><th>Lệnh mở</th><th>Lệnh đóng</th><th>Thắng / thua / hòa</th><th>Profit ròng (USD)</th><th>Profit (R)</th><th>Balance cuối tháng</th><th>Equity cuối tháng</th><th>Lệnh còn mở</th></tr></thead><tbody></tbody></table></div>
+<div class="scroll"><table id="months"><thead><tr><th>Tháng</th><th>Lệnh mở</th><th>Lệnh đóng</th><th>Thắng / thua / hòa</th><th>Profit đã chốt (USD)</th><th>Profit (R)</th><th>Balance cuối tháng</th><th>Equity cuối tháng</th><th>Lệnh còn mở</th><th>Lý do không có entry</th></tr></thead><tbody></tbody></table></div>
 </section>
 <section class="panel"><h2>Nhật ký từng lệnh</h2>
-<div class="toolbar"><label>Tháng đóng lệnh<select id="month-filter"><option value="all">Tất cả</option></select></label>
-<label>Kết quả<select id="outcome-filter"><option value="all">Tất cả</option><option value="win">Thắng ròng</option><option value="loss">Thua ròng</option><option value="flat">Hòa</option><option value="open">Còn mở cuối dữ liệu</option></select></label>
+<div class="toolbar"><label>Tháng / chu kỳ<select id="month-filter"><option value="all">Tất cả</option></select></label>
+<label>Kết quả<select id="outcome-filter"><option value="all">Tất cả</option><option value="win">Thắng ròng</option><option value="loss">Thua ròng</option><option value="flat">Hòa</option><option value="open">Còn mở cuối chu kỳ/dữ liệu</option></select></label>
 <a id="trade-csv">Tải toàn bộ lệnh CSV</a></div>
 <p id="trade-count"></p>
-<p class="muted">TP theo R dùng khoảng cách entry–SL trước phí.
+<p class="muted" id="sizing-note">TP theo R dùng khoảng cách entry–SL trước phí.
 R ròng trong bảng = profit chia ngân sách risk 1% equity lúc entry.
-Khối lượng mô phỏng có dự phòng phí giữ lệnh, nên hai cách tính R có thể khác nhau.</p>
-<div class="scroll"><table id="trades"><thead><tr><th>Lệnh</th><th>Entry lúc</th><th>Hướng</th><th>Entry</th><th>SL ban đầu</th><th>TP ban đầu</th><th>Exit</th><th>Profit (USD)</th><th>R ròng</th><th>Kết quả</th><th>Phân tích</th></tr></thead><tbody></tbody></table></div>
+Khối lượng mô phỏng dự phòng 7 ngày phí giữ lệnh, nên risk tại SL thường nhỏ hơn 1%.
+Bảng tháng ở chế độ reset dùng 1R = 100 USD, gồm floating cuối chu kỳ.</p>
+<div class="scroll"><table id="trades"><thead><tr><th>Lệnh</th><th>Entry lúc</th><th>Hướng</th><th>Entry</th><th>SL ban đầu</th><th>TP ban đầu</th><th>Exit</th><th>Profit (USD)</th><th>R ròng</th><th>Profit / equity entry</th><th>Kết quả</th><th>Phân tích</th></tr></thead><tbody></tbody></table></div>
 <div class="toolbar" style="margin-top:12px"><button id="prev">Trang trước</button><span id="page-label"></span><button id="next">Trang sau</button></div>
 </section>
 <section class="panel"><h2>So sánh tất cả strat</h2><p>Cùng dữ liệu, mỗi strat được chạy riêng.
-“Tài khoản cuối” là equity cuối dữ liệu, gồm cả lệnh đang mở. Các tài khoản không cộng vào nhau.</p>
+Ở chế độ reset, bảng so sánh dùng trung bình các tháng đầy đủ, gồm floating cuối chu kỳ.
+Các tài khoản không cộng vào nhau.</p>
 <div class="scroll"><table id="overview"><thead><tr><th>Strat</th><th>Phương pháp</th><th>Lệnh (lịch sử / stress)</th><th>Profit đã chốt (lịch sử / stress)</th><th>Tài khoản cuối (lịch sử / stress)</th><th>Mở</th></tr></thead><tbody></tbody></table></div>
 </section>
 <p><a href="index.json">Dữ liệu tổng hợp</a> · <a href="../h1-m5-daily-three/report.html">Kết quả nghiên cứu trước</a></p>
@@ -59,23 +64,28 @@ const signed=v=>v==null?'Chưa chốt':(v>0?'+':'')+fmt(v), moneyCell=v=>`<span 
 const outcomes={win:'Thắng',loss:'Thua',flat:'Hòa',open:'Còn mở'};
 let index, active, page=0, serial=0;const size=50;
 function overview(){ $('overview').querySelector('tbody').innerHTML=index.strategies.map(s=>{
-const h=s.accounts.the5ers_historical_spread.summary,t=s.accounts.the5ers_stress.summary;
-return `<tr><td>${esc(s.code)}</td><td class="wrap">${esc(s.name)}</td><td>${h.entered_trades} / ${t.entered_trades}</td><td>${moneyCell(h.realized_profit)} / ${moneyCell(t.realized_profit)}</td><td>${fmt(h.equity)} / ${fmt(t.equity)}</td><td><button data-strategy="${esc(s.id)}">Xem</button></td></tr>`}).join('');
+const h=s.accounts.the5ers_historical_spread.summary,t=s.accounts.the5ers_stress.summary,reset=index.account_mode==='monthly_reset';
+return `<tr><td>${esc(s.code)}</td><td class="wrap">${esc(s.name)}</td><td>${fmt(reset?h.average_monthly_trades:h.entered_trades)} / ${fmt(reset?t.average_monthly_trades:t.entered_trades)}</td><td>${moneyCell(reset?h.average_monthly_profit:h.realized_profit)} / ${moneyCell(reset?t.average_monthly_profit:t.realized_profit)}</td><td>${fmt(reset?h.average_ending_equity:h.equity)} / ${fmt(reset?t.average_ending_equity:t.equity)}</td><td><button data-strategy="${esc(s.id)}">Xem</button></td></tr>`}).join('');
 $('overview').querySelectorAll('button').forEach(b=>b.onclick=()=>{$('strategy').value=b.dataset.strategy;load();window.scrollTo({top:0,behavior:'smooth'})}) }
 async function load(){const token=++serial; active=null; for(const id of ['monthly-csv','trade-csv']){$(id).removeAttribute('href');$(id).setAttribute('aria-disabled','true')} $('status').textContent='Đang tải các lệnh…';$('trades').querySelector('tbody').replaceChildren();$('months').querySelector('tbody').replaceChildren();$('cards').replaceChildren();$('rules').textContent='';$('trade-count').textContent='';
 try{const s=index.strategies.find(s=>s.id===$('strategy').value), a=s.accounts[$('cost').value];const response=await fetch(a.file);if(!response.ok)throw Error('Không tải được dữ liệu lệnh');const data=await response.json();if(token!==serial)return;active=data; page=0;$('rules').textContent=s.rules;
-const q=data.summary;$('cards').innerHTML=[['Tổng lệnh',q.entered_trades],['Lệnh đã đóng',q.closed_trades],['Profit đã chốt (USD)',signed(q.realized_profit)],['Balance cuối (USD)',fmt(q.balance)],['Equity cuối (USD)',fmt(q.equity)],['Còn mở',q.open_trades]].map(([label,value])=>`<div class="card">${label}<b>${value}</b></div>`).join('');
+const q=data.summary,reset=data.account_mode==='monthly_reset';
+if(q.financing_reserve_days===0){$('sizing-note').textContent='TP dùng khoảng cách entry–SL trước phí. Khối lượng dùng ngân sách 1% equity cho SL và phí khớp, không trừ dự phòng 7 ngày. Phí giữ lệnh phát sinh vẫn trừ khỏi profit. R lệnh = profit / ngân sách entry; 1R tháng reset = 100 USD.'}else{$('sizing-note').textContent='TP dùng khoảng cách entry–SL trước phí. Khối lượng dự phòng 7 ngày phí giữ lệnh, nên risk tại SL thường nhỏ hơn 1%. R lệnh = profit / ngân sách entry; 1R tháng reset = 100 USD.'}
+$('account-mode').textContent=reset?'Mỗi tháng reset về 10.000 USD, sàn 9.000 USD. Lệnh còn mở cuối chu kỳ được tính floating rồi không chuyển sang tháng sau. Trung bình dùng '+q.full_months+' tháng đầy đủ; tháng đầu/cuối hiện riêng. 1R tháng = 100 USD.':'Tài khoản chạy liên tục từ đầu dữ liệu, không reset mỗi tháng/năm. Gần sàn vốn sẽ ngừng nhận thêm risk.';
+$('cards').innerHTML=(reset?[['Lệnh TB/tháng',fmt(q.average_monthly_trades)],['Profit TB/tháng (USD)',signed(q.average_monthly_profit)],['R TB/tháng',signed(q.average_monthly_r)],['Đã chốt TB/tháng (USD)',signed(q.average_monthly_realized_profit)],['Equity cuối TB (USD)',fmt(q.average_ending_equity)],['Tháng thủng sàn',q.floor_breach_months],['Lệnh lỗ vượt ngân sách',q.losses_exceeding_budget]]:[['Tổng lệnh',q.entered_trades],['Lệnh đã đóng',q.closed_trades],['Profit đã chốt (USD)',signed(q.realized_profit)],['Balance cuối (USD)',fmt(q.balance)],['Equity cuối (USD)',fmt(q.equity)],['Còn mở',q.open_trades],['Lệnh lỗ vượt ngân sách',q.losses_exceeding_budget]]).map(([label,value])=>`<div class="card">${label}<b>${value}</b></div>`).join('');
+if(q.fraction_days_at_least_three!=null){$('cards').insertAdjacentHTML('beforeend',`<div class="card">Lệnh TB/ngày quan sát<b>${fmt(q.average_trades_per_observed_weekday)}</b></div><div class="card">Ngày có ít nhất 3 lệnh<b>${fmt(100*q.fraction_days_at_least_three)}%</b></div>`)}
+if(reset){const headers=$('overview').querySelectorAll('th');headers[2].textContent='Lệnh TB/tháng (lịch sử / stress)';headers[3].textContent='Profit TB/tháng gồm floating';headers[4].textContent='Equity cuối TB';$('months').querySelectorAll('th')[4].textContent='Profit gồm floating (USD)';$('months').querySelectorAll('th')[5].textContent='Profit gồm floating (R)'}
 $('status').textContent=`${s.code} · ${data.trades.length} lệnh · ${data.months.length} tháng`;
 $('monthly-csv').href=a.monthly_csv;$('trade-csv').href=a.trade_csv;for(const id of ['monthly-csv','trade-csv'])$(id).removeAttribute('aria-disabled');
 $('month-filter').innerHTML='<option value="all">Tất cả</option>'+data.months.map(m=>`<option value="${m.month}">${m.month}</option>`).join('');$('outcome-filter').value='all';
-$('months').querySelector('tbody').innerHTML=data.months.map(m=>`<tr data-month="${m.month}"><td><button>${m.month}${m.partial_month?' *':''}</button></td><td>${m.entered_trades}</td><td>${m.closed_trades}</td><td>${m.wins} / ${m.losses} / ${m.flat}</td><td>${moneyCell(m.profit_money)}</td><td>${signed(m.profit_r)}</td><td>${fmt(m.balance_end)}</td><td>${fmt(m.equity_end)}</td><td>${m.open_trades_end}</td></tr>`).join('');
+$('months').querySelector('tbody').innerHTML=data.months.map(m=>`<tr data-month="${m.month}"><td><button>${m.month}${m.partial_month?' *':''}</button></td><td>${m.entered_trades}</td><td>${m.closed_trades}</td><td>${m.wins} / ${m.losses} / ${m.flat}</td><td>${moneyCell(reset?m.equity_profit_money:m.profit_money)}</td><td>${signed(reset?m.equity_profit_r:m.profit_r)}</td><td>${fmt(m.balance_end)}</td><td>${fmt(m.equity_end)}</td><td>${m.open_trades_end}</td><td class="wrap">${esc(m.no_entry_reason??'')}</td></tr>`).join('');
 $('months').querySelectorAll('button').forEach(b=>b.onclick=()=>{$('month-filter').value=b.closest('tr').dataset.month;page=0;renderTrades();$('trade-count').scrollIntoView({behavior:'smooth',block:'center'})}); renderTrades();
 }catch(e){if(token===serial){$('status').textContent=e.message;$('status').className='error'}}}
-function renderTrades(){if(!active)return;const month=$('month-filter').value,outcome=$('outcome-filter').value;const rows=active.trades.map((t,i)=>({...t,number:i+1})).filter(t=>(month==='all'||t.exit_month===month)&&(outcome==='all'||t.outcome===outcome));
-const max=Math.max(1,Math.ceil(rows.length/size));page=Math.min(page,max-1);$('trade-count').textContent=`${rows.length} lệnh khớp bộ lọc; lệnh đang mở không có tháng profit.`;$('page-label').textContent=`Trang ${page+1}/${max}`;$('prev').disabled=page===0;$('next').disabled=page>=max-1;
+function renderTrades(){if(!active)return;const month=$('month-filter').value,outcome=$('outcome-filter').value;const rows=active.trades.map((t,i)=>({...t,number:i+1})).filter(t=>(month==='all'||(active.account_mode==='monthly_reset'?t.cycle_month:t.exit_month)===month)&&(outcome==='all'||t.outcome===outcome));
+const max=Math.max(1,Math.ceil(rows.length/size));page=Math.min(page,max-1);$('trade-count').textContent=`${rows.length} lệnh khớp bộ lọc; profit của lệnh còn mở chưa được chốt.`;$('page-label').textContent=`Trang ${page+1}/${max}`;$('prev').disabled=page===0;$('next').disabled=page>=max-1;
 $('months').querySelectorAll('tbody tr').forEach(r=>r.classList.toggle('chosen',r.dataset.month===month));
-$('trades').querySelector('tbody').innerHTML=rows.slice(page*size,(page+1)*size).map(t=>`<tr><td>${t.number}</td><td>${when(t.entry_time)}</td><td>${t.direction}</td><td>${fmt(t.entry)}</td><td>${fmt(t.sl)}</td><td>${fmt(t.tp)}</td><td>${t.exit_price==null?'Còn mở':fmt(t.exit_price)}</td><td>${moneyCell(t.profit_money)}</td><td>${t.net_r==null?'—':signed(t.net_r)}</td><td>${outcomes[t.outcome]}${t.uncertain?' *':''}</td><td><button data-trade="${t.number-1}" aria-expanded="false">Vì sao?</button></td></tr>`).join('')||( '<tr><td colspan="11" class="empty">Không có lệnh phù hợp.</td></tr>');
-$('trades').querySelectorAll('button').forEach(b=>b.onclick=()=>{const tr=b.closest('tr');if(b.getAttribute('aria-expanded')==='true'){tr.nextElementSibling.remove();b.setAttribute('aria-expanded','false');return}const t=active.trades[Number(b.dataset.trade)];const detail=document.createElement('tr');detail.innerHTML=`<td colspan="11" class="details"><p><b>Vì sao entry:</b> ${esc(t.entry_reason)}</p><p><b>SL:</b> ${esc(t.sl_reason)}</p><p><b>TP:</b> ${esc(t.tp_reason)}</p><p><b>Diễn biến và kết quả:</b> ${esc(t.outcome_reason)}</p><p><b>Khối lượng/risk:</b> ${fmt(t.lots)} lots; risk dự kiến ${fmt(t.planned_risk_money)} USD trên equity entry ${fmt(t.entry_equity)} USD.</p><p><b>Exit lúc:</b> ${when(t.exit_time)}. SL cuối ${fmt(t.final_sl)}, TP cuối ${fmt(t.final_tp)}.</p><p><b>Quản lý lệnh:</b> ${t.management.length?t.management.map(m=>esc(when(m.time)+' — '+m.note)).join('<br>'):'Giữ SL/TP ban đầu; không có BE/trailing được kích hoạt.'}</p><p class="muted">ID lệnh: ${esc(t.id)}</p></td>`;tr.after(detail);b.setAttribute('aria-expanded','true')}); }
+$('trades').querySelector('tbody').innerHTML=rows.slice(page*size,(page+1)*size).map(t=>`<tr><td>${t.number}</td><td>${when(t.entry_time)}</td><td>${t.direction}</td><td>${fmt(t.entry)}</td><td>${fmt(t.sl)}</td><td>${fmt(t.tp)}</td><td>${t.exit_price==null?'Còn mở':fmt(t.exit_price)}</td><td>${moneyCell(t.profit_money)}</td><td>${t.net_r==null?'—':signed(t.net_r)}</td><td>${t.profit_pct_entry_equity==null?'—':signed(t.profit_pct_entry_equity)+'%'}${t.loss_exceeds_budget?' <b class="negative">Lỗ vượt 1%</b>':''}</td><td>${outcomes[t.outcome]}${t.uncertain?' *':''}</td><td><button data-trade="${t.number-1}" aria-expanded="false">Vì sao?</button></td></tr>`).join('')||( '<tr><td colspan="12" class="empty">Không có lệnh phù hợp.</td></tr>');
+$('trades').querySelectorAll('button').forEach(b=>b.onclick=()=>{const tr=b.closest('tr');if(b.getAttribute('aria-expanded')==='true'){tr.nextElementSibling.remove();b.setAttribute('aria-expanded','false');return}const t=active.trades[Number(b.dataset.trade)];const detail=document.createElement('tr');detail.innerHTML=`<td colspan="12" class="details"><p><b>Vì sao entry:</b> ${esc(t.entry_reason)}</p><p><b>SL:</b> ${esc(t.sl_reason)}</p><p><b>TP:</b> ${esc(t.tp_reason)}</p><p><b>Diễn biến và kết quả:</b> ${esc(t.outcome_reason)}</p><p><b>Khối lượng/risk:</b> ${fmt(t.lots)} lots; risk dự kiến ${fmt(t.planned_risk_money)} USD trên equity entry ${fmt(t.entry_equity)} USD.</p><p><b>Exit lúc:</b> ${when(t.exit_time)}. SL cuối ${fmt(t.final_sl)}, TP cuối ${fmt(t.final_tp)}.</p><p><b>Quản lý lệnh:</b> ${t.management.length?t.management.map(m=>esc(when(m.time)+' — '+m.note)).join('<br>'):'Giữ SL/TP ban đầu; không có BE/trailing được kích hoạt.'}</p><p>${esc(t.risk_reason)}</p><p class="muted">ID lệnh: ${esc(t.id)}</p></td>`;tr.after(detail);b.setAttribute('aria-expanded','true')}); }
 $('strategy').onchange=load;$('cost').onchange=load;$('month-filter').onchange=$('outcome-filter').onchange=()=>{page=0;renderTrades()};$('prev').onclick=()=>{page--;renderTrades()};$('next').onclick=()=>{page++;renderTrades()};
 (async()=>{try{const response=await fetch('index.json');if(!response.ok)throw Error('Không tải được danh sách strat');index=await response.json();$('strategy').innerHTML=index.strategies.map(s=>`<option value="${esc(s.id)}">${esc(s.code+' — '+s.name)}</option>`).join('');overview();await load()}catch(e){$('status').textContent=e.message;$('status').className='error'}})();
 </script></body></html>
