@@ -84,6 +84,9 @@ void OnStart()
    Print("AZ03 FIXTURE READY nonce=",AZ03_RUN_NONCE);
 }
 #else
+#ifdef AZ03_CONTRACT_SUITE
+#include "ContractCases.mqh"
+#endif
 int OnInit()
 {
    const string binding = "AZ03-Test/" + AZ03_RUN_NONCE + "/";
@@ -99,6 +102,10 @@ int OnInit()
    // smoke-red deliberately falsifies the assertion; it still records observed build.
    AZAssert(actual_native_version > 0 && !AZ03_DELIBERATE_FAILURE,
             "actual_native_version");
+   string extra_cases="";
+#ifdef AZ03_CONTRACT_SUITE
+   extra_cases=","+AZContractCases();
+#endif
    const string filename = binding + "native_summary.json";
    int handle = FileOpen(filename, FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON, 0, CP_UTF8);
    if(handle == INVALID_HANDLE)
@@ -108,8 +115,8 @@ int OnInit()
    }
    FileWriteString(handle, StringFormat(
       "{\"nonce\":\"%s\",\"binding\":\"%s\",\"failed\":%d,\"case_count\":%d,"
-      "\"execution_context\":\"tester\",\"cases\":{\"actual_native_version\":%d}}",
-      AZ03_RUN_NONCE, binding, az_failures, az_assertions, actual_native_version));
+      "\"execution_context\":\"tester\",\"cases\":{\"actual_native_version\":%d%s}}",
+      AZ03_RUN_NONCE, binding, az_failures, az_assertions, actual_native_version,extra_cases));
    FileFlush(handle);
    FileClose(handle);
    Print("AZ03 NATIVE COMPLETE nonce=", AZ03_RUN_NONCE, " failed=", az_failures);

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red')][string]$Suite,
+    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts')][string]$Suite,
     [Parameter(Mandatory=$true)][string]$RunRoot,
     [string]$MetaEditor = 'C:\Program Files\Five Percent Online MetaTrader 5\MetaEditor64.exe',
     [string]$Terminal = 'C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe',
@@ -70,6 +70,8 @@ function Run-Terminal([string]$Config,[string]$Expected) {
 }
 
 $workspace=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$registry=Get-Content -LiteralPath (Join-Path $workspace 'mt5/Tests/AZ03/suites.json') -Raw|ConvertFrom-Json
+$suiteSpec=$registry.$Suite
 $guard=Join-Path $workspace '.tmp'
 $root=[IO.Path]::GetFullPath($RunRoot)
 if (-not $root.StartsWith($guard+'\',[StringComparison]::OrdinalIgnoreCase) -or
@@ -162,13 +164,21 @@ try {
         }
     }
     $sourceHashes=@{}
-    foreach ($name in @('mt5/Experts/AZ03Harness.mq5','mt5/Tests/AZ03/Assert.mqh',
+    $nativeHeaders=@(Get-ChildItem -LiteralPath (Join-Path $workspace 'mt5/Include/AZ03'),
+        (Join-Path $workspace 'mt5/Tests/AZ03') -Filter '*.mqh' -File)
+    foreach ($name in @('mt5/Experts/AZ03Harness.mq5','mt5/Tests/AZ03/suites.json',
         'scripts/test_az03_mql5.ps1')) { $sourceHashes[$name]=Hash (Join-Path $workspace $name) }
+    foreach ($item in $nativeHeaders) {
+        $name=$item.FullName.Substring($workspace.Length+1).Replace('\','/')
+        $sourceHashes[$name]=Hash $item.FullName
+        Copy-Item -LiteralPath $item.FullName -Destination $experts
+    }
     $source=Join-Path $experts 'AZ03Harness.mq5'
     Copy-Item -LiteralPath (Join-Path $workspace 'mt5\Experts\AZ03Harness.mq5') -Destination $source
     Copy-Item -LiteralPath (Join-Path $workspace 'mt5\Tests\AZ03\Assert.mqh') -Destination $experts
     $deliberate=if ($Suite -eq 'smoke-red') { 'true' } else { 'false' }
     $header="#define AZ03_RUN_NONCE `"$nonce`"`r`n#define AZ03_DELIBERATE_FAILURE $deliberate`r`n"
+    if ($Suite.StartsWith('contracts')) { $header+="#define AZ03_CONTRACT_SUITE`r`n" }
     if ($null -ne $demo) {
         $escapedRoot=$portable.Replace('\','\\')
         $header += "#define AZ03_DEMO_LOGIN `"$($demo.demo_binding.login)`"`r`n"+
@@ -184,6 +194,10 @@ try {
         @('mt5/Tests/AZ03/Assert.mqh',(Join-Path $experts 'Assert.mqh')),
         @('RunBinding.mqh',(Join-Path $experts 'RunBinding.mqh')))) {
         $compiledInputs[$pair[0]]=Artifact $pair[1]
+    }
+    foreach ($item in $nativeHeaders) {
+        $name=$item.FullName.Substring($workspace.Length+1).Replace('\','/')
+        $compiledInputs[$name]=Artifact (Join-Path $experts $item.Name)
     }
     function Compile([string]$Source,[string]$Log) {
         $script:ownedEditor=Start-Process -FilePath (Join-Path $build 'MetaEditor64.exe') `
@@ -317,8 +331,10 @@ ShutdownTerminal=1
     & $python (Join-Path $workspace 'scripts\export_az03_native_reference.py') verify $evidencePath $workspace
     if ($LASTEXITCODE -ne 0) { throw 'Native evidence failed complete current-source validation' }
     Copy-Item -LiteralPath $evidencePath -Destination (Join-Path $root "latest-$Suite.json")
-    if ($Suite -eq 'smoke-red') { throw 'Native assertion failure propagated: 1 (deliberate RED)' }
-    Write-Output "Native smoke passed nonce=$nonce evidence=$evidencePath"
+    if ($suiteSpec.expected_failures -gt 0) {
+        throw "Native assertion failure propagated: $($suiteSpec.expected_failures) (RED)"
+    }
+    Write-Output "Native $Suite passed nonce=$nonce evidence=$evidencePath"
 } finally {
     Stop-Owned $ownedTerminal
     Stop-Owned $ownedEditor

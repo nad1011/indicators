@@ -1,0 +1,1536 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://az03.local/contracts/az03-native-v1.schema.json",
+  "title": "AZ03 native v1 wire records",
+  "recordKinds": [
+    "event",
+    "bar",
+    "symbol_spec",
+    "clock_map",
+    "quote",
+    "setup",
+    "decision",
+    "account_snapshot",
+    "costs",
+    "plan",
+    "daily_evidence",
+    "position_state",
+    "intent",
+    "state",
+    "health",
+    "error"
+  ],
+  "oneOf": [
+    {
+      "$ref": "#/$defs/event"
+    },
+    {
+      "$ref": "#/$defs/bar"
+    },
+    {
+      "$ref": "#/$defs/symbol_spec"
+    },
+    {
+      "$ref": "#/$defs/clock_map"
+    },
+    {
+      "$ref": "#/$defs/quote"
+    },
+    {
+      "$ref": "#/$defs/setup"
+    },
+    {
+      "$ref": "#/$defs/decision"
+    },
+    {
+      "$ref": "#/$defs/account_snapshot"
+    },
+    {
+      "$ref": "#/$defs/costs"
+    },
+    {
+      "$ref": "#/$defs/plan"
+    },
+    {
+      "$ref": "#/$defs/daily_evidence"
+    },
+    {
+      "$ref": "#/$defs/position_state"
+    },
+    {
+      "$ref": "#/$defs/intent"
+    },
+    {
+      "$ref": "#/$defs/state"
+    },
+    {
+      "$ref": "#/$defs/health"
+    },
+    {
+      "$ref": "#/$defs/error"
+    }
+  ],
+  "$defs": {
+    "binding": {
+      "type": "object",
+      "properties": {
+        "server": {
+          "type": "string",
+          "minLength": 1
+        },
+        "login": {
+          "type": "string",
+          "pattern": "[0-9]+"
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "magic": {
+          "type": "string",
+          "pattern": "[0-9]+"
+        }
+      },
+      "required": [
+        "server",
+        "login",
+        "symbol",
+        "magic"
+      ],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "low": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "high": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "price": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "atr": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "allowed": {
+          "type": "boolean"
+        },
+        "original_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "known_at",
+        "low",
+        "high",
+        "price",
+        "atr",
+        "allowed",
+        "original_id"
+      ],
+      "additionalProperties": false
+    },
+    "identity_token": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "attempt": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "setup_id",
+        "utc",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "consumed_region": {
+      "type": "object",
+      "properties": {
+        "region_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "structure_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "utc": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "region_id",
+        "structure_id",
+        "utc"
+      ],
+      "additionalProperties": false
+    },
+    "event": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "event"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "time_basis": {
+          "const": "utc"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ticket": {
+          "type": "string",
+          "pattern": "[0-9]+"
+        },
+        "money": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "name",
+        "ticket",
+        "money"
+      ],
+      "additionalProperties": false
+    },
+    "bar": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "bar"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "server_open": {
+          "type": "integer"
+        },
+        "server_close": {
+          "type": "integer"
+        },
+        "utc_open": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "utc_close": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timeframe": {
+          "enum": [
+            "M1",
+            "M5",
+            "H1"
+          ]
+        },
+        "open": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "low": {
+          "type": "number"
+        },
+        "close": {
+          "type": "number"
+        },
+        "volume": {
+          "type": "number"
+        },
+        "spread": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quality_flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "server_open",
+        "server_close",
+        "utc_open",
+        "utc_close",
+        "timeframe",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "spread",
+        "quality_flags"
+      ],
+      "additionalProperties": false
+    },
+    "symbol_spec": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "symbol_spec"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "tick_size": {
+          "type": "number"
+        },
+        "tick_value": {
+          "type": "number"
+        },
+        "point": {
+          "type": "number"
+        },
+        "contract_size": {
+          "type": "number"
+        },
+        "volume_min": {
+          "type": "number"
+        },
+        "volume_max": {
+          "type": "number"
+        },
+        "volume_step": {
+          "type": "number"
+        },
+        "digits": {
+          "type": "integer"
+        },
+        "currency": {
+          "const": "USD"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "tick_size",
+        "tick_value",
+        "point",
+        "contract_size",
+        "volume_min",
+        "volume_max",
+        "volume_step",
+        "digits",
+        "currency"
+      ],
+      "additionalProperties": false
+    },
+    "clock_map": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "clock_map"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "server_from": {
+          "type": "integer"
+        },
+        "server_until": {
+          "type": "integer"
+        },
+        "offset_seconds": {
+          "type": "integer"
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "evidence_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "server_from",
+        "server_until",
+        "offset_seconds",
+        "verified",
+        "evidence_id"
+      ],
+      "additionalProperties": false
+    },
+    "quote": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "quote"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "server_epoch": {
+          "type": "integer"
+        },
+        "bid": {
+          "type": "number"
+        },
+        "ask": {
+          "type": "number"
+        },
+        "spread": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "server_epoch",
+        "bid",
+        "ask",
+        "spread"
+      ],
+      "additionalProperties": false
+    },
+    "setup": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "setup"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "family": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parent_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "priority": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "original_times": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "inversion_time": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "fvg_time": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "h1_evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "sweep_evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "region_evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "protection_evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "atr": {
+          "type": "number"
+        },
+        "stop": {
+          "type": "number"
+        },
+        "target": {
+          "type": "number"
+        },
+        "structure_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "region_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "source",
+        "family",
+        "parent_ids",
+        "priority",
+        "direction",
+        "original_times",
+        "inversion_time",
+        "fvg_time",
+        "h1_evidence",
+        "sweep_evidence",
+        "region_evidence",
+        "protection_evidence",
+        "atr",
+        "stop",
+        "target",
+        "structure_id",
+        "region_ids"
+      ],
+      "additionalProperties": false
+    },
+    "decision": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "decision"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "allowed": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "setup_id",
+        "stage",
+        "allowed",
+        "reason",
+        "evidence"
+      ],
+      "additionalProperties": false
+    },
+    "account_snapshot": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "account_snapshot"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "login": {
+          "type": "string",
+          "pattern": "[0-9]+"
+        },
+        "currency": {
+          "const": "USD"
+        },
+        "hedge": {
+          "type": "boolean"
+        },
+        "balance": {
+          "type": "number"
+        },
+        "equity": {
+          "type": "number"
+        },
+        "margin": {
+          "type": "number"
+        },
+        "free_margin": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "login",
+        "currency",
+        "hedge",
+        "balance",
+        "equity",
+        "margin",
+        "free_margin"
+      ],
+      "additionalProperties": false
+    },
+    "costs": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "costs"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "spread": {
+          "type": "number"
+        },
+        "commission": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "slippage": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "financing": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proxy": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "spread",
+        "commission",
+        "slippage",
+        "financing",
+        "proxy"
+      ],
+      "additionalProperties": false
+    },
+    "plan": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "plan"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quote_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "entry": {
+          "type": "number"
+        },
+        "stop": {
+          "type": "number"
+        },
+        "target": {
+          "type": "number"
+        },
+        "lots": {
+          "type": "number"
+        },
+        "planned_price_loss": {
+          "type": "number"
+        },
+        "costs": {
+          "$ref": "#/$defs/costs"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "setup_id",
+        "quote_id",
+        "direction",
+        "entry",
+        "stop",
+        "target",
+        "lots",
+        "planned_price_loss",
+        "costs"
+      ],
+      "additionalProperties": false
+    },
+    "daily_evidence": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "daily_evidence"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "day": {
+          "type": "string",
+          "minLength": 1
+        },
+        "starting_equity": {
+          "type": "number"
+        },
+        "daily_fraction": {
+          "type": "number"
+        },
+        "operational_buffer": {
+          "type": "number"
+        },
+        "total_floor": {
+          "type": "number"
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "day",
+        "starting_equity",
+        "daily_fraction",
+        "operational_buffer",
+        "total_floor",
+        "verified",
+        "source_id"
+      ],
+      "additionalProperties": false
+    },
+    "position_state": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "position_state"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "ticket": {
+          "type": "string",
+          "pattern": "[0-9]+"
+        },
+        "setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "plan_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "entry": {
+          "type": "number"
+        },
+        "initial_stop": {
+          "type": "number"
+        },
+        "current_stop": {
+          "type": "number"
+        },
+        "target": {
+          "type": "number"
+        },
+        "lots": {
+          "type": "number"
+        },
+        "original_atr": {
+          "type": "number"
+        },
+        "prior_above_one": {
+          "type": "boolean"
+        },
+        "be_armed": {
+          "type": "boolean"
+        },
+        "last_bar_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "ticket",
+        "setup_id",
+        "plan_id",
+        "direction",
+        "entry",
+        "initial_stop",
+        "current_stop",
+        "target",
+        "lots",
+        "original_atr",
+        "prior_above_one",
+        "be_armed",
+        "last_bar_id"
+      ],
+      "additionalProperties": false
+    },
+    "intent": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "intent"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ticket": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plan_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "setup_id",
+        "action",
+        "status",
+        "ticket",
+        "plan_id"
+      ],
+      "additionalProperties": false
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "state"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "positions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/position_state"
+          }
+        },
+        "consumed_regions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/consumed_region"
+          }
+        },
+        "attempts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/attempt"
+          }
+        },
+        "intents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intent"
+          }
+        },
+        "last_event_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "positions",
+        "consumed_regions",
+        "attempts",
+        "intents",
+        "last_event_id"
+      ],
+      "additionalProperties": false
+    },
+    "health": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "health"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "last_bar_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "ready",
+        "reason",
+        "last_bar_id"
+      ],
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "error"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import re
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
@@ -82,10 +83,34 @@ def export_pack(source: Path, output: Path, *, readonly: bool = True) -> dict:
     return manifest
 
 
-def validate_native_summary(summary: dict, nonce: str, *, expected_failures: int = 0) -> dict:
+def native_suites(workspace=None):
+    root = Path(workspace) if workspace else Path(__file__).parents[2]
+    return json.loads((root / "mt5/Tests/AZ03/suites.json").read_text())
+
+
+def native_sources(workspace):
+    root = Path(workspace)
+    return {"mt5/Experts/AZ03Harness.mq5", "mt5/Tests/AZ03/suites.json",
+            "scripts/test_az03_mql5.ps1"} | {
+        p.relative_to(root).as_posix() for directory in ("mt5/Include/AZ03", "mt5/Tests/AZ03")
+        for p in (root / directory).glob("*.mqh")}
+
+
+def _compile_closure(log, compiled_inputs, required):
+    allowed = {str(Path(item["path"]).resolve()).casefold()
+               for item in compiled_inputs.values()}
+    included = {str(Path(path.strip()).resolve()).casefold()
+                for path in re.findall(r"information: including (.+)", log)}
+    needed = {str(Path(compiled_inputs[name]["path"]).resolve()).casefold()
+              for name in required}
+    return needed <= included <= allowed
+
+
+def validate_native_summary(summary: dict, nonce: str, *, expected_failures: int = 0,
+                            expected_cases: int = 1) -> dict:
     cases = summary.get("cases", {})
     accepted = (summary.get("nonce") == nonce and summary.get("failed") == expected_failures
-                and summary.get("case_count") == 1
+                and summary.get("case_count") == expected_cases
                 and isinstance(cases.get("actual_native_version"), int)
                 and cases["actual_native_version"] > 0
                 and summary.get("execution_context") == "tester"
@@ -97,13 +122,13 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
     """Bind a newly requested native invocation to current complete compiled sources."""
     try:
         started = datetime.fromisoformat(evidence["started_utc"].replace("Z", "+00:00"))
-        if (suite not in ("smoke", "smoke-red") or evidence["suite"] != suite
+        registry = native_suites(workspace)
+        if (suite not in registry or evidence["suite"] != suite
                 or evidence["nonce"] != invocation_nonce or len(invocation_nonce) != 32
                 or started < not_before or started > datetime.now(UTC)
                 or evidence["compile_errors"] != 0 or evidence["compile_warnings"] != 0):
             return {"accepted": False}
-        sources = {"mt5/Experts/AZ03Harness.mq5", "mt5/Tests/AZ03/Assert.mqh",
-                   "scripts/test_az03_mql5.ps1"}
+        sources = native_sources(workspace)
         if set(evidence["source_hashes"]) != sources:
             return {"accepted": False}
         for name in sources:
@@ -115,13 +140,21 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             for item in group.values():
                 if hashlib.sha256(Path(item["path"]).read_bytes()).hexdigest() != item["sha256"]:
                     return {"accepted": False}
-        for name in sources - {"scripts/test_az03_mql5.ps1"}:
+        native_inputs = {name for name in sources if name.endswith((".mqh", ".mq5"))}
+        permitted = native_inputs | {"RunBinding.mqh"}
+        if evidence.get("private_demo"):
+            permitted |= {"bootstrap-source", "bootstrap-assert", "bootstrap-binding"}
+        if set(evidence["compiled_inputs"]) != permitted:
+            return {"accepted": False}
+        for name in native_inputs:
             if evidence["compiled_inputs"][name]["sha256"] != evidence["source_hashes"][name]:
                 return {"accepted": False}
         header = Path(evidence["compiled_inputs"]["RunBinding.mqh"]["path"]).read_text()
         deliberate = "true" if suite == "smoke-red" else "false"
         if (f'#define AZ03_RUN_NONCE "{invocation_nonce}"' not in header.splitlines()
                 or f"#define AZ03_DELIBERATE_FAILURE {deliberate}" not in header.splitlines()):
+            return {"accepted": False}
+        if ("#define AZ03_CONTRACT_SUITE" in header.splitlines()) != suite.startswith("contracts"):
             return {"accepted": False}
         artifacts = evidence["artifacts"]
         if (not {"summary", "journal", "compile_log", "binary", "terminal_binary",
@@ -136,9 +169,9 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
         )):
             return {"accepted": False}
         summary = json.loads(summary_path.read_text(encoding="utf-8-sig"))
-        if not validate_native_summary(summary, invocation_nonce, expected_failures=int(
-            suite == "smoke-red"
-        ))["accepted"]:
+        if not validate_native_summary(summary, invocation_nonce,
+            expected_failures=registry[suite]["expected_failures"],
+            expected_cases=registry[suite]["case_count"])["accepted"]:
             return {"accepted": False}
         if summary["cases"]["actual_native_version"] != int(
             evidence["terminal_file_version"].split(".")[-1]
@@ -156,6 +189,11 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
         ) else compile_bytes.decode("utf-8")
         if "Result: 0 errors, 0 warnings" not in compile_text:
             return {"accepted": False}
+        required = {"RunBinding.mqh", "mt5/Tests/AZ03/Assert.mqh"}
+        if suite == "contracts":
+            required |= {name for name in native_inputs if name.endswith(".mqh")}
+        if not _compile_closure(compile_text, evidence["compiled_inputs"], required):
+            return {"accepted": False}
         if evidence.get("input_pack"):
             for item in evidence["input_pack"].values():
                 if hashlib.sha256(Path(item["path"]).read_bytes()).hexdigest() != item["sha256"]:
@@ -170,6 +208,9 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
                 (b"\xff\xfe", b"\xfe\xff")
             ) else bootstrap_log.decode("utf-8")
             if "Result: 0 errors, 0 warnings" not in bootstrap_log:
+                return {"accepted": False}
+            if not _compile_closure(bootstrap_log, evidence["compiled_inputs"],
+                                    {"bootstrap-binding", "bootstrap-assert"}):
                 return {"accepted": False}
             for compiled, original in (("bootstrap-source", "mt5/Experts/AZ03Harness.mq5"),
                                        ("bootstrap-assert", "mt5/Tests/AZ03/Assert.mqh")):

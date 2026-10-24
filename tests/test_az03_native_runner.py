@@ -90,8 +90,9 @@ def test_evidence_rejects_self_consistent_stale_and_changed_source(tmp_path, sui
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     now = datetime.now(UTC)
-    sources = ("mt5/Experts/AZ03Harness.mq5", "mt5/Tests/AZ03/Assert.mqh",
-               "scripts/test_az03_mql5.ps1")
+    from az03_native.fixtures import native_sources
+
+    sources = sorted(native_sources(ROOT))
     evidence = {"nonce": nonce, "suite": suite, "started_utc": now.isoformat(),
                 "compile_errors": 0, "compile_warnings": 0, "source_hashes": {},
                 "artifacts": {}, "compiled_inputs": {}, "input_pack": None,
@@ -99,7 +100,7 @@ def test_evidence_rejects_self_consistent_stale_and_changed_source(tmp_path, sui
     for name in sources:
         path = workspace / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("fixture source " + name)
+        path.write_bytes((ROOT / name).read_bytes())
         evidence["source_hashes"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
     run = tmp_path / "run"
     run.mkdir()
@@ -117,7 +118,9 @@ def test_evidence_rejects_self_consistent_stale_and_changed_source(tmp_path, sui
         path.write_text(content)
         evidence["artifacts"][name] = {"path": str(path),
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
-    for name in sources[:2]:
+    for name in sources:
+        if not name.endswith((".mq5", ".mqh")):
+            continue
         evidence["compiled_inputs"][name] = {"path": str(workspace / name),
             "sha256": evidence["source_hashes"][name]}
     header = run / "RunBinding.mqh"
@@ -126,6 +129,12 @@ def test_evidence_rejects_self_consistent_stale_and_changed_source(tmp_path, sui
                       f'#define AZ03_DELIBERATE_FAILURE {deliberate}\n')
     evidence["compiled_inputs"]["RunBinding.mqh"] = {"path": str(header),
         "sha256": hashlib.sha256(header.read_bytes()).hexdigest()}
+    compile_log = run / "compile_log"
+    compile_log.write_text(compile_log.read_text() + "\n" + "\n".join(
+        "information: including " + item["path"]
+        for name, item in evidence["compiled_inputs"].items() if name.endswith(".mqh")))
+    evidence["artifacts"]["compile_log"]["sha256"] = hashlib.sha256(
+        compile_log.read_bytes()).hexdigest()
     def validate(floor):
         return validate_native_evidence(
             evidence, workspace, suite=suite, invocation_nonce=nonce, not_before=floor
@@ -147,7 +156,16 @@ def test_evidence_rejects_self_consistent_stale_and_changed_source(tmp_path, sui
         evidence["artifacts"]["summary"]["sha256"] = hashlib.sha256(
             summary.read_bytes()
         ).hexdigest()
-    (workspace / sources[1]).write_text("changed assertion implementation")
+    compile_log = run / "compile_log"
+    original_log = compile_log.read_text()
+    compile_log.write_text(original_log + "\ninformation: including C:\\unbound\\Hidden.mqh")
+    evidence["artifacts"]["compile_log"]["sha256"] = hashlib.sha256(
+        compile_log.read_bytes()).hexdigest()
+    assert validate(now - timedelta(seconds=1))["accepted"] is False
+    compile_log.write_text(original_log)
+    evidence["artifacts"]["compile_log"]["sha256"] = hashlib.sha256(
+        compile_log.read_bytes()).hexdigest()
+    (workspace / "mt5/Tests/AZ03/Assert.mqh").write_text("changed assertion implementation")
     assert validate(now - timedelta(seconds=1))["accepted"] is False
 
 

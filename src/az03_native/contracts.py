@@ -1,0 +1,66 @@
+"""Offline v1 wire validator. Identity uses Python str, never this JSON encoding."""
+
+import json
+import math
+import re
+from datetime import datetime, timedelta
+from pathlib import Path
+
+SCHEMA = Path(__file__).parents[2] / "contracts/az03-native-v1.schema.json"
+
+
+def _validate(value, schema, definitions, path):
+    if "$ref" in schema:
+        return _validate(value, definitions[schema["$ref"].split("/")[-1]], definitions, path)
+    if "anyOf" in schema:
+        for branch in schema["anyOf"]:
+            try:
+                _validate(value, branch, definitions, path)
+                return
+            except ValueError:
+                pass
+        raise ValueError(f"{path}: no declared alternative")
+    kind = schema.get("type")
+    valid = {"object": type(value) is dict, "array": type(value) is list,
+             "string": type(value) is str, "boolean": type(value) is bool,
+             "number": type(value) in (int, float) and math.isfinite(value),
+             "integer": type(value) is int, "null": value is None}
+    if kind and not valid[kind]:
+        raise ValueError(f"{path}: expected finite {kind}")
+    if "const" in schema and value != schema["const"]:
+        raise ValueError(f"{path}: undeclared constant")
+    if "enum" in schema and value not in schema["enum"]:
+        raise ValueError(f"{path}: undeclared value")
+    if kind == "object":
+        properties = schema["properties"]
+        if set(schema.get("required", [])) - value.keys():
+            raise ValueError(f"{path}: missing required fields")
+        if schema.get("additionalProperties") is False and value.keys() - properties.keys():
+            raise ValueError(f"{path}: undeclared fields")
+        for key, item in value.items():
+            if key in properties:
+                _validate(item, properties[key], definitions, f"{path}.{key}")
+    if kind == "array":
+        for i, item in enumerate(value):
+            _validate(item, schema["items"], definitions, f"{path}[{i}]")
+    if kind == "string":
+        if len(value) < schema.get("minLength", 0):
+            raise ValueError(f"{path}: empty identifier")
+        if "pattern" in schema and re.fullmatch(schema["pattern"], value) is None:
+            raise ValueError(f"{path}: invalid declared string")
+        if schema.get("format") == "date-time":
+            try:
+                stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError as error:
+                raise ValueError(f"{path}: invalid UTC timestamp") from error
+            if stamp.tzinfo is None or stamp.utcoffset() != timedelta(0):
+                raise ValueError(f"{path}: UTC timestamp with timezone required")
+
+
+def validate_record(record: dict, kind: str) -> dict:
+    schema = json.loads(SCHEMA.read_text())
+    definitions = schema["$defs"]
+    if kind not in schema["recordKinds"]:
+        raise ValueError("undeclared record kind")
+    _validate(record, definitions[kind], definitions, kind)
+    return record
