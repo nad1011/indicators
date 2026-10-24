@@ -80,7 +80,7 @@
         },
         "login": {
           "type": "string",
-          "pattern": "[0-9]+"
+          "pattern": "^[0-9]+$(?![\\s\\S])"
         },
         "symbol": {
           "type": "string",
@@ -88,7 +88,7 @@
         },
         "magic": {
           "type": "string",
-          "pattern": "[0-9]+"
+          "pattern": "^[0-9]+$(?![\\s\\S])"
         }
       },
       "required": [
@@ -112,7 +112,8 @@
         },
         "known_at": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
         },
         "low": {
           "anyOf": [
@@ -211,7 +212,8 @@
         },
         "utc": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
         },
         "status": {
           "type": "string",
@@ -239,7 +241,8 @@
         },
         "utc": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
         }
       },
       "required": [
@@ -263,7 +266,8 @@
         },
         "utc": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
         },
         "time_basis": {
           "const": "utc"
@@ -278,7 +282,7 @@
         },
         "ticket": {
           "type": "string",
-          "pattern": "[0-9]+"
+          "pattern": "^[0-9]+$(?![\\s\\S])"
         },
         "money": {
           "type": "number"
@@ -313,7 +317,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -340,7 +345,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -351,7 +357,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -417,7 +424,66 @@
         "spread",
         "quality_flags"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              },
+              "utc_open": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              },
+              "utc_close": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc",
+              "utc_open",
+              "utc_close"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              },
+              "utc_open": {
+                "type": "null"
+              },
+              "utc_close": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc",
+              "utc_open",
+              "utc_close"
+            ]
+          }
+        }
+      ]
     },
     "symbol_spec": {
       "type": "object",
@@ -435,7 +501,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -492,7 +559,46 @@
         "digits",
         "currency"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     },
     "clock_map": {
       "type": "object",
@@ -510,7 +616,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -564,7 +671,46 @@
         "verified",
         "evidence_id"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     },
     "quote": {
       "type": "object",
@@ -582,7 +728,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -624,7 +771,46 @@
         "ask",
         "spread"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     },
     "setup": {
       "type": "object",
@@ -642,7 +828,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -688,18 +875,21 @@
           "type": "array",
           "items": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
           }
         },
         "inversion_time": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
         },
         "fvg_time": {
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -776,7 +966,46 @@
         "structure_id",
         "region_ids"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     },
     "decision": {
       "type": "object",
@@ -794,7 +1023,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -846,7 +1076,46 @@
         "reason",
         "evidence"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     },
     "account_snapshot": {
       "type": "object",
@@ -864,7 +1133,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -879,7 +1149,7 @@
         },
         "login": {
           "type": "string",
-          "pattern": "[0-9]+"
+          "pattern": "^[0-9]+$(?![\\s\\S])"
         },
         "currency": {
           "const": "USD"
@@ -914,7 +1184,46 @@
         "margin",
         "free_margin"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     },
     "costs": {
       "type": "object",
@@ -932,7 +1241,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -994,7 +1304,46 @@
         "financing",
         "proxy"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     },
     "plan": {
       "type": "object",
@@ -1012,7 +1361,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -1079,7 +1429,46 @@
         "planned_price_loss",
         "costs"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     },
     "daily_evidence": {
       "type": "object",
@@ -1097,7 +1486,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -1153,7 +1543,46 @@
         "verified",
         "source_id"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     },
     "position_state": {
       "type": "object",
@@ -1171,7 +1600,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -1186,7 +1616,7 @@
         },
         "ticket": {
           "type": "string",
-          "pattern": "[0-9]+"
+          "pattern": "^[0-9]+$(?![\\s\\S])"
         },
         "setup_id": {
           "type": "string",
@@ -1258,7 +1688,46 @@
         "be_armed",
         "last_bar_id"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     },
     "intent": {
       "type": "object",
@@ -1276,7 +1745,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -1334,7 +1804,46 @@
         "ticket",
         "plan_id"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     },
     "state": {
       "type": "object",
@@ -1352,7 +1861,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -1418,7 +1928,46 @@
         "intents",
         "last_event_id"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     },
     "health": {
       "type": "object",
@@ -1436,7 +1985,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -1482,7 +2032,46 @@
         "reason",
         "last_bar_id"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     },
     "error": {
       "type": "object",
@@ -1500,7 +2089,8 @@
           "anyOf": [
             {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
             },
             {
               "type": "null"
@@ -1530,7 +2120,46 @@
         "code",
         "message"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     }
   }
 }

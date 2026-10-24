@@ -12,6 +12,17 @@ SCHEMA = Path(__file__).parents[2] / "contracts/az03-native-v1.schema.json"
 def _validate(value, schema, definitions, path):
     if "$ref" in schema:
         return _validate(value, definitions[schema["$ref"].split("/")[-1]], definitions, path)
+    for constraint in schema.get("allOf", []):
+        _validate(value, constraint, definitions, path)
+    if "if" in schema:
+        try:
+            _validate(value, schema["if"], definitions, path)
+            matched = True
+        except ValueError:
+            matched = False
+        branch = schema.get("then" if matched else "else")
+        if branch is not None:
+            _validate(value, branch, definitions, path)
     if "anyOf" in schema:
         for branch in schema["anyOf"]:
             try:
@@ -49,6 +60,9 @@ def _validate(value, schema, definitions, path):
         if "pattern" in schema and re.fullmatch(schema["pattern"], value) is None:
             raise ValueError(f"{path}: invalid declared string")
         if schema.get("format") == "date-time":
+            # The schema pattern above enforces the shared UTC lexeme before
+            # fromisoformat checks calendar semantics; its permissive syntax
+            # alone must never define the wire grammar.
             try:
                 stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
             except ValueError as error:

@@ -45,6 +45,14 @@ string AZContractCases()
    AZAssert(!AZPythonPart(bad,rejected,error),"unsupported_integer");
    bad.tokens[0].kind="datetime"; bad.tokens[0].value="2026-02-30T00:00:00+00:00";
    AZAssert(!AZPythonPart(bad,rejected,error),"invalid_datetime");
+   bad.tokens[0].value="2026-01-02T00:00:00-00:00";
+   bool negative_zero_accepted=AZPythonPart(bad,rejected,error);
+   string negative_zero_error=error.code;
+   AZAssert(!negative_zero_accepted && rejected=="" && negative_zero_error=="unsupported_datetime",
+            "negative_zero_datetime_identity");
+   bad.tokens[0].value="2026-01-02T00:00:00.000000+00:00";
+   AZAssert(!AZPythonPart(bad,rejected,error) && error.code=="unsupported_datetime",
+            "zero_microsecond_datetime_identity");
    ArrayResize(bad.tokens,2); bad.tokens[0].kind="null"; bad.tokens[0].value="";
    bad.tokens[1]=bad.tokens[0];
    AZAssert(!AZPythonPart(bad,rejected,error),"trailing_identity_token");
@@ -77,6 +85,25 @@ string AZContractCases()
    event.name="quote\"\\\n";
    AZAssert(AZEncodeEvent(event,wire,error) && StringFind(wire,"quote\\\"\\\\\\u000a")>=0,
             "wire_string_escaping");
+   string invalid_utc[]={"2026-01-01X00:00:00+00:00","2026-01-01 00:00:00+00:00",
+      "2026-01-01T00:00:00.000000+00:00","2026-01-01T00:00:00.1Z",
+      "2026-01-01T00:00:00-00:00","2026-01-01T00:00:00+07:00"};
+   for(int k=0;k<ArraySize(invalid_utc);k++)
+   {
+      event.utc=invalid_utc[k];
+      AZAssert(!AZEncodeEvent(event,wire,error) && wire=="" && error.code=="wire_time",
+               "wire_utc_grammar_"+IntegerToString(k));
+   }
+   event.utc="2026-01-01T00:00:00.123456Z";
+   AZAssert(AZEncodeEvent(event,wire,error),"wire_utc_microseconds");
+   event.binding.login="wrong123account";
+   AZAssert(!AZEncodeEvent(event,wire,error),"wire_login_digits");
+   event.binding.login="9007199254740993"; event.binding.magic="wrong123account";
+   AZAssert(!AZEncodeEvent(event,wire,error),"wire_magic_digits");
+   event.binding.magic="260324"; event.ticket="wrong123account";
+   AZAssert(!AZEncodeEvent(event,wire,error),"wire_ticket_digits");
+   event.ticket="9007199254740993"; event.time_basis="broker";
+   AZAssert(!AZEncodeEvent(event,wire,error),"wire_event_basis");
    bool exact=AZBeyond(100.01,100.0,0.01,1);
    bool below=AZBeyond(100.009999999,100.0,0.01,1);
    AZAssert(exact && !below,"tick_threshold");
@@ -108,7 +135,9 @@ string AZContractCases()
             !health.ready && spec.currency=="USD" && !setup.fvg_time.present && !decision.allowed &&
             !account.hedge && !costs.commission.present && plan.lots==0 && !daily.verified &&
             !intent.ticket.present,"typed_defaults_and_position_array");
-   return "\"python_identity\":{\"texts\":"+texts+",\"ids\":"+ids+"},"+
+   return "\"clock_contract\":{\"negative_zero_identity_accepted\":"+
+      (negative_zero_accepted ? "true" : "false")+",\"negative_zero_identity_error\":"+
+      AZJsonString(negative_zero_error)+"},\"python_identity\":{\"texts\":"+texts+",\"ids\":"+ids+"},"+
       "\"large_ticket\":"+actual_event+","+
       "\"tick_threshold\":{\"decisions\":["+(exact ? "true" : "false")+","+
       (below ? "true" : "false")+"]},\"outward\":{\"up\":"+DoubleToString(up,2)+
