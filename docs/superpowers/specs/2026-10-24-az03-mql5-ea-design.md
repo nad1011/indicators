@@ -1,7 +1,7 @@
 # AZ03 native MQL5 EA and monitoring dashboard
 
 Date: 2026-10-24 (Asia/Bangkok).
-Status: proposed written specification; awaiting user review.
+Status: approved for planning by the user on 2026-10-24; implementation plans await review.
 
 ## 1. User intent and agreed scope
 
