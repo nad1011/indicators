@@ -127,6 +127,46 @@ def test_explicit_verified_binding_recovery_preserves_entire_other_state(tmp_pat
     assert backup["previous_state"]["halt"] == "account binding changed" and not api.sent
 
 
+def test_verified_recovery_of_legacy_missing_symbol_halt_preserves_state(tmp_path):
+    from test_az03_mt5_clock_recovery import recovery_objects
+
+    from az03_mt5.readiness import recover_feed_halt
+    from az03_mt5.state import StateStore
+
+    api, config, store = recovery_objects(tmp_path)
+    store.data["halt"] = "'NoneType' object has no attribute 'point'"
+    store.save()
+    before = dict(store.data)
+    out = recover_feed_halt(api, config, tmp_path, NOW, clock=lambda: NOW)
+    assert out["recovered"] and StateStore(store.path).data == before | dict(halt=None)
+    assert not api.sent
+
+
+@pytest.mark.parametrize("outage", ["missing", "disappears", "invalid", "intent", "position"])
+def test_feed_recovery_refuses_symbol_or_execution_uncertainty(tmp_path, outage):
+    from test_az03_mt5_clock_recovery import recovery_objects
+
+    from az03_mt5.readiness import recover_feed_halt
+    from az03_mt5.state import StateStore
+
+    api, config, store = recovery_objects(tmp_path)
+    store.data["halt"] = "'NoneType' object has no attribute 'point'"
+    if outage in ("intent", "position"):
+        store.data[outage] = dict(unresolved=True)
+    if outage == "missing":
+        api.symbol_info = lambda symbol: None
+    if outage == "invalid":
+        api.symbol_info = lambda symbol: NS(point=float("nan"))
+    if outage == "disappears":
+        samples = iter([NS(point=.01), None])
+        api.symbol_info = lambda symbol: next(samples)
+    store.save()
+    before = dict(store.data)
+    out = recover_feed_halt(api, config, tmp_path, NOW, clock=lambda: NOW)
+    assert not out["recovered"] and StateStore(store.path).data == before
+    assert not api.sent
+
+
 @pytest.mark.parametrize(
     "problem",
     [

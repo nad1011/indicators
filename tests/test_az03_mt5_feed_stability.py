@@ -105,6 +105,19 @@ def feed_objects(tmp_path):
     return api, archive, store, rows, m5, h1
 
 
+def test_temporary_missing_symbol_info_does_not_archive_or_latch_feed(tmp_path):
+    from az03_mt5.execution import AccountUnavailable
+    from az03_mt5.runtime import load_feed
+
+    api, archive, store, _, _, _ = feed_objects(tmp_path)
+    before = archive.bars("M5") + archive.bars("H1")
+    api.symbol_info = lambda symbol: None
+    with pytest.raises(AccountUnavailable, match="symbol"):
+        load_feed(api, archive, store, NOW, clock=lambda: NOW)
+    assert archive.bars("M5") + archive.bars("H1") == before
+    assert store.data["halt"] is None
+
+
 def test_hourly_boundary_waits_for_both_frames_before_exposing_new_m5(tmp_path):
     from az03_mt5.feed import FeedPending
     from az03_mt5.runtime import load_feed
@@ -201,6 +214,47 @@ def test_frame_revision_rolls_back_other_new_bars_in_same_batch(tmp_path):
     with pytest.raises(BarRevisionError):
         archive.append([new, replace(old, volume=21)])
     assert archive.bars("M5") == [old]
+
+
+def test_az03_volume_only_revision_warns_without_rewriting_and_admits_new_bars(tmp_path):
+    from az03_mt5.feed import Archive
+
+    archive = Archive(tmp_path / "feed.sqlite", allow_volume_revisions=True)
+    old = candle()
+    archive.append([old])
+    revised = replace(old, volume=old.volume + 1)
+    new = replace(old, open_time=NOW)
+    archive.append([revised, new])
+    assert archive.bars("M5") == [old, new]
+    assert archive.volume_warnings == archive.revisions()
+    assert archive.volume_warnings[0]["changes"] == {
+        "volume": {"archived": old.volume, "native": old.volume + 1},
+    }
+    archive.append([revised, new])
+    assert not archive.volume_warnings and len(archive.revisions()) == 1
+
+
+@pytest.mark.parametrize("change", [
+    {"open": 100.1}, {"high": 102.1}, {"low": 98.9}, {"close": 101.1}, {"spread": .2},
+])
+def test_az03_volume_permission_never_allows_price_or_spread_revision(tmp_path, change):
+    from az03_mt5.feed import Archive, BarRevisionError
+
+    archive = Archive(tmp_path / "feed.sqlite", allow_volume_revisions=True)
+    old = candle()
+    archive.append([old])
+    with pytest.raises(BarRevisionError):
+        archive.append([replace(old, open_time=NOW), replace(old, volume=21, **change)])
+    assert archive.bars("M5") == [old]
+
+
+def test_volume_warning_is_recorded_even_during_waiting_for_close():
+    from az03_mt5.runtime import event_key
+
+    warning = dict(timeframe="M5", changes={"volume": {"archived": 20, "native": 21}})
+    report = dict(action="waiting_for_close", feed_warnings=[warning], at=NOW.isoformat())
+    assert event_key(report) is not None
+    assert event_key(report) == event_key(report | {"at": (NOW + timedelta(seconds=1)).isoformat()})
 
 
 def test_slow_native_read_cannot_fake_two_seconds_of_stability(tmp_path):

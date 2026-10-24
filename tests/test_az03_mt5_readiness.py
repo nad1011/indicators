@@ -7,6 +7,49 @@ NOW = datetime(2026, 10, 14, 11, tzinfo=UTC)
 MIDNIGHT = datetime(2026, 10, 14, tzinfo=UTC).timestamp()
 
 
+@pytest.mark.parametrize("reason", [
+    "midnight open exposure; dashboard equity baseline required",
+    "local UTC disagrees with external reference",
+])
+def test_verify_failure_returns_structured_blocker_without_changing_authority(
+    tmp_path, monkeypatch, capsys, reason
+):
+    import json
+    import sys
+
+    from test_az03_mt5_execution import Terminal, live_config
+
+    import az03_mt5.runtime as runtime
+    from az03_mt5.state import StateStore, atomic_json
+
+    api = Terminal()
+    api.initialize = lambda **kw: True
+    api.shutdown = lambda: None
+    monkeypatch.setitem(sys.modules, "MetaTrader5", api)
+    atomic_json(tmp_path / "config.json", live_config())
+    atomic_json(tmp_path / "readiness.json", {"old": "evidence"})
+    store = StateStore(tmp_path / "state.json")
+    store.data["halt"] = "account binding changed"
+    store.save()
+    protected = {
+        name: (tmp_path / name).read_bytes()
+        for name in ("config.json", "readiness.json", "state.json")
+    }
+
+    def fail(*args):
+        raise ValueError(reason)
+
+    monkeypatch.setattr(runtime, "verify", fail)
+    assert runtime.main(["verify", "--home", str(tmp_path)]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["blockers"] == [reason]
+    assert report["verification"] == "failed"
+    assert json.loads((tmp_path / "preflight.json").read_text()) == report
+    for name, before in protected.items():
+        assert (tmp_path / name).read_bytes() == before
+    assert not api.sent
+
+
 @pytest.mark.parametrize("expiry", ["readiness_expires", "daily_end"])
 def test_entry_verification_expires_during_state_save_cannot_send(tmp_path, expiry):
     from test_az03_mt5_execution import NOW as entry_now

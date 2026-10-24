@@ -2,13 +2,15 @@
 
 Bot Python dùng NAS100 của broker hiện tại, MT5 phải mở và máy không được ngủ.
 Cài đặt mặc định **observe**: đọc dữ liệu/tín hiệu và tính lot; không gửi lệnh.
-Ngày 2026-10-14, người dùng đã xác nhận bật giao dịch. Bản cài hiện chạy **live**
-trên NAS100 của evaluation đã liên kết; chỉ vào khi có tín hiệu mới hợp lệ.
+Ngày 2026-10-14, người dùng đã xác nhận quyền giao dịch **live** trên NAS100
+của evaluation đã liên kết. Sau phục hồi ngày 21/10 bot đang dừng; dùng **Bật
+live** để chạy, chỉ vào khi có tín hiệu mới hợp lệ.
 Không cần cài lại Position Sizer, không sửa file của EA bên thứ ba.
 
 ## Quy tắc
 
-- Risk dự kiến tối đa **100 USD/lệnh**, gồm stop loss và dự phòng chi phí cấu hình.
+- Lỗ giá dự kiến từ entry tới SL **gần 100 USD/lệnh**, làm tròn lot xuống để
+  không vượt 100 USD theo báo giá trước khi gửi. Phí/swap/trượt giá tính riêng.
 - SL nằm ngoài vùng cấu trúc được bảo vệ + max(tick, 0,25 ATR gốc).
 - TP **2,25R** từ giá fill thực, làm tròn ra tick. Không partial/extension.
 - BE chỉ sau một close trước >1R, rồi quét liquidity sáu M5 liên tục và rejection
@@ -18,12 +20,20 @@ Không cần cài lại Position Sizer, không sửa file của EA bên thứ ba
 - Không tự gửi lại entry khi kết quả MT5 chưa rõ. Chỉ quản lý BE cho lệnh ngoài
   AZ03 nếu bạn chọn từng lệnh và xác nhận SL gốc trên dashboard.
 
-100 USD là ngân sách dự kiến; gap, swap và trượt giá ngoài dự phòng có thể làm
-lỗ thực vượt mức đó. Cấu hình máy đã xác minh 2026-10-14 dùng dự phòng 42 USD/lot:
+Ngày 21/10 người dùng chọn `risk_basis=price_to_stop`: không trừ dự phòng khỏi
+100 USD khi tính lot. Tổng lỗ thực có thể vượt 100 USD do phí, swap, gap và
+trượt giá. Cấu hình máy dùng dự phòng 42 USD/lot:
 swap bảy ngày 25,025 USD/lot + lệch SL lớn nhất đã quan sát 16,77 USD/lot,
 làm tròn lên. Commission NAS100 bằng 0 theo 52 giao dịch và FAQ broker.
-Entry deviation dự phòng thêm 0,10 USD/lot. Giá TP dựa trên risk giá, không kéo
-TP để bù phí. Ví dụ SL 50 điểm: 1,08 lot, risk dự kiến 99,47 USD.
+Entry deviation dự phòng thêm 0,10 USD/lot khi gửi entry. Dự phòng vẫn được
+cộng vào ngân sách kiểm tra dư địa lỗ ngày/tổng trước khi gửi. Giá TP dựa trên
+risk giá, không kéo TP để bù phí. Ví dụ NAS100 1 USD/điểm/lot, SL 50 điểm:
+2,00 lot, lỗ giá 100 USD; riêng dự phòng 42 USD/lot là 84 USD, cộng thêm
+dự phòng entry deviation. Log tách `price_stop_risk`, `cost_reserve`,
+`estimated_total_risk` và `fill_slippage_loss`. Giá fill lệch có thể làm lỗ giá
+thực tới SL vượt 100 USD; không tăng lot để bù phần lot đã làm tròn xuống.
+Intent cũ giữ định nghĩa risk đã lưu; config không có `risk_basis` vẫn dùng
+ngân sách cũ `total_including_costs` để tránh đổi ngầm các bản cài khác.
 Swap lấy snapshot hiện tại; bảy ngày và mức lệch đã quan sát là dự phòng hữu hạn,
 không phải cam kết chi phí/trượt giá tương lai có trần.
 
@@ -192,6 +202,117 @@ Không có chứng nhận hoàn toàn tuân thủ prop firm từ kiểm thử n�
 
 ## Đồng hồ và bật live
 
+Chẩn đoán ngày 19/10/2026: lỗi `invalid verification report; inspect output`
+đã che traceback từ CLI. Dashboard nay giữ stderr gốc khi CLI không trả JSON;
+Verify thất bại do kiểm tra dữ liệu trả JSON có `blockers` và exit code 1,
+không cập nhật config/readiness hoặc xóa halt. Windows Time đã được đồng bộ
+lại qua `time.windows.com` và đặt service `W32Time` chạy Automatic.
+Không nới ngưỡng đối chiếu UTC. Kiểm tra tại máy bằng:
+
+```powershell
+w32tm /query /status
+Get-Service W32Time | Select-Object Status,StartType
+```
+
+Ngày 21/10 lỗi UTC tái xuất hiện vì Windows Time ở trạng thái **not synchronized**,
+nguồn `Local CMOS Clock`, dù service vẫn Running/Automatic. Đồng hồ máy nhanh
+khoảng 2,9 giây theo NTP; HTTP Google/Cloudflare cũng vượt ngưỡng 2 giây.
+Shortcut Desktop trỏ đúng `open-web.ps1`; mở lại dashboard không sửa đồng hồ OS.
+Resync với cấu hình cũ báo `no time data was available`.
+
+Đã cài cấu hình Windows Time dùng `time.cloudflare.com,0x8` và
+`time.windows.com,0x8`, poll 64–256 giây. Task **AZ03 Windows Time Resync**
+chạy khi startup/logon sau 30 giây và mỗi 5 phút; đợi mạng, không bỏ qua khi
+dùng pin. Task chỉ gọi `sc.exe start W32Time` và `w32tm.exe /resync` dưới SYSTEM,
+không chạy code workspace hoặc MT5. Đóng dashboard không tắt đồng bộ.
+Nếu mạng/NTP không dùng được, Verify vẫn chặn; không nới ngưỡng UTC hoặc lấy
+giờ broker thay UTC. Backup cấu hình/task và kết quả có trong
+`%LOCALAPPDATA%\AZ03-MT5\clock-repair-*`.
+
+Kiểm tra hoặc cài lại cấu hình bằng PowerShell (cài lại cần Administrator):
+
+```powershell
+& C:\Dev\indicators\scripts\repair_az03_windows_time.ps1 -CheckOnly
+& C:\Dev\indicators\scripts\repair_az03_windows_time.ps1
+```
+
+Sau sửa ngày 21/10, NTP lệch khoảng 2–4 ms, hai HTTP UTC references qua ngưỡng
+hiện có. Dashboard Verify đã qua clock/daily/cost checks và báo chặn riêng:
+`durable_halt: intent_without_verifiable_open_position; inspect orders/deals`.
+Đối chiếu read-only thấy lệnh bot 618300422 ngày 19/10 đã vào 0,66 lot short,
+sau đó broker đóng SL toàn bộ, nhưng saved intent/tracked position vẫn còn.
+Lỗi đối chiếu execution này không phải UTC; lần sửa giờ không xóa halt/intent,
+không gửi/sửa/đóng lệnh và không tự bật live. Bot hiện dừng.
+
+Tiếp theo ngày 21/10, người dùng yêu cầu gỡ chặn execution. Verify nay có
+phục hồi riêng cho `intent_without_verifiable_open_position; inspect orders/deals`:
+bot phải dừng, xác minh còn mới, tài khoản phẳng đúng binding/offset, không có
+amendment hoặc lệnh chờ. Hai lượt lịch sử phải chứng minh một entry đầy đủ và
+exit đủ lot, khớp order/position ID, comment entry, magic, symbol, hướng và
+khối lượng. Thiếu order, partial exit, deal lạ hoặc lịch sử thay đổi đều từ chối.
+`closed-trade-recovery.json` lưu state cũ và đầy đủ order/deal trước khi chỉ
+xóa halt, intent và tracked position đã đóng. Attempts, consumed regions và
+last close giữ nguyên; không resend entry, không phát lại lịch sử.
+Runtime cũng nhận biết intent đã đóng đủ có bằng chứng; halt cũ vẫn cần Verify.
+Lúc 11:27 Bangkok ngày 21/10, Verify đã phục hồi lệnh 618300422 (net -75,48 USD),
+không còn blocker. Dashboard Verify cũng đã qua, bot vẫn dừng.
+
+Đối chiếu risk lệnh này: lỗ giá từ entry thực tế tới SL là 72,32 USD, dự phòng
+chi phí 27,72 USD; tổng dự kiến sau khớp là 100,04 USD, nên đã kích hoạt guard
+100 USD của cấu hình cũ. Sau đó người dùng chọn **100 USD lỗ giá tới SL,
+chi phí/trượt giá tính thêm**. Sizing mới giữ nguyên SL cấu trúc: với báo giá
+short cũ 29.513,86 và SL 29.622,45, lot tăng từ 0,66 lên 0,92; lỗ giá dự kiến
+99,90 USD, dự phòng entry 38,73 USD tính riêng. Đây là đối chiếu native
+read-only, không đặt lại lệnh lịch sử. Guard sàn tài khoản vẫn cộng dự phòng.
+
+Verify thực tế ngày 19/10 đã qua kiểm tra giờ và dừng tại
+`midnight open exposure; dashboard equity baseline required`: có lệnh tay
+qua 00:00 server. Balance tại midnight là 97.250,03 USD, nhưng equity lúc đó
+chưa có bằng chứng; không dùng balance hoặc equity hiện tại thay thế.
+Không tự khôi phục equity midnight còn thiếu. Từ bản sửa 19/10, Verify có thể
+nhận dư địa lỗ ngày do người dùng đọc từ The5ers, đối chiếu với snapshot MT5
+phẳng và lịch sử đầy đủ như hướng dẫn bên dưới. Chưa có cơ chế tự đo equity
+tại midnight cho lệnh qua ngày.
+Không xóa state, sửa baseline phỏng đoán hoặc bật live bỏ qua Verify.
+Dashboard ẩn headroom/sàn ngày khi xác minh hoặc mốc ngày không còn hợp lệ;
+không dùng số liệu lưu từ ngày trước làm giới hạn hôm nay. PID/tác vụ/lý do
+được ghi là lần chạy cuối nếu process đã dừng hoặc heartbeat cũ. Balance =
+equity hiện tại và không có vị thế hiện tại không chứng minh tài khoản phẳng
+tại midnight. Số liệu giới hạn lấy từ chính dashboard bot không thay thế
+bằng chứng từ The5ers.
+
+Khi có lệnh qua midnight, đọc **Max Daily Loss … left** từ The5ers và equity
+cùng lúc, rồi chạy Verify với đủ ba tham số (ngày tính theo server, không phải
+ngày trình duyệt). Ví dụ dưới đây chỉ dành cho bằng chứng ngày 19/10/2026 đã
+được người dùng cung cấp; không tái sử dụng cho ngày khác:
+
+```powershell
+$env:PYTHONPATH='C:\Dev\indicators\src'
+C:\Dev\indicators\.venv\Scripts\python.exe C:\Dev\indicators\scripts\az03_mt5_bot.py verify --the5ers-remaining 2810.55 --the5ers-equity 97143.08 --the5ers-day 2026-10-19
+```
+
+Lần nhập cần tài khoản đúng binding, không có vị thế/lệnh chờ, equity khớp số
+đã báo, ledger đầy đủ khớp balance. Verify kiểm tra lại account/history trước
+khi lưu. Bằng chứng được lưu trong config/readiness, gồm nguồn người dùng báo
+từ The5ers, account/server/program, ngày/offset, snapshot tiền, số deal và hash
+ledger. Dữ liệu còn lại không tự truy xuất hay xác thực trực tiếp với The5ers.
+Đây không phải bằng chứng đo được equity midnight. Baseline dùng cho guard là
+**cận trên suy ra**, cộng dự phòng làm tròn cent; công thức 3% không đổi và sàn
+không thấp hơn cận trên suy ra từ số dư địa đã báo. Lần Verify sau trong cùng
+ngày có thể dùng lại nếu ledger cũ còn nguyên dù đã có deal mới. Sang ngày,
+bằng chứng cũ không được dùng; nếu midnight phẳng, tự dùng ledger như trước,
+nếu còn exposure thì cần bằng chứng mới. Verify thành công vẫn không tự bật
+live. Risk 100 USD, TP 2,25R, sàn tổng và các gate khác giữ nguyên.
+
+Kiểm tra thực tế 19/10/2026 lúc 15:07 Bangkok: nhập bằng chứng 2.810,55 USD
+với equity 97.143,08 USD thành công. Verify/Preflight không có blocker;
+sàn bảo thủ 94.332,5388 USD, dư địa trước buffer/dự phòng 2.810,5412 USD.
+Halt cũ `NoneType ... point` được phục hồi qua kiểm tra tài khoản phẳng;
+đối chiếu audit xác nhận chỉ trường halt của state thay đổi. Dashboard đã
+nhận kết quả Verify thành công. Bot vẫn dừng; không gửi lệnh trong kiểm tra.
+Xác minh này hết hạn 03:07 ngày 20/10/2026 Bangkok (12 giờ); sang ngày server
+mới vẫn phải Verify theo bằng chứng của ngày đó.
+
 Epoch broker hiện lệch UTC +3 giờ, đã so với HTTP Date độc lập từ Google và
 Cloudflare (không cache; lệch UTC local dưới một giây lúc kiểm tra).
 Warmup gần đây chỉ được chuyển khi
@@ -202,8 +323,36 @@ close và hai mẫu OHLC/volume/spread cách nhau ít nhất hai giây giống n
 Thời gian mẫu lấy sau khi API trả dữ liệu. H1 và M5 được xác nhận cùng lượt;
 `waiting_for_stable_bar` là chờ bình thường, không đặt halt. Cửa sổ entry
 vẫn tối đa 15 giây từ close gốc; nến chậm quá hạn bị bỏ entry.
-Nếu nến đã xác nhận bị sửa về sau, bot vẫn chặn và ghi timeframe/time/fields,
-bản cũ và bản MT5 trong bảng `revisions` của archive. Không tự thay lịch sử.
+Nếu OHLC hoặc spread của nến đã xác nhận bị sửa về sau, bot chặn và ghi
+timeframe/time/fields, bản cũ và bản MT5 trong bảng `revisions` của archive.
+Không tự thay lịch sử. Riêng AZ03 từ bản sửa 19/10, revision chỉ đổi tick
+volume được lưu ở cùng bảng với disposition cảnh báo; giữ volume gốc và tiếp
+tục nhận nến mới. AZ03 không dùng tick volume cho entry, ID, SL hay BE.
+`feed_warnings`/`feed_notice` xuất hiện trong status và log khi có revision
+volume mới; cùng bản sửa volume không được ghi log lặp mỗi giây. Archive
+dùng mặc định ở nơi khác vẫn chặn mọi revision; không đổi nghiên cứu/Pine.
+
+Halt volume cũ có thể được phục hồi bởi **Xác minh lại** sau khi Verify và
+Preflight qua. Cần bot đã dừng, account/offset đúng binding, không có intent,
+amendment, vị thế bot lưu hoặc deal bot mới chưa đối chiếu, không lệnh chờ.
+Hai lượt đọc toàn bộ M5/H1 trong archive phải khớp native OHLC/spread và không
+thiếu, thừa hoặc duplicate timestamp; chỉ volume được khác. Các revision đã lưu cũng
+phải chỉ đổi volume và có đúng bằng chứng của halt. Lệnh tay được giữ nguyên:
+ticket/identifier, magic, symbol, hướng, lot, entry, SL/TP phải khớp hai snapshot.
+`volume-halt-recovery.json` lưu toàn bộ state trước sửa, snapshot lệnh tay và
+hash hai timeframe trước khi chỉ xóa halt. Không sửa hay đóng lệnh tay,
+không xóa archive, không reset khóa vùng hoặc phát lại entry/BE cũ. Các
+cơ chế phục hồi halt clock/binding/missing symbol vẫn yêu cầu tài khoản phẳng.
+
+Ngày 19/10/2026 lúc 11:00–11:01 UTC đã phục hồi halt volume qua Verify:
+4.747 M5 và 399 H1 được đối chiếu toàn bộ hai lần, chỉ có M5 16/10 17:25
+volume 9250→9251 và H1 16/10 17:00 volume 109894→109895; không đổi OHLC/spread.
+Chỉ `halt` trong execution state thay đổi. Lệnh tay và SL/TP giữ nguyên,
+không gọi API đặt/sửa/đóng lệnh. Feed kiểm tra tiếp nhận đạt 4.922 M5/414 H1,
+giữ nguyên toàn bộ nến cũ; bằng chứng local ở `volume-feed-validation.json`.
+Dashboard Verify thành công, không còn blocker; bot vẫn dừng để người dùng
+bấm **Bật live**. Full suite 1.918 passed; scoped Ruff và diff check sạch.
+
 Ngày 2026-10-14 đã phục hồi riêng `feed-recovered-20261014.sqlite` sau khi
 đối chiếu toàn bộ archive hai lần; config chọn nó qua `archive_file`.
 `feed.sqlite` gốc được giữ nguyên. Mọi entry trong thời gian bị chặn được bỏ qua;
@@ -230,18 +379,31 @@ gửi entry/BE. Khi tick mới trở lại, bot tiếp tục kiểm tra; không 
 quá cửa sổ 15 giây của close gốc. Giá đọc sau API được so với thời điểm đọc
 xong, tránh báo nhầm giờ tương lai khi API chậm. Giới hạn giờ, tin và xác minh
 được kiểm tra lại sau lượt đọc cuối trước khi gửi entry hoặc sửa SL/TP.
+Tuổi tick được tính theo offset đã lưu/xác minh: tick cũ qua một giờ không
+được suy thành offset nhỏ hơn rồi tự khóa bot. Nếu offset broker thực sự giảm,
+bot vẫn không giao dịch vì tick chưa khớp đồng hồ đã xác minh; không tự nhận
+offset mới. Timestamp tương lai theo đồng hồ đã lưu vẫn bị chặn.
 Offset đổi, timestamp tương lai bất thường, archive revision và giao dịch chưa
 đối chiếu vẫn chặn lâu dài; báo giá cũ không được dùng để giao dịch.
 
 Phiên bản trước lưu lỗi chung `stale or ambiguous broker clock` thành halt
 dù Verify sau đó đã qua. Nút **Xác minh lại** có thể phục hồi riêng halt đúng
-chuỗi này khi bot đã dừng, Verify và Preflight mới đều qua, offset trùng config
+chuỗi này hoặc `broker offset changed; clock revalidation required` khi bot
+đã dừng, Verify và Preflight mới đều qua, offset trùng config
 và state, tài khoản đúng binding và hoàn toàn không có vị thế/lệnh chờ, không có
 intent/amendment/position lưu hay deal bot mới từ close đã xử lý. Có kiểm tra
 lại snapshot và tick; toàn bộ state cũ được lưu ở `clock-halt-recovery.json`
 trước khi chỉ xóa trường halt. Khóa vùng, attempts, last_close và archive giữ
 nguyên. Thiếu bằng chứng hoặc halt khác sẽ không được xóa. Sau đó có thể bấm
 **Bật live**; không cần xóa file state hay tự sửa config.
+
+Mất `symbol_info` tạm thời nay được xử lý là chờ kết nối, không tạo halt mới
+do truy cập `.point` trên `None`. Metadata symbol được chụp một lần cho cả
+lượt đọc feed, point phải hữu hạn và dương. Halt cũ đúng chuỗi
+`'NoneType' object has no attribute 'point'` chỉ có thể được phục hồi qua
+Verify thành công, với cùng điều kiện đối chiếu tài khoản phẳng nêu trên và
+metadata symbol hợp lệ ở cả hai lần kiểm tra. Bản state trước phục hồi lưu
+trong `feed-halt-recovery.json`; chỉ trường halt thay đổi.
 
 `account binding changed` được giữ là lỗi chặn khi login/server thực sự khác
 cấu hình. Nếu MT5 mất kết nối hoặc `account_info()` tạm trả về rỗng, bot hiện

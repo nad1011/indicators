@@ -6,11 +6,13 @@ from datetime import UTC, datetime, timedelta
 from indicators.h1_m5_management import target
 from indicators.structure_campaign import StructureCampaignLedger
 
+from .closed_trade import closed_trade_proof
 from .feed import infer_offset
 from .guards import entry_guard, news_guard
 from .notify_events import record_be
 from .readiness import readiness_guard
 from .risk import size_order
+from .state import atomic_json, encode
 
 
 class AccountUnavailable(ValueError):
@@ -55,7 +57,13 @@ class Executor:
         tick = self.api.symbol_info_tick(symbol)
         if tick is None or not all(math.isfinite(v) and v > 0 for v in (tick.bid, tick.ask)):
             raise ValueError("invalid executable quote")
-        offset = infer_offset(tick.time, self.clock())
+        offset = infer_offset(
+            tick.time,
+            self.clock(),
+            expected_offset=(
+                self.store.data.get("offset") or self.config.get("verified_live_offset")
+            ),
+        )
         if tick.ask < tick.bid or self.store.data.get("offset") not in (None, offset):
             raise ValueError("quote or broker clock changed")
         if symbol == "NAS100" and self.config.get("economics_fingerprint"):
@@ -127,12 +135,14 @@ class Executor:
             price,
             setup.stop_loss,
             reserve,
+            risk_basis=self.config.get("risk_basis", "total_including_costs"),
         )
         plan["cost_reserve_per_lot"] = self.config["reserve_per_lot"]
         plan["deviation_reserve_per_lot"] = abs(adverse_cost)
         margin = self.api.order_calc_margin(plan["type"], "NAS100", plan["volume"], price)
         exposure = self.exposure(positions, now)
-        reasons = entry_guard(self.config, a, positions, orders, now, exposure, margin)
+        reasons = entry_guard(self.config, a, positions, orders, now, exposure, margin,
+                              trade_risk=plan["account_risk_budget"])
         if reasons:
             return reasons[0]
         ledger = StructureCampaignLedger()
@@ -178,7 +188,8 @@ class Executor:
             return "quote_moved_before_send"
         reasons = news_guard(self.config.get("calendar", {}), current)
         reasons += entry_guard(
-            self.config, a, positions, orders, current, self.exposure(positions, current), margin
+            self.config, a, positions, orders, current, self.exposure(positions, current), margin,
+            trade_risk=plan["account_risk_budget"],
         )
         if reasons:
             return reasons[0]
@@ -189,6 +200,11 @@ class Executor:
         self.store.save()
         try:
             current = self.clock()
+            # Saving the durable intent can outlive the previous broker snapshot.
+            a, positions, orders = self.snapshot()
+            margin = self.api.order_calc_margin(
+                plan["type"], "NAS100", plan["volume"], price
+            )
             reasons = news_guard(self.config.get("calendar", {}), current)
             reasons += entry_guard(
                 self.config,
@@ -198,6 +214,7 @@ class Executor:
                 current,
                 self.exposure(positions, current),
                 margin,
+                trade_risk=plan["account_risk_budget"],
             )
             if current - setup.inversion_time > timedelta(seconds=15) or reasons:
                 self.store.data["intent"] = None
@@ -271,6 +288,34 @@ class Executor:
                 and d.comment == intent["comment"]
             ]
             if not matches:
+                # A prior failure must be recovered explicitly through Verify.
+                if self.store.data["halt"]:
+                    return
+                if not own and not orders:
+                    try:
+                        proof = closed_trade_proof(
+                            self.api, self.config, self.store.data, self.clock()
+                        )
+                        second = closed_trade_proof(
+                            self.api, self.config, self.store.data, self.clock()
+                        )
+                        _, final_positions, final_orders = self.snapshot()
+                        if proof != second or final_orders or any(
+                            p.magic == self.config["magic"] and p.symbol == "NAS100"
+                            for p in final_positions
+                        ):
+                            raise ValueError("closed trade changed during reconciliation")
+                    except (ValueError, KeyError, TypeError, AttributeError, ArithmeticError):
+                        pass
+                    else:
+                        atomic_json(
+                            self.store.path.parent / f"closed-trade-{proof['position_id']}.json",
+                            dict(at=self.clock().isoformat(),
+                                 previous_state=encode(self.store.data), proof=proof),
+                        )
+                        self.store.data.update(intent=None, position=None)
+                        self.store.save()
+                        return
                 if fills:
                     self._consume(intent["setup"], intent["at"])
                 self.halt("intent_without_verifiable_open_position; inspect orders/deals")
@@ -280,7 +325,13 @@ class Executor:
                 return
             p = matches[0]
             fill_at = datetime.fromtimestamp(p.time, UTC) - timedelta(
-                hours=infer_offset(self.api.symbol_info_tick("NAS100").time, self.clock())
+                hours=infer_offset(
+                    self.api.symbol_info_tick("NAS100").time,
+                    self.clock(),
+                    expected_offset=(
+                        self.store.data.get("offset") or self.config.get("verified_live_offset")
+                    ),
+                )
             )
             fill_at = max(fill_at, intent["setup"].inversion_time)
             self._consume(intent["setup"], fill_at)
@@ -294,6 +345,15 @@ class Executor:
             risk = self.api.order_calc_profit(
                 p.type, p.symbol, p.volume, p.price_open, intent["plan"]["sl"]
             )
+            saved = intent["plan"]
+            risk_basis = saved.get("risk_basis", "total_including_costs")
+            reference_loss = self.api.order_calc_profit(
+                p.type, p.symbol, p.volume, saved["price"], saved["sl"]
+            )
+            reserve = p.volume * saved.get("cost_reserve_per_lot", saved["reserve_per_lot"])
+            valid_price_risk = (risk is not None and math.isfinite(risk) and risk < 0)
+            valid_reference = (reference_loss is not None and math.isfinite(reference_loss)
+                               and reference_loss < 0)
             self.store.data["position"] = dict(
                 ticket=p.ticket,
                 setup=intent["setup"],
@@ -307,14 +367,19 @@ class Executor:
                 managed_close=None,
                 at=fill_at,
                 pending_sl=None,
+                risk_basis=risk_basis,
+                price_stop_risk=-risk if valid_price_risk else None,
+                cost_reserve=reserve,
+                estimated_total_risk=-risk+reserve if valid_price_risk else None,
+                fill_slippage_loss=max(0, reference_loss-risk)
+                if valid_reference and valid_price_risk else None,
             )
             if (
-                risk is None
-                or not math.isfinite(risk)
-                or -risk
-                + p.volume
-                * intent["plan"].get("cost_reserve_per_lot", intent["plan"]["reserve_per_lot"])
-                > 100 + 1e-8
+                not valid_price_risk
+                or risk_basis not in ("price_to_stop", "total_including_costs")
+                or (risk_basis == "total_including_costs" and -risk+reserve > 100+1e-8)
+                or (risk_basis == "price_to_stop" and
+                    (not valid_reference or -reference_loss > 100+1e-8))
                 or p.sl != intent["plan"]["sl"]
                 or p.tp <= 0
                 or p.volume != intent["plan"]["volume"]

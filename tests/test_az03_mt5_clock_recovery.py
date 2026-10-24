@@ -39,7 +39,7 @@ def run_failed_loop(tmp_path, monkeypatch, epoch, intent=None, offset=None):
     monkeypatch.setattr(runtime, "preflight", lambda *a: dict(blockers=[]))
 
     def bad_feed(*args):
-        infer_offset(epoch, NOW)
+        infer_offset(epoch, NOW, expected_offset=store.data.get("offset"))
 
     monkeypatch.setattr(runtime, "load_feed", bad_feed)
     assert runtime.main(["live", "--once", "--home", str(tmp_path)]) == 0
@@ -66,9 +66,93 @@ def test_invalid_broker_offset_remains_a_durable_halt(tmp_path, monkeypatch):
     assert state["halt"] and status["action"] == "blocked"
 
 
-def test_stale_tick_with_different_offset_is_not_treated_as_temporary(tmp_path, monkeypatch):
+def test_session_quote_outage_does_not_infer_a_different_offset(tmp_path, monkeypatch):
     state, status = run_failed_loop(tmp_path, monkeypatch, NOW.timestamp() + 7200 - 20, offset=3)
-    assert state["halt"] and status["action"] == "blocked"
+    assert state["halt"] is None and status["action"] == "waiting_for_quote"
+    assert status["clock"] == dict(offset=3, age_seconds=3620)
+
+
+@pytest.mark.parametrize("age", [1801, 3600, 3620, 4500, 7200, 86400])
+def test_verified_offset_keeps_old_ticks_stale_across_hour_boundaries(age):
+    from az03_mt5.feed import StaleBrokerQuote, infer_offset
+
+    with pytest.raises(StaleBrokerQuote) as caught:
+        infer_offset(NOW.timestamp() + 10800 - age, NOW, expected_offset=3)
+    assert caught.value.offset == 3 and caught.value.age_seconds == age
+
+
+def test_future_quote_under_verified_offset_still_blocks():
+    from az03_mt5.feed import StaleBrokerQuote, infer_offset
+
+    with pytest.raises(ValueError) as caught:
+        infer_offset(NOW.timestamp() + 10800, NOW, expected_offset=2)
+    assert not isinstance(caught.value, StaleBrokerQuote)
+
+
+def test_different_quote_offset_is_never_silently_adopted():
+    from az03_mt5.feed import StaleBrokerQuote, infer_offset
+
+    with pytest.raises(StaleBrokerQuote) as caught:
+        infer_offset(NOW.timestamp() + 7200, NOW, expected_offset=3)
+    assert caught.value.offset == 3 and caught.value.age_seconds == 3600
+
+
+@pytest.mark.parametrize("epoch", [float("nan"), float("inf"), -float("inf")])
+def test_verified_offset_cannot_make_nonfinite_quote_time_executable(epoch):
+    from az03_mt5.feed import infer_offset
+
+    with pytest.raises(ValueError, match="ambiguous broker clock"):
+        infer_offset(epoch, NOW, expected_offset=3)
+
+
+def test_load_feed_uses_saved_offset_when_session_tick_is_old(tmp_path):
+    from types import SimpleNamespace
+
+    from az03_mt5.feed import StaleBrokerQuote
+    from az03_mt5.runtime import load_feed
+    from az03_mt5.state import StateStore
+
+    api = Terminal()
+    api.symbol_info_tick = lambda symbol: SimpleNamespace(time=NOW.timestamp() + 7180)
+    store = StateStore(tmp_path / "state.json")
+    store.data["offset"] = 3
+    with pytest.raises(StaleBrokerQuote) as caught:
+        load_feed(api, None, store, NOW, clock=lambda: NOW)
+    assert caught.value.offset == 3 and caught.value.age_seconds == 3620
+    assert not api.sent
+
+
+def test_pending_fill_reconciliation_cannot_shift_fill_time_with_old_tick(tmp_path):
+    from types import SimpleNamespace
+
+    from test_az03_mt5_execution import objects
+
+    from az03_mt5.feed import StaleBrokerQuote
+
+    api, store, executor, setup, plan = objects(tmp_path, "live")
+    intent = dict(comment="pending-fill", setup=setup, plan=plan, at=NOW)
+    store.data.update(offset=3, intent=intent)
+    api.positions = [
+        SimpleNamespace(
+            ticket=42,
+            magic=420225,
+            symbol="NAS100",
+            comment="pending-fill",
+            time=NOW.timestamp() + 10800,
+            type=0,
+            price_open=100,
+            volume=plan["volume"],
+            sl=94,
+            tp=113.5,
+            swap=0,
+        )
+    ]
+    api.symbol_info_tick = lambda symbol: SimpleNamespace(time=NOW.timestamp() + 7200)
+    with pytest.raises(StaleBrokerQuote) as caught:
+        executor.reconcile(NOW)
+    assert caught.value.offset == 3 and caught.value.age_seconds == 3600
+    assert store.data["intent"] == intent and store.data["consumed"] == []
+    assert not api.sent
 
 
 def test_stale_quote_wait_logs_only_on_transition_not_each_age_update():
@@ -199,6 +283,20 @@ def test_verified_flat_clock_recovery_preserves_other_durable_state(tmp_path):
     assert not api.sent
 
 
+def test_false_offset_halt_recovers_only_with_same_verified_offset(tmp_path):
+    from az03_mt5.readiness import recover_clock_halt
+    from az03_mt5.state import StateStore
+
+    api, cfg, store = recovery_objects(tmp_path)
+    store.data["halt"] = "broker offset changed; clock revalidation required"
+    store.save()
+    before = dict(store.data)
+    result = recover_clock_halt(api, cfg, tmp_path, NOW, clock=lambda: NOW)
+    assert result["recovered"]
+    assert StateStore(store.path).data == before | dict(halt=None)
+    assert not api.sent
+
+
 @pytest.mark.parametrize(
     "problem",
     [
@@ -212,13 +310,18 @@ def test_verified_flat_clock_recovery_preserves_other_durable_state(tmp_path):
         "untracked_deal",
     ],
 )
-def test_clock_recovery_cannot_erase_execution_or_binding_uncertainty(tmp_path, problem):
+@pytest.mark.parametrize(
+    "halt",
+    ["stale or ambiguous broker clock", "broker offset changed; clock revalidation required"],
+)
+def test_clock_recovery_cannot_erase_execution_or_binding_uncertainty(tmp_path, problem, halt):
     from types import SimpleNamespace
 
     from az03_mt5.readiness import recover_clock_halt
     from az03_mt5.state import ProcessLock, StateStore
 
     api, cfg, store = recovery_objects(tmp_path)
+    store.data["halt"] = halt
     if problem in ("intent", "amendment", "position"):
         store.data[problem] = {"unresolved": True}
     if problem == "offset":

@@ -206,6 +206,37 @@ def test_preflight_blockers_are_visible_as_command_failure(tmp_path, monkeypatch
     assert "preflight" in (tmp_path / "web-actions.jsonl").read_text()
 
 
+def test_failed_verify_keeps_real_stderr_instead_of_masking_it(tmp_path, monkeypatch):
+    from az03_mt5.web_service import DashboardService
+
+    prepare(tmp_path)
+    diagnostic = "ValueError: local UTC disagrees with external reference\n"
+    monkeypatch.setattr(
+        "az03_mt5.web_service.subprocess.run",
+        lambda *a, **kw: NS(returncode=1, stdout="", stderr=diagnostic),
+    )
+    svc = DashboardService(tmp_path, collector=lambda days: {})
+    svc._run("verify")
+    assert not svc.command_state["ok"]
+    assert svc.command_state["error"].strip() == diagnostic.strip()
+    saved = json.loads((tmp_path / "web-command.json").read_text())
+    assert saved["error"].strip() == diagnostic.strip()
+
+
+@pytest.mark.parametrize("report", [{}, [], {"blockers": "invalid"}, {"blockers": [3]}])
+def test_verification_report_must_have_explicit_string_blockers(tmp_path, monkeypatch, report):
+    from az03_mt5.web_service import DashboardService
+
+    prepare(tmp_path)
+    monkeypatch.setattr(
+        "az03_mt5.web_service.subprocess.run",
+        lambda *a, **kw: NS(returncode=0, stdout=json.dumps(report), stderr=""),
+    )
+    svc = DashboardService(tmp_path, collector=lambda days: {})
+    svc._run("verify")
+    assert not svc.command_state["ok"]
+
+
 def test_audit_write_failure_does_not_leave_controls_permanently_busy(tmp_path, monkeypatch):
     from az03_mt5.web_service import DashboardService
 

@@ -41,6 +41,8 @@ def test_web_console_orders_logs_controls_and_mobile_without_real_mt5():
                     rules_confirmed=True,
                     live_authorized=True,
                     readiness_expires="2026-10-14T21:00:00+00:00",
+                    daily_start="2026-10-13T21:00:00+00:00",
+                    daily_end="2026-10-14T21:00:00+00:00",
                 ),
                 state=dict(consumed_regions=1, last_close=None),
                 limits=dict(risk_cap=100, target_r=2.25),
@@ -131,6 +133,26 @@ def test_web_console_orders_logs_controls_and_mobile_without_real_mt5():
             page.goto(f"http://127.0.0.1:{server.server_port}")
             page.wait_for_function("() => snapshot!==null")
             assert page.locator("#table-container").inner_text().find("NAS100") >= 0
+            assert page.locator("#daily").inner_text() == "1.000,00"
+            assert "97.000,00" in page.locator("#daily-floor").inner_text()
+            assert "Đã gồm dự phòng" in page.locator("#reserve").inner_text()
+            page.evaluate("() => {snapshot.config.risk_basis='price_to_stop';render();}")
+            assert "100 USD tới SL; dự phòng tính thêm" in page.locator("#reserve").inner_text()
+            for change in (
+                "snapshot.config.readiness_expires='2026-10-13T21:00:00+00:00'",
+                "snapshot.config.readiness_expires='invalid'",
+                "delete snapshot.config.readiness_expires",
+                "snapshot.config.daily_end='2026-10-14T12:00:00+00:00'",
+                "delete snapshot.config.daily_start",
+            ):
+                page.evaluate(
+                    "() => {window.savedConfig={...snapshot.config};" + change + ";render();}"
+                )
+                assert page.locator("#daily").inner_text() == "—"
+                assert "Chưa xác minh" in page.locator("#daily-floor").inner_text()
+                assert "97.000,00" not in page.locator("#daily-floor").inner_text()
+                assert "Đã xác minh" not in page.locator("#gates").inner_text()
+                page.evaluate("() => {snapshot.config=window.savedConfig;render();}")
             page.locator("[data-tab=deals]").click()
             assert "93,00" in page.locator("#table-container").inner_text()
             page.locator("[data-tab=orders]").click()
@@ -143,7 +165,10 @@ def test_web_console_orders_logs_controls_and_mobile_without_real_mt5():
             page.locator("[data-action=stop]").click()
             page.locator("#confirm-button").click()
             page.wait_for_function("() => snapshot.bot.running===false")
+            assert "PID lần chạy cuối" in page.locator("#operation").inner_text()
+            page.evaluate("() => {snapshot.config.risk_basis='price_to_stop';render();}")
             page.locator("[data-action=live]").click()
+            assert "tổng lỗ có thể vượt 100 USD" in page.locator("#confirm-text").inner_text()
             page.locator("#confirm-button").click()
             page.wait_for_function("() => snapshot.bot.running===true")
             assert service.calls == ["stop", "live"]

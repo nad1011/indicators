@@ -275,6 +275,8 @@ class DashboardService:
             "daily_baseline",
             "daily_loss_limit",
             "daily_floor",
+            "daily_start",
+            "daily_end",
             "total_floor",
             "buffer_usd",
             "readiness_expires",
@@ -283,6 +285,7 @@ class DashboardService:
             "costs_confirmed",
             "rules_confirmed",
             "reserve_per_lot",
+            "risk_basis",
         )
         return dict(
             at=now.isoformat(),
@@ -444,12 +447,20 @@ class DashboardService:
                     if action in ("verify", "preflight"):
                         try:
                             report = json.loads(completed.stdout)
+                            if (
+                                not isinstance(report, dict)
+                                or not isinstance(report.get("blockers"), list)
+                                or any(not isinstance(v, str) for v in report["blockers"])
+                            ):
+                                raise ValueError("invalid verification report")
                             result["report"] = report
-                            result["blockers"] = report.get("blockers", [])
+                            result["blockers"] = report["blockers"]
                             result["ok"] = result["ok"] and not result["blockers"]
                         except (ValueError, TypeError, AttributeError):
                             result.update(
-                                ok=False, error="invalid verification report; inspect output"
+                                ok=False,
+                                error=result["error"].strip()
+                                or "invalid verification report; inspect output",
                             )
                     if action == "stop" and result["ok"]:
                         deadline = time.monotonic() + 10
