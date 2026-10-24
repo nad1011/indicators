@@ -1,8 +1,10 @@
 """Exercise the real runner boundary without touching an account terminal."""
 
+import hashlib
 import json
 import os
 import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -42,17 +44,7 @@ def test_runner_rejects_production_data_path_and_stale_nonce(tmp_path):
     reason="opt-in native gate BLOCKED: isolated MT5 Tester requires account authorization",
 )
 def test_native_smoke_has_fresh_real_assertions():
-    from az03_native.fixtures import validate_native_summary
-
-    latest = ROOT / ".tmp/az03-native-tests/latest-smoke.json"
-    assert latest.is_file(), "run the native smoke suite; Python execution is not native evidence"
-    evidence = json.loads(latest.read_text())
-    summary = json.loads(Path(evidence["summary_path"]).read_text())
-    assert validate_native_summary(summary, evidence["nonce"])["accepted"] is True
-    assert summary["cases"]["actual_native_version"] > 0
-    assert summary["case_count"] == 1
-    assert evidence["compile_errors"] == evidence["compile_warnings"] == 0
-    assert Path(evidence["journal_path"]).is_file()
+    _run_fresh_native("smoke")
 
 
 def test_runner_accepts_guarded_worktree_name_before_checking_tools():
@@ -66,16 +58,133 @@ def test_runner_accepts_guarded_worktree_name_before_checking_tools():
     assert "Native MetaEditor and Terminal prerequisites are missing" in result.stderr
 
 
+def test_runner_rejects_production_component_inside_guard():
+    root = ROOT / ".tmp/production-guard-test/AZ03-Native/run"
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-File", str(RUNNER), "-Suite", "smoke",
+         "-RunRoot", str(root)], capture_output=True, text=True,
+    )
+    assert result.returncode != 0 and "outside production data paths" in result.stderr
+    assert not root.exists()
+
+
+def test_runner_rejects_unapproved_private_root_without_starting_it(tmp_path):
+    manifest = tmp_path / "binding.json"
+    manifest.write_text(json.dumps({"data_path": str(tmp_path), "demo_binding": {
+        "login": "1", "server": "demo", "currency": "USD", "trade_mode": 0},
+        "forbidden_evaluation_binding": {"login": "2", "server": "real"}}))
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-File", str(RUNNER), "-Suite", "smoke",
+         "-RunRoot", str(ROOT / ".tmp/az03-native-tests"),
+         "-PrivateDemoBinding", str(manifest)], capture_output=True, text=True,
+    )
+    assert result.returncode != 0
+    assert "Private demo root is not the authorized isolated root" in result.stderr
+
+
+@pytest.mark.parametrize("suite", ["smoke", "smoke-red"])
+def test_evidence_rejects_self_consistent_stale_and_changed_source(tmp_path, suite):
+    from az03_native.fixtures import validate_native_evidence
+
+    nonce = "a" * 32
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    now = datetime.now(UTC)
+    sources = ("mt5/Experts/AZ03Harness.mq5", "mt5/Tests/AZ03/Assert.mqh",
+               "scripts/test_az03_mql5.ps1")
+    evidence = {"nonce": nonce, "suite": suite, "started_utc": now.isoformat(),
+                "compile_errors": 0, "compile_warnings": 0, "source_hashes": {},
+                "artifacts": {}, "compiled_inputs": {}, "input_pack": None,
+                "terminal_file_version": "5.0.0.6230", "compiler_file_version": "5.0.0.6230"}
+    for name in sources:
+        path = workspace / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fixture source " + name)
+        evidence["source_hashes"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    run = tmp_path / "run"
+    run.mkdir()
+    for name, content in {
+        "summary": json.dumps({"nonce": nonce, "failed": int(suite == "smoke-red"),
+            "binding": "AZ03-Test/" + nonce + "/", "execution_context": "tester",
+            "case_count": 1, "cases": {"actual_native_version": 6230}}),
+        "journal": "AZ03 NATIVE COMPLETE nonce=" + nonce,
+        "compile_log": "Result: 0 errors, 0 warnings",
+        "binary": "fixture EX5 bytes",
+        "terminal_binary": "fixture terminal binary",
+        "compiler_binary": "fixture compiler binary",
+    }.items():
+        path = run / name
+        path.write_text(content)
+        evidence["artifacts"][name] = {"path": str(path),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    for name in sources[:2]:
+        evidence["compiled_inputs"][name] = {"path": str(workspace / name),
+            "sha256": evidence["source_hashes"][name]}
+    header = run / "RunBinding.mqh"
+    deliberate = "true" if suite == "smoke-red" else "false"
+    header.write_text(f'#define AZ03_RUN_NONCE "{nonce}"\n'
+                      f'#define AZ03_DELIBERATE_FAILURE {deliberate}\n')
+    evidence["compiled_inputs"]["RunBinding.mqh"] = {"path": str(header),
+        "sha256": hashlib.sha256(header.read_bytes()).hexdigest()}
+    def validate(floor):
+        return validate_native_evidence(
+            evidence, workspace, suite=suite, invocation_nonce=nonce, not_before=floor
+        )
+    assert validate(now - timedelta(seconds=1))["accepted"] is True
+    assert validate(now + timedelta(seconds=1))["accepted"] is False
+    for field, value in (("binding", "AZ03-Native/"), ("execution_context", "python"),
+                         ("case_count", 0)):
+        summary = run / "summary"
+        saved = summary.read_text()
+        payload = json.loads(saved)
+        payload[field] = value
+        summary.write_text(json.dumps(payload))
+        evidence["artifacts"]["summary"]["sha256"] = hashlib.sha256(
+            summary.read_bytes()
+        ).hexdigest()
+        assert validate(now - timedelta(seconds=1))["accepted"] is False
+        summary.write_text(saved)
+        evidence["artifacts"]["summary"]["sha256"] = hashlib.sha256(
+            summary.read_bytes()
+        ).hexdigest()
+    (workspace / sources[1]).write_text("changed assertion implementation")
+    assert validate(now - timedelta(seconds=1))["accepted"] is False
+
+
 @pytest.mark.skipif(
     os.environ.get("AZ03_NATIVE_INTEGRATION") != "1",
     reason="opt-in native gate BLOCKED: genuine native deliberate assertion has not executed",
 )
 def test_native_deliberate_failure_reaches_python():
-    latest = ROOT / ".tmp/az03-native-tests/latest-smoke-red.json"
-    assert latest.is_file(), "run native smoke-red to prove assertion failures reach Python"
-    evidence = json.loads(latest.read_text())
-    summary = json.loads(Path(evidence["summary_path"]).read_text())
-    assert evidence["accepted"] is False
-    assert summary["nonce"] == evidence["nonce"]
-    assert summary["failed"] == 1
-    assert summary["cases"]["actual_native_version"] > 0
+    _run_fresh_native("smoke-red")
+
+
+def _run_fresh_native(suite):
+    from az03_native.fixtures import validate_native_evidence
+
+    not_before = datetime.now(UTC)
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(RUNNER),
+         "-Suite", suite, "-RunRoot", str(ROOT / ".tmp/az03-native-tests"),
+         "-PrivateDemoBinding", str(ROOT / ".superpowers/native-demo-binding.json")],
+        capture_output=True, text=True, timeout=180,
+    )
+    if suite == "smoke-red":
+        assert result.returncode != 0 and "Native assertion failure propagated: 1" in result.stderr
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+    evidence = json.loads((ROOT / f".tmp/az03-native-tests/latest-{suite}.json").read_text(
+        encoding="utf-8-sig"
+    ))
+    assert validate_native_evidence(
+        evidence, ROOT, suite=suite, invocation_nonce=evidence["nonce"], not_before=not_before
+    )["accepted"] is True
+    if suite == "smoke-red":
+        # Sequential private-root reuse must not mutate retained GREEN proof.
+        green = json.loads((ROOT / ".tmp/az03-native-tests/latest-smoke.json").read_text(
+            encoding="utf-8-sig"
+        ))
+        assert validate_native_evidence(
+            green, ROOT, suite="smoke", invocation_nonce=green["nonce"],
+            not_before=datetime.fromisoformat(green["started_utc"]),
+        )["accepted"] is True

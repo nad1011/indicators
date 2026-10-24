@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory=$true)][string]$RunRoot,
     [string]$MetaEditor = 'C:\Program Files\Five Percent Online MetaTrader 5\MetaEditor64.exe',
     [string]$Terminal = 'C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe',
-    [string]$InputPack
+    [string]$InputPack,
+    [string]$PrivateDemoBinding
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -13,41 +14,67 @@ function Assert-NoReparse([string]$Target) {
     $cursor = [IO.Path]::GetFullPath($Target)
     while ($cursor) {
         if (Test-Path -LiteralPath $cursor) {
-            $item = Get-Item -LiteralPath $cursor -Force
-            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
-                throw "Reparse points are forbidden in native run paths: $cursor"
-            }
+            if ((Get-Item -LiteralPath $cursor -Force).Attributes -band
+                [IO.FileAttributes]::ReparsePoint) { throw 'Reparse points are forbidden' }
         }
-        $next = [IO.Path]::GetDirectoryName($cursor)
-        if ($next -eq $cursor) { break }
-        $cursor = $next
+        $cursor = [IO.Path]::GetDirectoryName($cursor)
     }
 }
-
-function Get-ProtectedSnapshot([string]$Install) {
+function Hash([string]$Path) { (Get-FileHash -LiteralPath $Path).Hash.ToLowerInvariant() }
+function Artifact([string]$Path) { @{path=$Path; sha256=(Hash $Path)} }
+function Snapshot([string]$Directory) {
     $lines = foreach ($name in @('Config','Bases','Profiles','MQL5\Files')) {
-        $directory = Join-Path $Install $name
-        if (Test-Path -LiteralPath $directory) {
-            Get-ChildItem -LiteralPath $directory -Recurse -File -Force | ForEach-Object {
-                '{0}|{1}|{2}' -f $_.FullName, $_.Length, $_.LastWriteTimeUtc.Ticks
+        $path = Join-Path $Directory $name
+        if (Test-Path -LiteralPath $path) {
+            Get-ChildItem -LiteralPath $path -Recurse -File -Force | ForEach-Object {
+                '{0}|{1}|{2}' -f $_.FullName,$_.Length,$_.LastWriteTimeUtc.Ticks
             }
         }
     }
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try {
-        [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(
-            (($lines | Sort-Object) -join "`n")))).Replace('-','').ToLowerInvariant()
-    } finally { $sha.Dispose() }
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(
+        (($lines|Sort-Object)-join "`n")))).Replace('-','').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+function Stop-Owned($Process) {
+    if ($null -ne $Process -and -not $Process.HasExited) {
+        $null=$Process.CloseMainWindow()
+        if (-not $Process.WaitForExit(5000)) { Stop-Process -Id $Process.Id -Force }
+        $Process.WaitForExit()
+    }
+}
+function Run-Terminal([string]$Config,[string]$Expected) {
+    $script:ownedTerminal=Start-Process -FilePath (Join-Path $portable 'terminal64.exe') `
+        -ArgumentList @('/portable',('/config:"{0}"' -f $Config),'/skipupdate') `
+        -WorkingDirectory $portable -WindowStyle Hidden -PassThru
+    $script:invokedPids += $script:ownedTerminal.Id
+    $deadline=[DateTime]::UtcNow.AddSeconds(55)
+    while ([DateTime]::UtcNow -lt $deadline -and -not (Test-Path -LiteralPath $Expected)) {
+        if ($script:ownedTerminal.HasExited) {
+            # MT5 may replace itself during its own update. Adopt only the same private
+            # executable with this invocation's exact config, never another terminal.
+            $replacement=@(Get-CimInstance Win32_Process -Filter "Name='terminal64.exe'" |
+                Where-Object { $_.ExecutablePath -eq (Join-Path $portable 'terminal64.exe') -and
+                    $_.CommandLine.Contains($Config) })
+            if ($replacement.Count -eq 1) {
+                $script:ownedTerminal=Get-Process -Id $replacement[0].ProcessId
+                $script:invokedPids += $script:ownedTerminal.Id
+            }
+        }
+        Start-Sleep -Milliseconds 300
+    }
+    Stop-Owned $script:ownedTerminal
+    if (-not (Test-Path -LiteralPath $Expected)) {
+        throw "Native runtime prerequisite unmet; no fresh $Expected. Inspect $run and private journals"
+    }
 }
 
-$workspace = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$guard = Join-Path $workspace '.tmp'
-$root = [IO.Path]::GetFullPath($RunRoot)
-if (-not $root.StartsWith($guard + '\', [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'RunRoot must be inside this workspace .tmp and outside production data paths'
-}
-$relativeRoot = $root.Substring($guard.Length)
-if ($relativeRoot -match '(?i)(^|\\)(AZ03-Native|AZ03-MT5)(\\|$)|MetaQuotes\\Terminal') {
+$workspace=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$guard=Join-Path $workspace '.tmp'
+$root=[IO.Path]::GetFullPath($RunRoot)
+if (-not $root.StartsWith($guard+'\',[StringComparison]::OrdinalIgnoreCase) -or
+    $root.Substring($guard.Length) -match
+    '(?i)(^|\\)(AZ03-Native|AZ03-MT5)(\\|$)|MetaQuotes\\Terminal') {
     throw 'RunRoot must be inside this workspace .tmp and outside production data paths'
 }
 Assert-NoReparse $root
@@ -55,94 +82,179 @@ if (-not (Test-Path -LiteralPath $Terminal -PathType Leaf) -or
     -not (Test-Path -LiteralPath $MetaEditor -PathType Leaf)) {
     throw 'Native MetaEditor and Terminal prerequisites are missing'
 }
+$demo=$null
+if ($PrivateDemoBinding) {
+    $demo=Get-Content -LiteralPath $PrivateDemoBinding -Raw | ConvertFrom-Json
+    $approved=Join-Path $guard 'az03-native-demo-setup\portable'
+    if ([IO.Path]::GetFullPath($demo.data_path) -ne $approved) {
+        throw 'Private demo root is not the authorized isolated root'
+    }
+    Assert-NoReparse $approved
+    if ($demo.terminal_path -ne (Join-Path $approved 'terminal64.exe') -or
+        $demo.demo_binding.trade_mode -ne 0 -or $demo.demo_binding.currency -ne 'USD' -or
+        $demo.demo_binding.login -notmatch '^\d+$' -or $demo.demo_binding.login -eq '0' -or
+        $demo.demo_binding.server -notmatch '^[a-zA-Z0-9_.-]+$' -or
+        $demo.demo_binding.login -eq $demo.forbidden_evaluation_binding.login -or
+        $demo.demo_binding.server -eq $demo.forbidden_evaluation_binding.server) {
+        throw 'Private demo binding is invalid or matches forbidden evaluation binding'
+    }
+}
+$packFiles=@{}
 if ($InputPack) {
-    $pack = [IO.Path]::GetFullPath($InputPack)
+    $pack=[IO.Path]::GetFullPath($InputPack)
     Assert-NoReparse $pack
-    $packManifest = Get-Content -LiteralPath (Join-Path $pack 'manifest.json') -Raw | ConvertFrom-Json
+    $packManifest=Get-Content -LiteralPath (Join-Path $pack 'manifest.json') -Raw|ConvertFrom-Json
+    $packFiles['manifest.json']=Artifact (Join-Path $pack 'manifest.json')
     foreach ($entry in $packManifest.files.PSObject.Properties) {
-        $file = [IO.Path]::GetFullPath((Join-Path $pack $entry.Name))
-        if (-not $file.StartsWith($pack + '\',[StringComparison]::OrdinalIgnoreCase)) {
+        $file=[IO.Path]::GetFullPath((Join-Path $pack $entry.Name))
+        if (-not $file.StartsWith($pack+'\',[StringComparison]::OrdinalIgnoreCase)) {
             throw 'InputPack contains an escaping path'
         }
         Assert-NoReparse $file
-        if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne
-            $entry.Value.sha256) { throw 'InputPack hash mismatch' }
+        if ((Hash $file) -ne $entry.Value.sha256) { throw 'InputPack hash mismatch' }
+        $packFiles[$entry.Name]=Artifact $file
     }
 }
-
-$mutex = [Threading.Mutex]::new($false, 'Global\AZ03-Native-Isolated-Tester')
-$locked = $false
-$ownedTerminal = $null
-$ownedEditor = $null
-$run = $null
+$mutex=[Threading.Mutex]::new($false,'Global\AZ03-Native-Isolated-Tester')
+$locked=$false
+$ownedTerminal=$null
+$ownedEditor=$null
+$invokedPids=@()
 try {
-    $locked = $mutex.WaitOne(0)
+    $locked=$mutex.WaitOne(0)
     if (-not $locked) { throw 'Another native terminal test is running' }
-    $nonce = [Guid]::NewGuid().ToString('N')
-    $run = Join-Path $root $nonce
-    New-Item -ItemType Directory -Path $run | Out-Null
-    $portable = Join-Path $run 'portable'
-    $experts = Join-Path $portable 'MQL5\Experts'
-    New-Item -ItemType Directory -Path $experts | Out-Null
-    $installed = Split-Path -Parent $Terminal
-    $before = Get-ProtectedSnapshot $installed
-    # Exact executable allowlist: no Config, Bases, Profiles, saved login or account files.
-    Copy-Item -LiteralPath $Terminal -Destination (Join-Path $portable 'terminal64.exe')
-    Copy-Item -LiteralPath $MetaEditor -Destination (Join-Path $portable 'MetaEditor64.exe')
-    $agent = Join-Path $installed 'metatester64.exe'
-    if (Test-Path -LiteralPath $agent) {
-        Copy-Item -LiteralPath $agent -Destination (Join-Path $portable 'metatester64.exe')
+    $started=[DateTime]::UtcNow
+    $nonce=[Guid]::NewGuid().ToString('N')
+    $run=Join-Path $root $nonce
+    $build=Join-Path $run 'compile-portable'
+    $experts=Join-Path $build 'MQL5\Experts'
+    New-Item -ItemType Directory -Path $experts|Out-Null
+    Copy-Item -LiteralPath $MetaEditor -Destination (Join-Path $build 'MetaEditor64.exe')
+    $installed=Split-Path -Parent $Terminal
+    $before=Snapshot $installed
+    $evaluationRoots=@{}
+    foreach ($directory in @(Get-ChildItem -LiteralPath (Join-Path $env:APPDATA 'MetaQuotes\Terminal') -Directory)) {
+        $origin=Join-Path $directory.FullName 'origin.txt'
+        if ((Test-Path -LiteralPath $origin) -and
+            (Get-Content -LiteralPath $origin -Raw).Trim() -eq $installed) {
+            # Read only origin and file metadata, never account/auth contents.
+            $evaluationRoots[$directory.FullName]=Snapshot $directory.FullName
+        }
     }
-    $source = Join-Path $experts 'AZ03Harness.mq5'
-    Copy-Item -LiteralPath (Join-Path $workspace 'mt5\Experts\AZ03Harness.mq5') -Destination $source
-    Copy-Item -LiteralPath (Join-Path $workspace 'mt5\Tests\AZ03\Assert.mqh') -Destination $experts
-    $deliberate = if ($Suite -eq 'smoke-red') { 'true' } else { 'false' }
-    [IO.File]::WriteAllText((Join-Path $experts 'RunBinding.mqh'),
-        "#define AZ03_RUN_NONCE `"$nonce`"`r`n#define AZ03_DELIBERATE_FAILURE $deliberate`r`n")
-    $compileLog = Join-Path $run 'compile.log'
-    $editor = Join-Path $portable 'MetaEditor64.exe'
-    $ownedEditor = Start-Process -FilePath $editor -ArgumentList @('/portable',
-        ('/compile:"{0}"' -f $source), ('/log:"{0}"' -f $compileLog)) `
-        -WorkingDirectory $portable -WindowStyle Hidden -PassThru
-    if (-not $ownedEditor.WaitForExit(45000)) { throw 'Native compilation timed out' }
-    $compiled = Get-Content -LiteralPath $compileLog -Raw
-    if ($compiled -notmatch 'Result: 0 errors, 0 warnings' -or
-        -not (Test-Path -LiteralPath (Join-Path $experts 'AZ03Harness.ex5'))) {
-        throw "Native compile did not produce zero-error, zero-warning output. See $compileLog"
+    $portable=Join-Path $run 'portable'
+    if ($null -ne $demo) { $portable=$approved }
+    else {
+        New-Item -ItemType Directory -Path $portable|Out-Null
+        foreach ($tool in @('terminal64.exe','metatester64.exe')) {
+            Copy-Item -LiteralPath (Join-Path $installed $tool) -Destination $portable
+        }
     }
-    $common = Join-Path $env:APPDATA ('MetaQuotes\Terminal\Common\Files\AZ03-Test\' + $nonce)
+    $common=Join-Path $env:APPDATA ('MetaQuotes\Terminal\Common\Files\AZ03-Test\'+$nonce)
     Assert-NoReparse $common
     if (Test-Path -LiteralPath $common) { throw 'Fresh nonce directory already exists' }
-    New-Item -ItemType Directory -Path $common | Out-Null
+    New-Item -ItemType Directory -Path $common|Out-Null
     if ($InputPack) {
-        $inputRoot = Join-Path $common 'inputs'
-        New-Item -ItemType Directory -Path $inputRoot | Out-Null
-        foreach ($entry in $packManifest.files.PSObject.Properties) {
-            $target = Join-Path $inputRoot $entry.Name
-            New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-            Copy-Item -LiteralPath (Join-Path $pack $entry.Name) -Destination $target
-            if ((Get-FileHash -LiteralPath $target).Hash.ToLowerInvariant() -ne
-                $entry.Value.sha256) { throw 'Copied InputPack hash mismatch' }
+        foreach ($name in $packFiles.Keys) {
+            $destination=Join-Path (Join-Path $common 'inputs') $name
+            New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force|Out-Null
+            Copy-Item -LiteralPath $packFiles[$name].path -Destination $destination
+            if ((Hash $destination) -ne $packFiles[$name].sha256) { throw 'InputPack copy mismatch' }
         }
-        Copy-Item -LiteralPath (Join-Path $pack 'manifest.json') -Destination $inputRoot
     }
-    $ini = Join-Path $run 'tester.ini'
-    # No account credentials. The bounded synthetic bootstrap experiment also failed;
-    # an authorized external prerequisite is required before native gates can pass.
-    [IO.File]::WriteAllText($ini, @"
-[Common]
-KeepPrivate=1
-NewsEnable=0
-CertInstall=0
+    $sourceHashes=@{}
+    foreach ($name in @('mt5/Experts/AZ03Harness.mq5','mt5/Tests/AZ03/Assert.mqh',
+        'scripts/test_az03_mql5.ps1')) { $sourceHashes[$name]=Hash (Join-Path $workspace $name) }
+    $source=Join-Path $experts 'AZ03Harness.mq5'
+    Copy-Item -LiteralPath (Join-Path $workspace 'mt5\Experts\AZ03Harness.mq5') -Destination $source
+    Copy-Item -LiteralPath (Join-Path $workspace 'mt5\Tests\AZ03\Assert.mqh') -Destination $experts
+    $deliberate=if ($Suite -eq 'smoke-red') { 'true' } else { 'false' }
+    $header="#define AZ03_RUN_NONCE `"$nonce`"`r`n#define AZ03_DELIBERATE_FAILURE $deliberate`r`n"
+    if ($null -ne $demo) {
+        $escapedRoot=$portable.Replace('\','\\')
+        $header += "#define AZ03_DEMO_LOGIN `"$($demo.demo_binding.login)`"`r`n"+
+            "#define AZ03_DEMO_SERVER `"$($demo.demo_binding.server)`"`r`n"+
+            "#define AZ03_FORBIDDEN_LOGIN `"$($demo.forbidden_evaluation_binding.login)`"`r`n"+
+            "#define AZ03_FORBIDDEN_SERVER `"$($demo.forbidden_evaluation_binding.server)`"`r`n"+
+            "#define AZ03_DEMO_ROOT `"$escapedRoot`"`r`n"
+    }
+    [IO.File]::WriteAllText((Join-Path $experts 'RunBinding.mqh'),$header)
+    $compileLog=Join-Path $run 'compile.log'
+    $compiledInputs=@{}
+    foreach ($pair in @(@('mt5/Experts/AZ03Harness.mq5',$source),
+        @('mt5/Tests/AZ03/Assert.mqh',(Join-Path $experts 'Assert.mqh')),
+        @('RunBinding.mqh',(Join-Path $experts 'RunBinding.mqh')))) {
+        $compiledInputs[$pair[0]]=Artifact $pair[1]
+    }
+    function Compile([string]$Source,[string]$Log) {
+        $script:ownedEditor=Start-Process -FilePath (Join-Path $build 'MetaEditor64.exe') `
+            -ArgumentList @('/portable',('/compile:"{0}"' -f $Source),('/log:"{0}"' -f $Log)) `
+            -WorkingDirectory $build -WindowStyle Hidden -PassThru
+        if (-not $script:ownedEditor.WaitForExit(45000) -or
+            (Get-Content -LiteralPath $Log -Raw) -notmatch 'Result: 0 errors, 0 warnings') {
+            throw "Native compilation failed or has warnings: $Log"
+        }
+    }
+    Compile $source $compileLog
+    $binary=Join-Path $experts 'AZ03Harness.ex5'
+    $expertDestination=Join-Path $portable ('MQL5\Experts\AZ03-Test\'+$nonce)
+    New-Item -ItemType Directory -Path $expertDestination -Force|Out-Null
+    Copy-Item -LiteralPath $binary -Destination $expertDestination
+    if ((Hash (Join-Path $expertDestination 'AZ03Harness.ex5')) -ne (Hash $binary)) {
+        throw 'Deployed harness binary does not match compiled binary'
+    }
+    if ($null -ne $demo) {
+        # Only the explicitly approved user's private demo root is reusable; auth stays in place.
+        foreach ($process in @(Get-Process terminal64 -ErrorAction SilentlyContinue)) {
+            if ($process.Path -eq $demo.terminal_path) { Stop-Owned $process }
+        }
+        $bootstrapDir=Join-Path $build 'MQL5\Scripts'
+        New-Item -ItemType Directory -Path $bootstrapDir -Force|Out-Null
+        $bootstrapSource=Join-Path $bootstrapDir 'AZ03FixtureBootstrap.mq5'
+        Copy-Item -LiteralPath $source -Destination $bootstrapSource
+        Copy-Item -LiteralPath (Join-Path $experts 'Assert.mqh') -Destination $bootstrapDir
+        [IO.File]::WriteAllText((Join-Path $bootstrapDir 'RunBinding.mqh'),
+            ("#define AZ03_BOOTSTRAP`r`n"+$header))
+        $bootstrapLog=Join-Path $run 'bootstrap-compile.log'
+        Compile $bootstrapSource $bootstrapLog
+        $compiledInputs['bootstrap-source']=Artifact $bootstrapSource
+        $compiledInputs['bootstrap-assert']=Artifact (Join-Path $bootstrapDir 'Assert.mqh')
+        $compiledInputs['bootstrap-binding']=Artifact (Join-Path $bootstrapDir 'RunBinding.mqh')
+        $scriptDestination=Join-Path $portable ('MQL5\Scripts\AZ03-Test\'+$nonce)
+        New-Item -ItemType Directory -Path $scriptDestination -Force|Out-Null
+        Copy-Item -LiteralPath (Join-Path $bootstrapDir 'AZ03FixtureBootstrap.ex5') `
+            -Destination $scriptDestination
+        if ((Hash (Join-Path $scriptDestination 'AZ03FixtureBootstrap.ex5')) -ne
+            (Hash (Join-Path $bootstrapDir 'AZ03FixtureBootstrap.ex5'))) {
+            throw 'Deployed bootstrap does not match compiled binary'
+        }
+        $bootstrapIni=Join-Path $run 'bootstrap.ini'
+        [IO.File]::WriteAllText($bootstrapIni,@"
+[Experts]
+Enabled=0
+AllowLiveTrading=0
+AllowDllImport=0
+[StartUp]
+Symbol=EURUSD
+Period=M1
+Script=AZ03-Test\$nonce\AZ03FixtureBootstrap
+"@)
+        Run-Terminal $bootstrapIni (Join-Path $common 'bootstrap.json')
+        $boot=Get-Content -LiteralPath (Join-Path $common 'bootstrap.json') -Raw|ConvertFrom-Json
+        if ($boot.nonce -ne $nonce -or $boot.trade_mode -ne 0 -or $boot.rates -ne 4320 -or
+            $boot.ticks -ne 17280 -or $boot.login -ne $demo.demo_binding.login -or
+            $boot.server -ne $demo.demo_binding.server) { throw 'Native demo fixture binding failed' }
+    }
+    $ini=Join-Path $run 'tester.ini'
+    [IO.File]::WriteAllText($ini,@"
 [Experts]
 Enabled=0
 AllowLiveTrading=0
 AllowDllImport=0
 [Tester]
-Expert=AZ03Harness.ex5
+Expert=AZ03-Test\$nonce\AZ03Harness.ex5
 Symbol=AZ03-FIXTURE
 Period=M5
-Model=0
+Model=4
 FromDate=2026.01.01
 ToDate=2026.01.02
 Optimization=0
@@ -154,61 +266,62 @@ Report=$run\tester-report
 ReplaceReport=0
 ShutdownTerminal=1
 "@)
-    $started = [DateTime]::UtcNow
-    $ownedTerminal = Start-Process -FilePath (Join-Path $portable 'terminal64.exe') `
-        -ArgumentList @('/portable', ('/config:"{0}"' -f $ini), '/skipupdate') `
-        -WorkingDirectory $portable -WindowStyle Hidden -PassThru
-    $summaryPath = Join-Path $common 'native_summary.json'
-    $deadline = [DateTime]::UtcNow.AddSeconds(35)
-    while ([DateTime]::UtcNow -lt $deadline -and -not $ownedTerminal.HasExited -and
-        -not (Test-Path -LiteralPath $summaryPath)) { Start-Sleep -Milliseconds 300 }
-    if (-not $ownedTerminal.HasExited) {
-        Stop-Process -Id $ownedTerminal.Id -Force
-        $ownedTerminal.WaitForExit()
+    $summaryPath=Join-Path $common 'native_summary.json'
+    Run-Terminal $ini $summaryPath
+    $remainingAgents=@(Get-Process metatester64 -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq (Join-Path $portable 'metatester64.exe') })
+    if ($remainingAgents.Count -ne 0) { throw 'Private tester agents have not exited' }
+    $journal=@(Get-ChildItem -LiteralPath (Join-Path $portable 'Tester') -Recurse -File `
+        -Filter '*.log' | Where-Object { $_.LastWriteTimeUtc -ge $started -and
+            (Select-String -LiteralPath $_.FullName -SimpleMatch ('AZ03 NATIVE COMPLETE nonce='+$nonce) -Quiet) })
+    if ($journal.Count -eq 0) { throw 'Native result lacks fresh nonce-specific Tester journal' }
+    $after=Snapshot $installed
+    if ($before -ne $after) { throw 'Protected installed data metadata changed' }
+    # Reused terminal journals are append-only; retain an immutable run-local copy.
+    $journalSnapshot=Join-Path $run 'native-journal.log'
+    Copy-Item -LiteralPath $journal[0].FullName -Destination $journalSnapshot
+    $toolchain=Join-Path $run 'toolchain'
+    New-Item -ItemType Directory -Path $toolchain|Out-Null
+    $runtimeSnapshot=Join-Path $toolchain 'terminal64.exe'
+    Copy-Item -LiteralPath (Join-Path $portable 'terminal64.exe') -Destination $runtimeSnapshot
+    $artifacts=@{summary=(Artifact $summaryPath); journal=(Artifact $journalSnapshot)
+        compile_log=(Artifact $compileLog); binary=(Artifact $binary)}
+    $artifacts['terminal_binary']=Artifact $runtimeSnapshot
+    $artifacts['compiler_binary']=Artifact (Join-Path $build 'MetaEditor64.exe')
+    foreach ($evaluationRoot in $evaluationRoots.Keys) {
+        if ((Snapshot $evaluationRoot) -ne $evaluationRoots[$evaluationRoot]) {
+            throw 'Evaluation origin-mapped data-root metadata changed during isolated test'
+        }
     }
-    $after = Get-ProtectedSnapshot $installed
-    $provenance = [ordered]@{
-        nonce=$nonce; suite=$Suite; terminal_pid=$ownedTerminal.Id
-        terminal_path=(Join-Path $portable 'terminal64.exe'); data_path=$portable
-        installed_terminal_sha256=(Get-FileHash -LiteralPath $Terminal).Hash
-        installed_metaeditor_sha256=(Get-FileHash -LiteralPath $MetaEditor).Hash
-        native_binary_sha256=(Get-FileHash -LiteralPath (Join-Path $experts 'AZ03Harness.ex5')).Hash
-        source_sha256=(Get-FileHash -LiteralPath $source).Hash
-        terminal_file_version=(Get-Item -LiteralPath $Terminal).VersionInfo.FileVersion
-        started_utc=$started.ToString('o'); compile_log=$compileLog
-        compile_errors=0; compile_warnings=0; common_namespace=('AZ03-Test/' + $nonce + '/')
-        protected_before=$before; protected_after=$after
+    if ($null -ne $demo) {
+        $artifacts['bootstrap']=Artifact (Join-Path $common 'bootstrap.json')
+        $artifacts['bootstrap_compile_log']=Artifact $bootstrapLog
+        $artifacts['bootstrap_binary']=Artifact (Join-Path $bootstrapDir 'AZ03FixtureBootstrap.ex5')
     }
-    $provenance | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $run 'provenance.json')
-    if ($before -ne $after) { throw 'Protected installation metadata changed during native test' }
-    if (-not (Test-Path -LiteralPath $summaryPath)) {
-        [ordered]@{status='BLOCKED'; accepted=$false; nonce=$nonce
-            reason='Offline native Tester produced no fresh native summary'
-            provenance=(Join-Path $run 'provenance.json')
-        } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $run 'blocked.json')
-        throw "Offline native Tester prerequisite unmet: no fresh native summary. Inspect $run"
-    }
-    $summaryFile = Get-Item -LiteralPath $summaryPath
-    $summary = Get-Content -LiteralPath $summaryPath -Raw | ConvertFrom-Json
-    if ($summaryFile.LastWriteTimeUtc -lt $started -or $summary.nonce -ne $nonce -or
-        $summary.binding -ne ('AZ03-Test/' + $nonce + '/') -or $summary.case_count -ne 1 -or
-        $summary.execution_context -ne 'tester' -or $summary.cases.actual_native_version -le 0) {
-        throw 'Rejected stale, misbound, incomplete or nonnative result'
-    }
-    $journal = @(Get-ChildItem -LiteralPath $portable -Recurse -File -Filter '*.log' |
-        Where-Object { $_.LastWriteTimeUtc -ge $started -and
-            (Select-String -LiteralPath $_.FullName -SimpleMatch $nonce -Quiet) })
-    if ($journal.Count -eq 0) { throw 'Native result lacks a fresh journal containing run nonce' }
-    $provenance['summary_path'] = $summaryPath
-    $provenance['journal_path'] = $journal[0].FullName
-    $provenance['accepted'] = ($summary.failed -eq 0)
-    $provenance | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root "latest-$Suite.json")
-    if ($summary.failed -ne 0) { throw "Native assertion failure: $($summary.failed)" }
-    Write-Output "Native $Suite passed: $summaryPath"
+    $evidence=@{nonce=$nonce; suite=$Suite; started_utc=$started.ToString('o')
+        compile_errors=0; compile_warnings=0; source_hashes=$sourceHashes
+        compiled_inputs=$compiledInputs; artifacts=$artifacts; input_pack=$null
+        private_demo=($null -ne $demo); data_path=$portable; terminal_pid=$ownedTerminal.Id
+        terminal_file_version=(Get-Item -LiteralPath (Join-Path $portable 'terminal64.exe')).VersionInfo.FileVersion
+        compiler_file_version=(Get-Item -LiteralPath $MetaEditor).VersionInfo.FileVersion
+        protected_before=$before; protected_after=$after}
+    $evidence['evaluation_data_roots']=$evaluationRoots
+    $evidence['invoked_private_terminal_pids']=$invokedPids
+    $evidence['remaining_private_agent_count']=$remainingAgents.Count
+    if ($InputPack) { $evidence.input_pack=$packFiles }
+    $evidencePath=Join-Path $run 'provenance.json'
+    $evidence|ConvertTo-Json -Depth 10|Set-Content -LiteralPath $evidencePath -Encoding UTF8
+    # Same full validator for GREEN and deliberate RED, including current source closure.
+    $python=Join-Path $workspace '.venv\Scripts\python.exe'
+    $env:PYTHONPATH=Join-Path $workspace 'src'
+    & $python (Join-Path $workspace 'scripts\export_az03_native_reference.py') verify $evidencePath $workspace
+    if ($LASTEXITCODE -ne 0) { throw 'Native evidence failed complete current-source validation' }
+    Copy-Item -LiteralPath $evidencePath -Destination (Join-Path $root "latest-$Suite.json")
+    if ($Suite -eq 'smoke-red') { throw 'Native assertion failure propagated: 1 (deliberate RED)' }
+    Write-Output "Native smoke passed nonce=$nonce evidence=$evidencePath"
 } finally {
-    foreach ($owned in @($ownedTerminal, $ownedEditor)) {
-        if ($null -ne $owned -and -not $owned.HasExited) { Stop-Process -Id $owned.Id -Force }
-    }
+    Stop-Owned $ownedTerminal
+    Stop-Owned $ownedEditor
     if ($locked) { $mutex.ReleaseMutex() }
     $mutex.Dispose()
 }

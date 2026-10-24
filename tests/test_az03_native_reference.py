@@ -1,5 +1,6 @@
 """Catch HEAD-only freezes and filtered or rewritten archive exports."""
 
+import gc
 import hashlib
 import json
 import sqlite3
@@ -91,3 +92,42 @@ def test_freeze_refuses_existing_output(tmp_path):
 
     with pytest.raises(FileExistsError):
         freeze_reference(Path(__file__).parents[1], tmp_path)
+
+
+def test_export_rejects_wal_snapshot_without_touching_archive(tmp_path):
+    import pytest
+
+    from az03_native.fixtures import export_pack
+
+    source = tmp_path / "wal.sqlite"
+    writer = sqlite3.connect(source)
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("CREATE TABLE bars(id INTEGER)")
+        writer.execute("INSERT INTO bars VALUES(1)")
+        writer.commit()
+        original = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+        with pytest.raises(ValueError, match="WAL|journal"):
+            export_pack(source, tmp_path / "pack")
+        assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == original
+        assert not (tmp_path / "pack").exists()
+    finally:
+        writer.close()
+
+
+def test_export_releases_archive_handle_before_return(tmp_path):
+    from az03_native.fixtures import export_pack
+
+    source = tmp_path / "archive.sqlite"
+    writer = sqlite3.connect(source)
+    writer.execute("CREATE TABLE bars(id INTEGER)")
+    writer.commit()
+    writer.close()
+    gc.disable()
+    try:
+        export_pack(source, tmp_path / "pack")
+        source.rename(tmp_path / "renamed.sqlite")
+        (tmp_path / "renamed.sqlite").unlink()
+        assert not list(tmp_path.glob("*.sqlite*"))
+    finally:
+        gc.enable()
