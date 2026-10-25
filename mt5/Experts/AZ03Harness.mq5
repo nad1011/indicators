@@ -86,6 +86,7 @@ void OnStart()
 #else
 #include "ContractCases.mqh"
 #include "FeedCases.mqh"
+#include "H1Cases.mqh"
 int OnInit()
 {
    const string binding = "AZ03-Test/" + AZ03_RUN_NONCE + "/";
@@ -107,6 +108,9 @@ int OnInit()
 #endif
 #ifdef AZ03_FEED_SUITE
    extra_cases=","+AZFeedCases();
+#endif
+#ifdef AZ03_H1_SUITE
+   extra_cases=","+AZH1Cases();
 #endif
    const string filename = binding + "native_summary.json";
    int handle = FileOpen(filename, FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON, 0, CP_UTF8);

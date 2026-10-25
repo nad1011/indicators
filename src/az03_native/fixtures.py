@@ -158,6 +158,8 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             return {"accepted": False}
         if ("#define AZ03_FEED_SUITE" in header.splitlines()) != (suite == "feed"):
             return {"accepted": False}
+        if ("#define AZ03_H1_SUITE" in header.splitlines()) != (suite == "h1"):
+            return {"accepted": False}
         artifacts = evidence["artifacts"]
         if (not {"summary", "journal", "compile_log", "binary", "terminal_binary",
                  "compiler_binary"}.issubset(artifacts)
@@ -231,3 +233,150 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
         return {"accepted": True}
     except (OSError, KeyError, TypeError, ValueError):
         return {"accepted": False}
+
+
+def _h1_input_cases():
+    """Predeclared closed synthetic observations; expected behavior is never implemented here."""
+    from datetime import timedelta
+
+    start = datetime(2026, 1, 5, tzinfo=UTC)
+    base = [(100, 101, 99, 100)] * 15 + [
+        (100, 106, 99.5, 105), (105, 108, 104, 107), (103.5, 108, 103, 106),
+    ]
+    continued = base + [(106, 112, 105.5, 111), (111, 115, 110, 114),
+                        (109, 115, 109, 113)]
+    rows = {
+        "continuity_long": continued,
+        "continuity_short": [tuple(200 - v for v in (o, lo, hi, c))
+                             for o, hi, lo, c in continued],
+        "continuity_prefix": continued[:20],
+        "first_touch_failed": base[:17] + [(105, 108, 103, 104), (104, 108, 103, 107)],
+        "pending_failed_keeps_active": continued[:20] + [
+            (114, 115, 109, 110), (110, 115, 109, 113)],
+        "opposite_formation": base + [(106, 106, 101.5, 102), (102, 102.5, 101.5, 102)],
+        "active_expiry": continued[:20] + [(114, 115, 113, 114)] * 25,
+        "pending_expiry": base[:17] + [(107, 108, 105, 107)] * 14,
+        "replacement_never_revives": continued + [(107, 109, 106, 107)],
+        "active_break_cancels_pending": continued[:20] + [
+            (102, 109, 100, 100.9), (109, 114, 109, 113)],
+        "far_edge_exact": base + [(102, 105, 99, 101)],
+        "far_edge_below": base + [(102, 105, 99, 100.99999999999999)],
+        "touch_tick_exact": base[:17] + [(103, 105, 103, 104.1)],
+        "touch_tick_below": base[:17] + [(103, 105, 103, 104.09999999999998)],
+        "body_half_atr_exact": base[:15] + [(100, 106, 99.5, 101), base[16]],
+        "body_half_atr_below": base[:15] + [(100, 106, 99.5, 100.99999999999999), base[16]],
+        "gap_tick_exact": base[:15] + [base[15], (101.1, 108, 101.1, 107)],
+        "gap_tick_below": base[:15] + [base[15], (101.09999999999998, 108,
+                                                           101.09999999999998, 107)],
+        "atr_warmup": base[13:],
+        "h1_warmup": [(100 + i, 102 + i, 99 + i, 101 + i) for i in range(104)],
+        "ema_flat": [(100, 101, 99, 100)] * 101,
+    }
+    result = {name: [[int((start + timedelta(hours=i)).timestamp()),
+                     *map(float, row)] for i, row in enumerate(values)]
+              for name, values in rows.items()}
+    result["unknown_closure"] = result["continuity_prefix"] + [
+        [int((start + timedelta(hours=21)).timestamp()), 113., 114., 112., 113.]]
+    day = [list(row) for row in result["continuity_long"][:18]]
+    day[0][1:] = [104., 105., 103., 104.]
+    result["recurring_closure"] = [[row[0] + d * 86400, *row[1:]]
+                                    for d in range(4) for row in day]
+    result["weekly_recurring_closure"] = [[row[0] + d * 7 * 86400, *row[1:]]
+                                           for d in range(4) for row in day]
+    result["ema_gap_persistent"] = [[row[0] + (86400 if i >= 70 else 0), *row[1:]]
+                                     for i, row in enumerate(result["h1_warmup"])]
+    return result
+
+
+def export_h1_vectors(frozen: Path, output: Path) -> dict:
+    """Invoke the exact frozen functions in an isolated interpreter, read-only."""
+    import subprocess
+    import sys
+
+    frozen, output = Path(frozen).resolve(), Path(output).resolve()
+    if output.is_relative_to(frozen):
+        raise ValueError("vector output must be outside frozen reference")
+    manifest = json.loads((frozen / "manifest.json").read_text())
+    reference_files = {}
+    for name, info in manifest["files"].items():
+        if not (frozen / "bytes" / name).resolve().is_relative_to(frozen / "bytes"):
+            raise ValueError("frozen reference path escapes snapshot")
+        payload = (frozen / "bytes" / name).read_bytes()
+        digest = hashlib.sha256(payload).hexdigest()
+        if digest != info["sha256"]:
+            raise ValueError("frozen reference hash mismatch: " + name)
+        reference_files[name] = digest
+    required = {"src/indicators/__init__.py", "src/indicators/domain.py",
+                "src/indicators/h1_fvg_continuity.py", "src/indicators/trend_structure.py"}
+    if not required <= reference_files.keys():
+        raise ValueError("complete frozen H1 source required")
+    inputs = _h1_input_cases()
+    code = '''
+import json, sys
+from pathlib import Path
+from datetime import datetime, UTC
+sys.path[:0] = [sys.argv[1]]
+from indicators.domain import Candle, SymbolSpec, json_safe
+from indicators.h1_fvg_continuity import timeline
+from indicators.trend_structure import trend_timeline
+result = {}
+for name, rows in json.load(sys.stdin).items():
+    bars = [Candle("NAS100", "H1", datetime.fromtimestamp(r[0], UTC), *r[1:]) for r in rows]
+    result[name] = json_safe(dict(inputs=rows, **timeline(bars, SymbolSpec()),
+                                 trend=trend_timeline(bars, SymbolSpec())))
+root = Path(sys.argv[1]).resolve()
+loaded = []
+for name, module in list(sys.modules.items()):
+    if name == "indicators" or name.startswith("indicators."):
+        path = Path(module.__file__).resolve()
+        if not path.is_relative_to(root):
+            raise ValueError("oracle import outside frozen source: " + name)
+        loaded.append(path.relative_to(root.parent).as_posix())
+print(json.dumps(dict(cases=result, loaded=sorted(loaded))))
+'''
+    process = subprocess.run([sys.executable, "-I", "-B", "-c", code,
+                              str(frozen / "bytes/src")], input=json.dumps(inputs),
+                             text=True, capture_output=True, check=True)
+    payload = json.loads(process.stdout)
+    if not set(payload["loaded"]) <= reference_files.keys():
+        raise ValueError("oracle import absent from frozen manifest")
+    result = {"loaded_reference_files": payload["loaded"],
+        "reference_manifest_sha256": hashlib.sha256(
+            (frozen / "manifest.json").read_bytes()).hexdigest(),
+        "reference_files": reference_files, "cases": payload["cases"]}
+    output.mkdir(parents=True, exist_ok=False)
+    (output / "h1-vectors.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    lines = ["// Generated by readonly frozen h1_fvg_continuity/trend_timeline export.",
+             "#ifndef AZ03_H1_EXPECTED_VECTORS_MQH", "#define AZ03_H1_EXPECTED_VECTORS_MQH",
+             f"const int AZ_H1_FIXTURE_COUNT={len(inputs)};",
+             'const string AZ_H1_ORACLE_MANIFEST_SHA256="' +
+             result["reference_manifest_sha256"] + '";',
+             "bool AZH1Vector(const int fixture,string &name,AZBar &bars[],string &events[],",
+             "                string &decisions[],string &trends[],double &fast[],double &slow[])",
+             "{"]
+    def quote(value):
+        return json.dumps(value, ensure_ascii=True)
+    def serialized(value):
+        return quote(json.dumps(value, sort_keys=True, separators=(",", ":")))
+    for index, (name, case) in enumerate(result["cases"].items()):
+        n = len(case["inputs"])
+        lines += [f"   if(fixture=={index})", "   {", f"      name={quote(name)};",
+                  f"      ArrayResize(bars,{n}); ArrayResize(events,{n});",
+                  f"      ArrayResize(decisions,{n}); ArrayResize(trends,{n});",
+                  f"      ArrayResize(fast,{n}); ArrayResize(slow,{n});"]
+        for i, (row, event, trend) in enumerate(zip(case["inputs"], case["context_events"],
+                                                 case["trend"], strict=True)):
+            stamp, o, h, low, c = row
+            clock = event["observed_at"]
+            ds = [d for d in case["decisions"] if d["known_at"] == clock]
+            trend = dict(trend)
+            fast, slow = trend.pop("ema20"), trend.pop("ema50")
+            lines += [f"      AZH1Input(bars[{i}],{stamp},{o!r},{h!r},{low!r},{c!r});",
+                      f"      events[{i}]={serialized(event)};",
+                      f"      decisions[{i}]={serialized(ds)};",
+                      f"      trends[{i}]={serialized(trend)};",
+                      f"      fast[{i}]={fast!r}; slow[{i}]={slow!r};"]
+        lines += ["      return true;", "   }"]
+    lines += ["   return false;", "}", "#endif", ""]
+    (output / "H1ExpectedVectors.mqh").write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    return result

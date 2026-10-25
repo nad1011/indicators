@@ -1077,6 +1077,9 @@
           "items": {
             "$ref": "#/$defs/evidence"
           }
+        },
+        "h1": {
+          "$ref": "#/$defs/h1_decision_evidence"
         }
       },
       "required": [
@@ -1932,6 +1935,9 @@
         },
         "feed": {
           "$ref": "#/$defs/feed_checkpoint"
+        },
+        "h1": {
+          "$ref": "#/$defs/h1_checkpoint"
         }
       },
       "required": [
@@ -2420,6 +2426,434 @@
         "field",
         "original",
         "observed"
+      ],
+      "additionalProperties": false
+    },
+    "h1_zone": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "low": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "far_edge": {
+          "type": "number"
+        },
+        "near_edge": {
+          "type": "number"
+        },
+        "formation_known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "respect_known_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "formation_bars": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bar"
+          },
+          "maxItems": 3
+        },
+        "respect_bar": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/bar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "middle_prior_atr_exact": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:E[+-][0-9]+)?$(?![\\s\\S])"
+        },
+        "middle_atr_sum": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)$(?![\\s\\S])"
+        },
+        "middle_atr_scale": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 17
+        },
+        "middle_atr_places": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 17
+        }
+      },
+      "required": [
+        "id",
+        "direction",
+        "low",
+        "high",
+        "far_edge",
+        "near_edge",
+        "formation_known_at",
+        "respect_known_at",
+        "formation_bars",
+        "respect_bar",
+        "middle_prior_atr_exact",
+        "middle_atr_sum",
+        "middle_atr_scale",
+        "middle_atr_places"
+      ],
+      "additionalProperties": false
+    },
+    "h1_closure": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "end": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "recognized": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "known_at",
+        "recognized"
+      ],
+      "additionalProperties": false
+    },
+    "h1_context": {
+      "type": "object",
+      "properties": {
+        "active": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pending": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_closure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_hours": {
+          "type": "integer"
+        },
+        "ema20": {
+          "type": "number"
+        },
+        "ema50": {
+          "type": "number"
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "long",
+                "short"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dual_direction": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "long",
+                "short"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "slope_direction": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "long",
+                "short"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "active",
+        "pending",
+        "closure",
+        "observed_at",
+        "observed_hours",
+        "ema20",
+        "ema50",
+        "direction",
+        "dual_direction",
+        "slope_direction"
+      ],
+      "additionalProperties": false
+    },
+    "h1_checkpoint": {
+      "type": "object",
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tick_size": {
+          "type": "number"
+        },
+        "decimal_places": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 17
+        },
+        "segment_hours": {
+          "type": "integer"
+        },
+        "atr_observed_hours": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "ranges": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]*)$(?![\\s\\S])"
+          },
+          "maxItems": 14
+        },
+        "range_places": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 17
+          },
+          "maxItems": 14
+        },
+        "prior_atr_sum": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)$(?![\\s\\S])"
+        },
+        "prior_atr_places": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 17
+        },
+        "prior_atr_ready": {
+          "type": "boolean"
+        },
+        "previous": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bar"
+          },
+          "maxItems": 2
+        },
+        "closures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "signature": {
+                "type": "string",
+                "minLength": 1
+              },
+              "count": {
+                "type": "string",
+                "pattern": "^(?:0|[1-9][0-9]*)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "signature",
+              "count"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "context": {
+          "$ref": "#/$defs/h1_context"
+        }
+      },
+      "required": [
+        "configured",
+        "symbol",
+        "tick_size",
+        "decimal_places",
+        "segment_hours",
+        "atr_observed_hours",
+        "ranges",
+        "range_places",
+        "prior_atr_sum",
+        "prior_atr_places",
+        "prior_atr_ready",
+        "previous",
+        "closures",
+        "context"
+      ],
+      "additionalProperties": false
+    },
+    "h1_decision_evidence": {
+      "type": "object",
+      "properties": {
+        "active": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pending": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "formation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previous_active": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "newest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_closure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "touch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/bar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "active",
+        "pending",
+        "formation",
+        "previous_active",
+        "newest",
+        "closure",
+        "touch"
       ],
       "additionalProperties": false
     }

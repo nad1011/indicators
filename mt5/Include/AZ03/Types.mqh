@@ -73,9 +73,49 @@ struct AZSetup
    double atr,stop,target;
    AZSetup() { envelope.kind="setup"; atr=0; stop=0; target=0; }
 };
+// H1 typed observations retain original structure, clocks and exact ATR lineage.
+struct AZH1Zone
+{
+   bool present,respected; string id,direction,middle_prior_atr_exact;
+   double low,high,far_edge,near_edge; long formation_known_at,respect_known_at,middle_atr_sum;
+   int middle_atr_scale,middle_atr_places;
+   AZBar formation_bars[3],respect_bar;
+   AZH1Zone() { present=false; respected=false; id=""; direction=""; middle_prior_atr_exact="";
+      low=0; high=0; far_edge=0; near_edge=0;
+      formation_known_at=0; respect_known_at=0; middle_atr_sum=0; middle_atr_scale=0; middle_atr_places=0; }
+};
+struct AZH1Closure
+{
+   bool present,recognized; long start,end,known_at;
+   AZH1Closure() { present=false; recognized=false; start=0; end=0; known_at=0; }
+};
+struct AZClosureCount { string signature; long count; };
+struct AZH1Context
+{
+   AZH1Zone active,pending; AZH1Closure closure;
+   long observed_at,observed_hours; double ema20,ema50;
+   string direction,dual_direction,slope_direction;
+   AZH1Context() { observed_at=0; observed_hours=0; ema20=0; ema50=0;
+      direction=""; dual_direction=""; slope_direction=""; }
+};
+struct AZH1Evidence
+{
+   AZH1Zone active,pending,formation,previous_active,newest;
+   AZH1Closure closure; AZBar touch;
+};
+struct AZH1Checkpoint
+{
+   bool configured; string symbol; double tick_size;
+   int decimal_places,segment_hours,atr_observed_hours,range_places[],prior_atr_places;
+   long ranges[],prior_atr_sum;
+   bool prior_atr_ready; AZBar previous[];
+   AZClosureCount closures[]; AZH1Context context;
+   AZH1Checkpoint() { configured=false; symbol=""; tick_size=0; decimal_places=0;
+      segment_hours=0; atr_observed_hours=0; prior_atr_sum=0; prior_atr_places=0; prior_atr_ready=false; }
+};
 struct AZDecision
 {
-   AZEnvelope envelope; string id,setup_id,stage,reason; bool allowed; AZEvidence evidence[];
+   AZEnvelope envelope; string id,setup_id,stage,reason; bool allowed; AZEvidence evidence[]; AZH1Evidence h1;
    AZDecision() { envelope.kind="decision"; allowed=false; }
 };
 struct AZAccountSnapshot
@@ -141,6 +181,7 @@ struct AZState
    AZPositionState positions[]; AZConsumedRegion consumed_regions[];
    AZAttempt attempts[]; AZIntent intents[]; AZOptionalText last_event_id;
    AZFeedCheckpoint feed;
+   AZH1Checkpoint h1;
    AZState() { envelope.kind="state"; }
 };
 struct AZHealth
