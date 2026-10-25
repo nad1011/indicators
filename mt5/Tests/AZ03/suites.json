@@ -1,5 +1,6 @@
 {
   "smoke": {"case_count": 1, "expected_failures": 0},
   "smoke-red": {"case_count": 1, "expected_failures": 1},
-  "contracts": {"case_count": 93, "expected_failures": 0}
+  "contracts": {"case_count": 93, "expected_failures": 0},
+  "feed": {"case_count": 63, "expected_failures": 0}
 }

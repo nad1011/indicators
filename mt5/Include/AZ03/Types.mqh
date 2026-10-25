@@ -45,10 +45,18 @@ struct AZSymbolSpec
    AZSymbolSpec() { envelope.kind="symbol_spec"; tick_size=0; tick_value=0; point=0;
       contract_size=0; volume_min=0; volume_max=0; volume_step=0; digits=0; currency="USD"; }
 };
+struct AZClockRow
+{
+   long server_from,server_until,utc_from,utc_until;
+   int offset_seconds; string provenance,version;
+};
+struct AZNYRow
+{ long utc_from,utc_until; int offset_seconds; string provenance,version; };
 struct AZClockMap
 {
    AZEnvelope envelope; string id; long server_from,server_until; int offset_seconds;
    bool verified; AZOptionalText evidence_id;
+   string map_version; AZClockRow rows[]; AZNYRow ny_rows[];
    AZClockMap() { envelope.kind="clock_map"; server_from=0; server_until=0; offset_seconds=0; verified=false; }
 };
 struct AZQuote
@@ -110,16 +118,35 @@ struct AZIntent
 };
 struct AZAttempt { string id,setup_id,utc,status; };
 struct AZConsumedRegion { string region_id,structure_id,utc; };
+struct AZVolumeRevision
+{ long sequence; string bar_id; double original_volume,observed_volume; long server_epoch; };
+struct AZVolumeFingerprint { string bar_id; double observed_volume; };
+struct AZFeedIntegrityRevision
+{
+   bool present; string field; AZBar original,observed;
+   AZFeedIntegrityRevision() { present=false; }
+};
+struct AZFeedCheckpoint
+{
+   string map_id,map_version,symbol; long last_server_epoch;
+   AZOptionalText blocked_reason; AZBar m5[],h1[]; AZVolumeRevision volume_revisions[];
+   AZVolumeFingerprint volume_fingerprints[];
+   AZFeedIntegrityRevision integrity_revision;
+   long next_revision_sequence,last_acknowledged_revision;
+   AZFeedCheckpoint() { last_server_epoch=0; next_revision_sequence=1; last_acknowledged_revision=0; }
+};
 struct AZState
 {
    AZEnvelope envelope; string id;
    AZPositionState positions[]; AZConsumedRegion consumed_regions[];
    AZAttempt attempts[]; AZIntent intents[]; AZOptionalText last_event_id;
+   AZFeedCheckpoint feed;
    AZState() { envelope.kind="state"; }
 };
 struct AZHealth
 {
    AZEnvelope envelope; string id,reason; bool ready; AZOptionalText last_bar_id;
+   AZOptionalText durable_halt;
    AZHealth() { envelope.kind="health"; ready=false; }
 };
 struct AZEvent

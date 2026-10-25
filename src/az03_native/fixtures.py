@@ -156,6 +156,8 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             return {"accepted": False}
         if ("#define AZ03_CONTRACT_SUITE" in header.splitlines()) != suite.startswith("contracts"):
             return {"accepted": False}
+        if ("#define AZ03_FEED_SUITE" in header.splitlines()) != (suite == "feed"):
+            return {"accepted": False}
         artifacts = evidence["artifacts"]
         if (not {"summary", "journal", "compile_log", "binary", "terminal_binary",
                  "compiler_binary"}.issubset(artifacts)
@@ -190,8 +192,7 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
         if "Result: 0 errors, 0 warnings" not in compile_text:
             return {"accepted": False}
         required = {"RunBinding.mqh", "mt5/Tests/AZ03/Assert.mqh"}
-        if suite == "contracts":
-            required |= {name for name in native_inputs if name.endswith(".mqh")}
+        required |= {name for name in native_inputs if name.endswith(".mqh")}
         if not _compile_closure(compile_text, evidence["compiled_inputs"], required):
             return {"accepted": False}
         if evidence.get("input_pack"):
