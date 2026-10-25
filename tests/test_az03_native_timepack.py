@@ -90,3 +90,16 @@ def test_native_closed_feed_and_explicit_clock_observations():
     assert cases["clock_fixtures"]["ny_spring_after"] == -14400
     assert cases["clock_fixtures"]["ny_autumn_before"] == -14400
     assert cases["clock_fixtures"]["ny_autumn_after"] == -18000
+    assert cases["observed_gaps"]["startup_m5"] == 200
+    assert cases["observed_gaps"]["startup_h1"] == 100
+    assert cases["observed_gaps"]["gap_seconds"] == 194400
+    assert cases["observed_gaps"]["reopening_m5_close"] > cases[
+        "observed_gaps"]["last_observed_h1_close"]
+    assert cases["observed_gaps"]["restored"] is True
+    assert cases["observed_gaps"]["reconnect_m5"] == 2
+    assert cases["observed_gaps"]["reconnect_h1"] == 1
+    assert cases["observed_gaps"]["future_successor_held"] is True
+    assert cases["nonpositive_prices"] == {
+        "zero_observation_rejected": True, "negative_observation_rejected": True,
+        "zero_restore_rejected": True, "negative_restore_rejected": True,
+    }

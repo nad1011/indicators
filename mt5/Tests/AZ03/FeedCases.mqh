@@ -73,8 +73,115 @@ bool AZFixtureReady(CAZFeed &feed,CAZFixtureRates &source,AZBar &m5[],AZBar &h1[
    source.observation.monotonic_ms+=2000;
    return first && feed.Poll(m5,h1,health,error) && health.ready;
 }
+void AZFixtureClosure(CAZFixtureRates &source)
+{
+   AZFixtureSource(source);
+   const long close=(long)D'2026.01.09 22:00',reopen=(long)D'2026.01.12 04:00';
+   for(int i=0;i<199;i++) AZFixtureBar(source.five[i],close-(199-i)*300,300);
+   AZFixtureBar(source.five[199],reopen,300); AZFixtureBar(source.five[200],reopen+300,300);
+   for(int i=0;i<100;i++) AZFixtureBar(source.hour[i],close-(100-i)*3600,3600);
+   AZFixtureBar(source.hour[100],reopen,3600);
+   source.observation.server_epoch=reopen+300;
+   ArrayResize(source.five[199].quality_flags,1); source.five[199].quality_flags[0]="original_gap_flag";
+}
+string AZFeedReviewFixCases()
+{
+   AZClockMap map=AZFixtureClock(); AZError error; AZHealth health; AZBar five[],hour[];
+   CAZFixtureRates start_source; AZFixtureClosure(start_source); CAZFeed start;
+   start.Configure("AZ03-FIXTURE",map,GetPointer(start_source),error);
+   bool startup=AZFixtureReady(start,start_source,five,hour,health,error);
+   int startup_m5=ArraySize(five),startup_h1=ArraySize(hour);
+   long reopened_close=startup_m5>0 ? five[startup_m5-1].server_close : 0;
+   long observed_h1_close=startup_h1>0 ? hour[startup_h1-1].server_close : 0;
+   long observed_gap=startup_m5==200 ? five[199].server_open-five[198].server_close : 0;
+   AZAssert(startup && startup_m5==200 && startup_h1==100 && observed_gap==194400 &&
+      five[199].id==start_source.five[199].id && five[199].quality_flags[0]=="original_gap_flag",
+      "observed_gap_startup_preserves_every_row");
+   AZAssert(startup && reopened_close==(long)D'2026.01.12 04:05' &&
+      observed_h1_close==(long)D'2026.01.09 22:00',"reopening_m5_before_first_postgap_h1_close");
+   // Advance through the first actually completed postgap H1, without filling the gap.
+   ArrayResize(start_source.five,213); ArrayResize(start_source.hour,102);
+   for(int i=201;i<=212;i++) AZFixtureBar(start_source.five[i],(long)D'2026.01.12 04:05'+(i-200)*300,300);
+   AZFixtureBar(start_source.hour[101],(long)D'2026.01.12 05:00',3600);
+   start_source.observation.server_epoch=(long)D'2026.01.12 05:05';
+   start_source.observation.monotonic_ms+=2000; start.Poll(five,hour,health,error);
+   start_source.observation.monotonic_ms+=2000;
+   bool advanced=start.Poll(five,hour,health,error) && health.ready;
+   AZState gap_state; start.Checkpoint(gap_state);
+   bool m5_gap=false,h1_gap=false;
+   for(int i=1;i<ArraySize(gap_state.feed.m5);i++) if(gap_state.feed.m5[i].server_open>gap_state.feed.m5[i-1].server_close) m5_gap=true;
+   for(int i=1;i<ArraySize(gap_state.feed.h1);i++) if(gap_state.feed.h1[i].server_open>gap_state.feed.h1[i-1].server_close) h1_gap=true;
+   CAZFeed restored; restored.Configure("AZ03-FIXTURE",map,GetPointer(start_source),error);
+   bool restored_gap=advanced && restored.Restore(gap_state,error) && restored.Poll(five,hour,health,error) && !health.ready;
+   start_source.observation.monotonic_ms+=2000;
+   restored_gap=restored_gap && restored.Poll(five,hour,health,error) && health.ready && ArraySize(five)==0 && ArraySize(hour)==0;
+   AZAssert(restored_gap && m5_gap && h1_gap,"observed_gap_restore_both_frames_fresh_samples");
+   CAZFixtureRates reconnect_source; AZFixtureSource(reconnect_source); CAZFeed reconnect;
+   const long before=(long)D'2026.01.09 21:55';
+   for(int i=0;i<=200;i++) AZFixtureBar(reconnect_source.five[i],before-(200-i)*300,300);
+   for(int i=0;i<=100;i++) AZFixtureBar(reconnect_source.hour[i],(long)D'2026.01.09 21:00'-(100-i)*3600,3600);
+   reconnect_source.observation.server_epoch=before;
+   reconnect.Configure("AZ03-FIXTURE",map,GetPointer(reconnect_source),error);
+   bool before_ready=AZFixtureReady(reconnect,reconnect_source,five,hour,health,error);
+   reconnect_source.fail_read=true; reconnect.Poll(five,hour,health,error); reconnect_source.fail_read=false;
+   ArrayResize(reconnect_source.five,203); ArrayResize(reconnect_source.hour,102);
+   AZFixtureBar(reconnect_source.five[201],(long)D'2026.01.12 04:00',300);
+   AZFixtureBar(reconnect_source.five[202],(long)D'2026.01.12 04:05',300);
+   AZFixtureBar(reconnect_source.hour[101],(long)D'2026.01.12 04:00',3600);
+   reconnect_source.observation.server_epoch=(long)D'2026.01.12 04:05';
+   reconnect_source.observation.monotonic_ms+=2000; reconnect.Poll(five,hour,health,error);
+   reconnect_source.observation.monotonic_ms+=2000;
+   bool reconnected=reconnect.Poll(five,hour,health,error) && health.ready;
+   int reconnect_m5=ArraySize(five),reconnect_h1=ArraySize(hour);
+   AZAssert(before_ready && reconnected && reconnect_m5==2 && reconnect_h1==1 &&
+      five[0].server_open==before && five[1].server_open==(long)D'2026.01.12 04:00',
+      "observed_gap_reconnect_catchup_without_dropped_rows");
+   CAZFixtureRates future_source; AZFixtureSource(future_source); CAZFeed future;
+   future.Configure("AZ03-FIXTURE",map,GetPointer(future_source),error);
+   AZFixtureReady(future,future_source,five,hour,health,error);
+   ArrayResize(future_source.five,213); ArrayResize(future_source.hour,102);
+   for(int i=201;i<=212;i++) AZFixtureBar(future_source.five[i],(long)D'2026.01.06 04:00'+(i-200)*300,300);
+   AZFixtureBar(future_source.hour[101],(long)D'2026.01.06 06:00',3600);
+   future_source.observation.server_epoch=(long)D'2026.01.06 05:00';
+   future_source.observation.monotonic_ms+=2000; future.Poll(five,hour,health,error);
+   future_source.observation.monotonic_ms+=2000;
+   bool future_held=future.Poll(five,hour,health,error) && !health.ready &&
+      health.reason=="h1_boundary" && ArraySize(five)==0 && ArraySize(hour)==0;
+   AZAssert(future_held,"future_gap_successor_cannot_close_prior_h1_or_prove_coherence");
+   CAZFixtureRates zero_source; AZFixtureSource(zero_source); CAZFeed zero;
+   zero.Configure("AZ03-FIXTURE",map,GetPointer(zero_source),error);
+   zero_source.five[20].open=0; zero_source.five[20].high=0; zero_source.five[20].low=0; zero_source.five[20].close=0;
+   bool zero_rejected=!zero.Poll(five,hour,health,error) && error.code=="feed_invalid_bar";
+   AZAssert(zero_rejected,"zero_ohlc_observation_rejected");
+   CAZFixtureRates negative_source; AZFixtureSource(negative_source); CAZFeed negative;
+   negative.Configure("AZ03-FIXTURE",map,GetPointer(negative_source),error);
+   negative_source.hour[20].open=-1; negative_source.hour[20].high=-1; negative_source.hour[20].low=-1; negative_source.hour[20].close=-1;
+   bool negative_rejected=!negative.Poll(five,hour,health,error) && error.code=="feed_invalid_bar";
+   AZAssert(negative_rejected,"negative_ohlc_observation_rejected");
+   CAZFixtureRates valid_source; AZFixtureSource(valid_source); CAZFeed valid;
+   valid.Configure("AZ03-FIXTURE",map,GetPointer(valid_source),error);
+   AZFixtureReady(valid,valid_source,five,hour,health,error); AZState valid_state,bad_state; valid.Checkpoint(valid_state);
+   bad_state=valid_state;
+   bad_state.feed.m5[20].open=0; bad_state.feed.m5[20].high=0; bad_state.feed.m5[20].low=0; bad_state.feed.m5[20].close=0;
+   bool zero_restore_rejected=!valid.Restore(bad_state,error) && error.code=="feed_checkpoint_invalid";
+   AZAssert(zero_restore_rejected,"zero_ohlc_restore_rejected");
+   bad_state=valid_state;
+   bad_state.feed.h1[20].open=-1; bad_state.feed.h1[20].high=-1; bad_state.feed.h1[20].low=-1; bad_state.feed.h1[20].close=-1;
+   bool negative_restore_rejected=!valid.Restore(bad_state,error) && error.code=="feed_checkpoint_invalid";
+   AZAssert(negative_restore_rejected,"negative_ohlc_restore_rejected");
+   return "\"observed_gaps\":{\"startup_m5\":"+IntegerToString(startup_m5)+",\"startup_h1\":"+
+      IntegerToString(startup_h1)+",\"gap_seconds\":"+IntegerToString(observed_gap)+",\"reopening_m5_close\":"+
+      IntegerToString(reopened_close)+",\"last_observed_h1_close\":"+IntegerToString(observed_h1_close)+
+      ",\"restored\":"+(restored_gap ? "true" : "false")+",\"reconnect_m5\":"+IntegerToString(reconnect_m5)+
+      ",\"reconnect_h1\":"+IntegerToString(reconnect_h1)+",\"future_successor_held\":"+(future_held ? "true" : "false")+
+      "},\"nonpositive_prices\":{\"zero_observation_rejected\":"+(zero_rejected ? "true" : "false")+
+      ",\"negative_observation_rejected\":"+(negative_rejected ? "true" : "false")+
+      ",\"zero_restore_rejected\":"+(zero_restore_rejected ? "true" : "false")+
+      ",\"negative_restore_rejected\":"+(negative_restore_rejected ? "true" : "false")+"}";
+}
 string AZFeedCases()
 {
+   string review_cases=AZFeedReviewFixCases();
    AZError error; AZClockMap map=AZFixtureClock(); datetime utc=0;
    bool clock_ok=AZMapTime((long)D'2026.01.01',map,utc,error);
    AZAssert(clock_ok && utc==D'2026.01.01',"clock_explicit_interval");
@@ -246,7 +353,7 @@ string AZFeedCases()
    CAZFixtureRates gap_source; AZFixtureSource(gap_source); CAZFeed gap;
    gap.Configure("AZ03-FIXTURE",map,GetPointer(gap_source),error);
    gap_source.five[30].server_open+=60; gap_source.five[30].server_close+=60;
-   AZAssert(!gap.Poll(m5,h1,health,error) && error.code=="feed_gap" && ArraySize(m5)==0,"gap_no_synthetic_bars");
+   AZAssert(!gap.Poll(m5,h1,health,error) && error.code=="feed_overlap" && ArraySize(m5)==0,"overlap_no_synthetic_bars");
    CAZFixtureRates weekend_source; AZFixtureSource(weekend_source); CAZFeed weekend;
    weekend.Configure("AZ03-FIXTURE",map,GetPointer(weekend_source),error);
    AZFixtureReady(weekend,weekend_source,m5,h1,health,error);
@@ -372,6 +479,6 @@ string AZFeedCases()
       ",\"unverified_accepted\":"+(tester_accepted ? "true" : "false")+"},\"clock_fixtures\":{"+
       "\"ny_spring_before\":"+IntegerToString(spring_before)+",\"ny_spring_after\":"+
       IntegerToString(spring_after)+",\"ny_autumn_before\":"+IntegerToString(autumn_before)+
-      ",\"ny_autumn_after\":"+IntegerToString(autumn_after)+"}";
+      ",\"ny_autumn_after\":"+IntegerToString(autumn_after)+"},"+review_cases;
 }
 #endif

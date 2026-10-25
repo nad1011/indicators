@@ -75,6 +75,17 @@ bool AZSamePrice(const AZBar &a,const AZBar &b)
       a.open==b.open && a.high==b.high && a.low==b.low && a.close==b.close &&
       a.spread.present==b.spread.present && (!a.spread.present || a.spread.value==b.spread.value);
 }
+bool AZFeedBarValid(const AZBar &bar,const int seconds)
+{
+   return bar.id!="" && bar.timeframe==(seconds==300 ? "M5" : "H1") &&
+      AZClockEpoch(bar.server_open) && AZClockEpoch(bar.server_close) &&
+      bar.server_close-bar.server_open==seconds &&
+      MathIsValidNumber(bar.open) && bar.open>0 && MathIsValidNumber(bar.high) && bar.high>0 &&
+      MathIsValidNumber(bar.low) && bar.low>0 && MathIsValidNumber(bar.close) && bar.close>0 &&
+      MathIsValidNumber(bar.volume) && bar.volume>=0 &&
+      bar.high>=MathMax(bar.open,bar.close) && bar.low<=MathMin(bar.open,bar.close) && bar.low<=bar.high &&
+      (!bar.spread.present || (MathIsValidNumber(bar.spread.value) && bar.spread.value>=0));
+}
 string AZBarRevisionField(const AZBar &original,const AZBar &observed)
 {
    if(original.id!=observed.id) return "row_id";
@@ -132,23 +143,21 @@ private:
       for(int i=0;i<ArraySize(raw);i++)
       {
          AZBar bar=raw[i];
-         if(bar.id=="" || bar.timeframe!=(seconds==300 ? "M5" : "H1") ||
-            !AZClockEpoch(bar.server_open) || !AZClockEpoch(bar.server_close) ||
-            bar.server_close-bar.server_open!=seconds || !MathIsValidNumber(bar.open) ||
-            !MathIsValidNumber(bar.high) || !MathIsValidNumber(bar.low) || !MathIsValidNumber(bar.close) ||
-            !MathIsValidNumber(bar.volume) || bar.volume<0 || bar.high<MathMax(bar.open,bar.close) ||
-            bar.low>MathMin(bar.open,bar.close) || bar.low>bar.high ||
-            (bar.spread.present && (!MathIsValidNumber(bar.spread.value) || bar.spread.value<0)))
+         if(!AZFeedBarValid(bar,seconds))
             return AZFail(error,"feed_invalid_bar","malformed native bar observation");
-         if(i>0 && (bar.server_open!=raw[i-1].server_close))
-            return AZFail(error,"feed_gap","noncontiguous input; no synthetic bars permitted");
+         if(i>0 && bar.server_open<raw[i-1].server_close)
+            return AZFail(error,"feed_overlap","strictly ordered nonoverlapping input required");
          // The final row is never closed by elapsed wall time alone. Its native
          // successor must be observed, at/after its close, under the mapped clock.
-         if(i+1>=ArraySize(raw) || raw[i+1].server_open!=bar.server_close || bar.server_close>now) continue;
-         datetime open_utc,close_utc;
+         // Positive observed gaps remain present. A later successor can confirm
+         // completion, but a supplied future row cannot act as observed evidence.
+         if(i+1>=ArraySize(raw) || raw[i+1].server_open<bar.server_close ||
+            raw[i+1].server_open>now || bar.server_close>now) continue;
+         datetime open_utc,close_utc,next_utc;
          if(!AZMapTime(bar.server_open,m_map,open_utc,error) ||
-            !AZMapTime(bar.server_close,m_map,close_utc,error)) return false;
-         if((long)close_utc-(long)open_utc!=seconds)
+            !AZMapTime(bar.server_close,m_map,close_utc,error) ||
+            !AZMapTime(raw[i+1].server_open,m_map,next_utc,error)) return false;
+         if((long)close_utc-(long)open_utc!=seconds || next_utc<close_utc)
             return AZFail(error,"clock_bar_transition","bar straddles an ambiguous clock transition");
          if(!AZUTCText((long)open_utc,bar.utc_open.value,error) ||
             !AZUTCText((long)close_utc,bar.utc_close.value,error)) return false;
@@ -156,6 +165,20 @@ private:
          bar.envelope.time_basis="utc"; bar.envelope.utc=bar.utc_close;
          int n=ArraySize(closed); ArrayResize(closed,n+1); closed[n]=bar;
       }
+      return true;
+   }
+   bool H1AvailableThrough(const AZBar &raw[],const long now,const long cutoff,bool &available,AZError &error)
+   {
+      available=false; int latest=-1;
+      for(int i=0;i<ArraySize(raw);i++) if(raw[i].server_open<=now) latest=i;
+      if(latest<0) return true;
+      datetime latest_open_utc,cutoff_utc;
+      if(!AZMapTime(raw[latest].server_open,m_map,latest_open_utc,error) ||
+         !AZMapTime(cutoff,m_map,cutoff_utc,error)) return false;
+      // Current observed interval, including an observed reopening, proves H1
+      // availability. At its nominal close a new observed successor is required.
+      // This is not an invented wall-hour bar or a predicted closure calendar.
+      available=raw[latest].server_close>cutoff && (long)latest_open_utc+3600>(long)cutoff_utc;
       return true;
    }
    bool CompareOriginals(const AZBar &bars[],const AZBar &originals[],AZHealth &health,AZError &error)
@@ -316,18 +339,11 @@ public:
             datetime utc; string text,open_text;
             if(!AZMapTime(bars[i].server_close,m_map,utc,error) || !AZUTCText((long)utc,text,error) ||
                !AZMapTime(bars[i].server_open,m_map,utc,error) || !AZUTCText((long)utc,open_text,error)) return false;
-            if(bars[i].id=="" || !bars[i].utc_close.present || bars[i].utc_close.value!=text ||
+            if(!AZFeedBarValid(bars[i],frame==0 ? 300 : 3600) ||
+               !bars[i].utc_close.present || bars[i].utc_close.value!=text ||
                !bars[i].utc_open.present || bars[i].utc_open.value!=open_text ||
-               bars[i].timeframe!=(frame==0 ? "M5" : "H1") ||
-               bars[i].server_close-bars[i].server_open!=(frame==0 ? 300 : 3600) ||
-               !MathIsValidNumber(bars[i].open) || !MathIsValidNumber(bars[i].high) ||
-               !MathIsValidNumber(bars[i].low) || !MathIsValidNumber(bars[i].close) ||
-               !MathIsValidNumber(bars[i].volume) || bars[i].volume<0 ||
-               bars[i].high<MathMax(bars[i].open,bars[i].close) ||
-               bars[i].low>MathMin(bars[i].open,bars[i].close) || bars[i].low>bars[i].high ||
-               (bars[i].spread.present && (!MathIsValidNumber(bars[i].spread.value) || bars[i].spread.value<0)) ||
                bars[i].server_close>state.feed.last_server_epoch ||
-               (i>0 && bars[i].server_open!=bars[i-1].server_close))
+               (i>0 && bars[i].server_open<bars[i-1].server_close))
                return AZFail(error,"feed_checkpoint_invalid","invalid restored original bars");
          }
       }
@@ -413,8 +429,10 @@ public:
       }
       if(observed.monotonic_ms-m_sample_ms<2000) return Wait(health,error,"stabilizing");
       long last_five=ArraySize(five)>0 ? five[ArraySize(five)-1].server_close : 0;
-      long last_hour=ArraySize(hour)>0 ? hour[ArraySize(hour)-1].server_close : 0;
-      if(last_hour<(last_five/3600)*3600) return Wait(health,error,"h1_boundary");
+      bool h1_available=false;
+      if(!H1AvailableThrough(raw_h1,observed.server_epoch,last_five,h1_available,error))
+      { health.reason=error.code; return false; }
+      if(!h1_available) return Wait(health,error,"h1_boundary");
       if(observed.monotonic_ms-m_progress_ms>60000) return Wait(health,error,"no_new_quote");
       // Both frames stage together, and H1 never advances beyond processed M5.
       AZFeedCheckpoint before=m_checkpoint;
