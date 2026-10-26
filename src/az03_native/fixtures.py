@@ -166,6 +166,8 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             return {"accepted": False}
         if ("#define AZ03_STRATEGY_SUITE" in header.splitlines()) != (suite == "strategy"):
             return {"accepted": False}
+        if ("#define AZ03_REPLAY_SUITE" in header.splitlines()) != (suite == "replay"):
+            return {"accepted": False}
         artifacts = evidence["artifacts"]
         if (not {"summary", "journal", "compile_log", "binary", "terminal_binary",
                  "compiler_binary"}.issubset(artifacts)
@@ -207,6 +209,51 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             for item in evidence["input_pack"].values():
                 if hashlib.sha256(Path(item["path"]).read_bytes()).hexdigest() != item["sha256"]:
                     return {"accepted": False}
+        if suite == "replay":
+            from az03_native.compare import sha256
+            from az03_native.strategy_vectors import input_cases
+
+            if (not evidence.get("input_pack") or not summary["cases"].get("replay_complete")
+                    or evidence.get("protected_before") != evidence.get("protected_after")
+                    or not 60 <= evidence["replay_timeout_seconds"] <= 3600
+                    or not evidence["machine"] or not evidence["cpu"] or not evidence["os"]):
+                return {"accepted": False}
+            replay = evidence["replay_artifacts"]
+            required_replay = {"native_summary.json", "replay-baseline.jsonl",
+                               "replay-incremental.jsonl", "replay-timing.json",
+                               "replay-truncated.bin", "replay-wrong-version.bin",
+                               "replay-io-probe.bin", "replay-io-negative.bin"}
+            for point in (200, 64546, 120000):
+                required_replay |= {f"replay-checkpoint-{point}.bin",
+                                    f"replay-restored-{point}.jsonl"}
+            for name in input_cases():
+                required_replay |= {f"replay-synthetic-{name}.bin",
+                                    f"replay-synthetic-{name}-baseline.jsonl",
+                                    f"replay-synthetic-{name}-restored.jsonl"}
+            if set(replay) != required_replay:
+                return {"accepted": False}
+            retained_root = summary_path.parent.resolve()
+            for name, item in replay.items():
+                path = Path(item["path"]).resolve()
+                if (path.parent != retained_root or path.name != name or not path.is_file()
+                        or sha256(path) != item["sha256"] or path.stat().st_size != item["size"]):
+                    return {"accepted": False}
+                if name.endswith(".jsonl"):
+                    with path.open(encoding="utf-8-sig") as stream:
+                        first = json.loads(next(stream))
+                        last = None
+                        for line in stream:
+                            last = line
+                    if (first.get("nonce") != invocation_nonce or
+                            first.get("input_manifest_sha256") !=
+                            evidence["input_pack"]["manifest.json"]["sha256"]
+                            or last is None or not json.loads(last).get("complete")):
+                        return {"accepted": False}
+            timing = json.loads(Path(replay["replay-timing.json"]["path"]).read_text())
+            if (timing != summary["cases"]["replay_timing"] or timing["count"] != 129092
+                    or timing["eligible_setups"] <= 0 or
+                    timing["eligible_max_delay_us"] > 15000000):
+                return {"accepted": False}
         if evidence.get("private_demo"):
             if ("bootstrap_binary" not in artifacts or
                     "bootstrap_compile_log" not in artifacts or
@@ -237,7 +284,7 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
                     or bootstrap["ticks"] != 17280 or bootstrap["symbol"] != "AZ03-FIXTURE"):
                 return {"accepted": False}
         return {"accepted": True}
-    except (OSError, KeyError, TypeError, ValueError):
+    except (OSError, KeyError, TypeError, ValueError, StopIteration):
         return {"accepted": False}
 
 

@@ -90,6 +90,7 @@ void OnStart()
 #include "IfvgCases.mqh"
 #include "OrderBlockCases.mqh"
 #include "StrategyCases.mqh"
+#include "ReplayCases.mqh"
 int OnInit()
 {
    const string binding = "AZ03-Test/" + AZ03_RUN_NONCE + "/";
@@ -123,6 +124,9 @@ int OnInit()
 #endif
 #ifdef AZ03_STRATEGY_SUITE
    extra_cases=","+AZStrategyCases();
+#endif
+#ifdef AZ03_REPLAY_SUITE
+   extra_cases=","+AZReplayCases();
 #endif
    const string filename = binding + "native_summary.json";
    int handle = FileOpen(filename, FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON, 0, CP_UTF8);

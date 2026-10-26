@@ -27,6 +27,11 @@ void AZOpeningDecision(AZDecision &out[],long clock,const string stage,const str
 {
    AZDecision d; d.stream="opening"; d.known_at=clock; d.stage=stage; d.reason=reason; d.allowed=allowed; d.start=start; d.opening=range; d.setup_id=id;
    AZPushDecision(out,d);
+   // Frozen opening.scan returns a stable known_at ordered journal. Delayed
+   // absence evidence may precede a current close decision; preserve ties.
+   int i=ArraySize(out)-1;
+   while(i>0 && out[i-1].known_at>d.known_at) { out[i]=out[i-1]; i--; }
+   out[i]=d;
 }
 // Fixed break/trend policy. All state is owned by the composite transaction.
 bool AZOpeningStep(AZOpeningCheckpoint &s,const AZBar &bar,const AZBar &history[],const AZH1Context &context,const AZSymbolSpec &spec,const AZClockMap &map,AZSetup &setups[],AZDecision &ds[],AZError &error)

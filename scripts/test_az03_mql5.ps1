@@ -1,11 +1,12 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy')][string]$Suite,
+    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay')][string]$Suite,
     [Parameter(Mandatory=$true)][string]$RunRoot,
     [string]$MetaEditor = 'C:\Program Files\Five Percent Online MetaTrader 5\MetaEditor64.exe',
     [string]$Terminal = 'C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe',
     [string]$InputPack,
-    [string]$PrivateDemoBinding
+    [string]$PrivateDemoBinding,
+    [ValidateRange(60,3600)][int]$ReplayTimeoutSeconds = 1800
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -22,6 +23,22 @@ function Assert-NoReparse([string]$Target) {
 }
 function Hash([string]$Path) { (Get-FileHash -LiteralPath $Path).Hash.ToLowerInvariant() }
 function Artifact([string]$Path) { @{path=$Path; sha256=(Hash $Path)} }
+function Retain-Replay {
+    $retained=@{}
+    if ($Suite -ne 'replay' -or -not (Test-Path -LiteralPath $common)) { return $retained }
+    $destination=Join-Path $run 'replay'
+    New-Item -ItemType Directory -Path $destination -Force|Out-Null
+    foreach ($file in @(Get-ChildItem -LiteralPath $common -File | Where-Object {
+        $_.Name.StartsWith('replay-') -or $_.Name -eq 'native_summary.json' })) {
+        $target=Join-Path $destination $file.Name
+        if (Test-Path -LiteralPath $target) {
+            if ((Hash $target) -ne (Hash $file.FullName)) { throw 'Retained replay artifact changed' }
+        } else { Copy-Item -LiteralPath $file.FullName -Destination $target }
+        $item=Artifact $target; $item['size']=(Get-Item -LiteralPath $target).Length
+        $retained[$file.Name]=$item
+    }
+    return $retained
+}
 function Snapshot([string]$Directory) {
     $lines = foreach ($name in @('Config','Bases','Profiles','MQL5\Files')) {
         $path = Join-Path $Directory $name
@@ -31,6 +48,10 @@ function Snapshot([string]$Directory) {
             }
         }
     }
+    if (-not (Get-Variable metadataSnapshots -Scope Script -ErrorAction SilentlyContinue)) {
+        $script:metadataSnapshots=@{}
+    }
+    $script:metadataSnapshots[$Directory]=@($lines)
     $sha=[Security.Cryptography.SHA256]::Create()
     try { [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(
         (($lines|Sort-Object)-join "`n")))).Replace('-','').ToLowerInvariant() }
@@ -43,12 +64,12 @@ function Stop-Owned($Process) {
         $Process.WaitForExit()
     }
 }
-function Run-Terminal([string]$Config,[string]$Expected) {
+function Run-Terminal([string]$Config,[string]$Expected,[int]$TimeoutSeconds = 55) {
     $script:ownedTerminal=Start-Process -FilePath (Join-Path $portable 'terminal64.exe') `
         -ArgumentList @('/portable',('/config:"{0}"' -f $Config),'/skipupdate') `
         -WorkingDirectory $portable -WindowStyle Hidden -PassThru
     $script:invokedPids += $script:ownedTerminal.Id
-    $deadline=[DateTime]::UtcNow.AddSeconds(55)
+    $deadline=[DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
     while ([DateTime]::UtcNow -lt $deadline -and -not (Test-Path -LiteralPath $Expected)) {
         if ($script:ownedTerminal.HasExited) {
             # MT5 may replace itself during its own update. Adopt only the same private
@@ -134,6 +155,7 @@ try {
     Copy-Item -LiteralPath $MetaEditor -Destination (Join-Path $build 'MetaEditor64.exe')
     $installed=Split-Path -Parent $Terminal
     $before=Snapshot $installed
+    $protectedDetailBefore=$metadataSnapshots[$installed]
     $evaluationRoots=@{}
     foreach ($directory in @(Get-ChildItem -LiteralPath (Join-Path $env:APPDATA 'MetaQuotes\Terminal') -Directory)) {
         $origin=Join-Path $directory.FullName 'origin.txt'
@@ -184,6 +206,18 @@ try {
     if ($Suite -eq 'ifvg') { $header+="#define AZ03_IFVG_SUITE`r`n" }
     if ($Suite -eq 'order_block') { $header+="#define AZ03_ORDER_BLOCK_SUITE`r`n" }
     if ($Suite -eq 'strategy') { $header+="#define AZ03_STRATEGY_SUITE`r`n" }
+    if ($Suite -eq 'replay') {
+        if (-not $InputPack) { throw 'Replay requires a hash-bound InputPack' }
+        $header+="#define AZ03_REPLAY_SUITE`r`n"
+        $header+="#define AZ03_REPLAY_PACK_HASH `"$($packFiles['manifest.json'].sha256)`"`r`n"
+        $header+="#define AZ03_REPLAY_CODEC_HASH `"$($sourceHashes['mt5/Tests/AZ03/ReplayCodec.mqh'])`"`r`n"
+        $header+="#define AZ03_REPLAY_TYPES_HASH `"$($sourceHashes['mt5/Include/AZ03/Types.mqh'])`"`r`n"
+        $closure=($sourceHashes.Keys | Sort-Object | ForEach-Object { $_+'='+$sourceHashes[$_] }) -join "`n"
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try { $buildHash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($closure))).Replace('-','').ToLowerInvariant() }
+        finally { $sha.Dispose() }
+        $header+="#define AZ03_REPLAY_BUILD_HASH `"$buildHash`"`r`n"
+    }
     if ($null -ne $demo) {
         $escapedRoot=$portable.Replace('\','\\')
         $header += "#define AZ03_DEMO_LOGIN `"$($demo.demo_binding.login)`"`r`n"+
@@ -286,7 +320,8 @@ ReplaceReport=0
 ShutdownTerminal=1
 "@)
     $summaryPath=Join-Path $common 'native_summary.json'
-    Run-Terminal $ini $summaryPath
+    if ($Suite -eq 'replay') { Run-Terminal $ini $summaryPath $ReplayTimeoutSeconds }
+    else { Run-Terminal $ini $summaryPath }
     $remainingAgents=@(Get-Process metatester64 -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq (Join-Path $portable 'metatester64.exe') })
     if ($remainingAgents.Count -ne 0) { throw 'Private tester agents have not exited' }
@@ -294,15 +329,24 @@ ShutdownTerminal=1
         -Filter '*.log' | Where-Object { $_.LastWriteTimeUtc -ge $started -and
             (Select-String -LiteralPath $_.FullName -SimpleMatch ('AZ03 NATIVE COMPLETE nonce='+$nonce) -Quiet) })
     if ($journal.Count -eq 0) { throw 'Native result lacks fresh nonce-specific Tester journal' }
-    $after=Snapshot $installed
-    if ($before -ne $after) { throw 'Protected installed data metadata changed' }
-    # Reused terminal journals are append-only; retain an immutable run-local copy.
+    # Retain the closed invocation's journal before a provenance guard can reject it.
     $journalSnapshot=Join-Path $run 'native-journal.log'
     Copy-Item -LiteralPath $journal[0].FullName -Destination $journalSnapshot
+    $replayArtifacts=Retain-Replay
+    $after=Snapshot $installed
+    if ($before -ne $after) {
+        $delta=@(Compare-Object $protectedDetailBefore $metadataSnapshots[$installed] | ForEach-Object {
+            @{side=$_.SideIndicator; metadata=$_.InputObject.Replace($installed,'<protected-installed-root>')}
+        })
+        $delta | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $run 'protected-metadata-delta.json') -Encoding UTF8
+        throw 'Protected installed data metadata changed'
+    }
+    # Reused terminal journals are append-only; retain an immutable run-local copy.
     $toolchain=Join-Path $run 'toolchain'
     New-Item -ItemType Directory -Path $toolchain|Out-Null
     $runtimeSnapshot=Join-Path $toolchain 'terminal64.exe'
     Copy-Item -LiteralPath (Join-Path $portable 'terminal64.exe') -Destination $runtimeSnapshot
+    if ($Suite -eq 'replay') { $summaryPath=$replayArtifacts['native_summary.json'].path }
     $artifacts=@{summary=(Artifact $summaryPath); journal=(Artifact $journalSnapshot)
         compile_log=(Artifact $compileLog); binary=(Artifact $binary)}
     $artifacts['terminal_binary']=Artifact $runtimeSnapshot
@@ -327,11 +371,20 @@ ShutdownTerminal=1
     $evidence['evaluation_data_roots']=$evaluationRoots
     $evidence['invoked_private_terminal_pids']=$invokedPids
     $evidence['remaining_private_agent_count']=$remainingAgents.Count
+    if ($Suite -eq 'replay') {
+        $evidence['replay_artifacts']=$replayArtifacts
+        $evidence['replay_timeout_seconds']=$ReplayTimeoutSeconds
+        $evidence['machine']=[Environment]::MachineName
+        $evidence['os']=[Environment]::OSVersion.VersionString
+        $evidence['cpu']=@((Get-CimInstance Win32_Processor).Name)
+        $evidence['elapsed_seconds']=([DateTime]::UtcNow-$started).TotalSeconds
+    }
     if ($InputPack) { $evidence.input_pack=$packFiles }
     $evidencePath=Join-Path $run 'provenance.json'
     $evidence|ConvertTo-Json -Depth 10|Set-Content -LiteralPath $evidencePath -Encoding UTF8
     # Same full validator for GREEN and deliberate RED, including current source closure.
     $python=Join-Path $workspace '.venv\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $python)) { $python='C:\Dev\indicators\.venv\Scripts\python.exe' }
     $env:PYTHONPATH=Join-Path $workspace 'src'
     & $python (Join-Path $workspace 'scripts\export_az03_native_reference.py') verify $evidencePath $workspace
     if ($LASTEXITCODE -ne 0) { throw 'Native evidence failed complete current-source validation' }
@@ -340,6 +393,16 @@ ShutdownTerminal=1
         throw "Native assertion failure propagated: $($suiteSpec.expected_failures) (RED)"
     }
     Write-Output "Native $Suite passed nonce=$nonce evidence=$evidencePath"
+} catch {
+    $failure=$_.Exception.Message
+    Stop-Owned $ownedTerminal
+    if ($Suite -eq 'replay' -and (Get-Variable run -ErrorAction SilentlyContinue) -and
+        (Test-Path -LiteralPath $run)) {
+        $failedArtifacts=Retain-Replay
+        @{accepted=$false; reason=$failure; nonce=$nonce; artifacts=$failedArtifacts} |
+            ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $run 'rejected.json') -Encoding UTF8
+    }
+    throw
 } finally {
     Stop-Owned $ownedTerminal
     Stop-Owned $ownedEditor
