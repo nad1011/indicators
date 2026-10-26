@@ -18,7 +18,10 @@
     "intent",
     "state",
     "health",
-    "error"
+    "error",
+    "broker_history",
+    "daily_limit",
+    "readiness"
   ],
   "oneOf": [
     {
@@ -68,6 +71,15 @@
     },
     {
       "$ref": "#/$defs/error"
+    },
+    {
+      "$ref": "#/$defs/broker_history"
+    },
+    {
+      "$ref": "#/$defs/daily_limit"
+    },
+    {
+      "$ref": "#/$defs/readiness"
     }
   ],
   "$defs": {
@@ -1271,6 +1283,57 @@
         },
         "free_margin": {
           "type": "number"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "content_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "day": {
+          "type": "string",
+          "minLength": 1
+        },
+        "server_epoch": {
+          "type": "integer"
+        },
+        "observed_msc": {
+          "type": "integer"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "trade_allowed": {
+          "type": "boolean"
+        },
+        "expert_allowed": {
+          "type": "boolean"
+        },
+        "quote": {
+          "$ref": "#/$defs/quote"
+        },
+        "economics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/execution_economics"
+          }
+        },
+        "positions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/broker_position"
+          }
+        },
+        "orders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/broker_order"
+          }
         }
       },
       "required": [
@@ -1323,6 +1386,34 @@
             },
             "required": [
               "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "id"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "id",
+              "content_digest",
+              "day",
+              "server_epoch",
+              "observed_msc",
+              "complete",
+              "connected",
+              "trade_allowed",
+              "expert_allowed",
+              "quote",
+              "economics",
+              "positions",
+              "orders"
             ]
           }
         }
@@ -1393,6 +1484,16 @@
         },
         "proxy": {
           "type": "boolean"
+        },
+        "economics_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "valid_from": {
+          "type": "integer"
+        },
+        "valid_until": {
+          "type": "integer"
         }
       },
       "required": [
@@ -1443,6 +1544,24 @@
             },
             "required": [
               "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "economics_id"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "economics_id",
+              "valid_from",
+              "valid_until"
             ]
           }
         }
@@ -1513,6 +1632,30 @@
         },
         "costs": {
           "$ref": "#/$defs/costs"
+        },
+        "setup": {
+          "$ref": "#/$defs/setup"
+        },
+        "snapshot_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "economics_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "proof_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "server_epoch": {
+          "type": "integer"
+        },
+        "cost_reserve": {
+          "type": "number"
+        },
+        "required_margin": {
+          "type": "number"
         }
       },
       "required": [
@@ -1568,6 +1711,28 @@
             },
             "required": [
               "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "setup"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "setup",
+              "snapshot_id",
+              "economics_id",
+              "proof_digest",
+              "server_epoch",
+              "cost_reserve",
+              "required_margin"
             ]
           }
         }
@@ -1629,6 +1794,35 @@
         "source_id": {
           "type": "string",
           "minLength": 1
+        },
+        "method": {
+          "enum": [
+            "flat_ledger",
+            "the5ers_official"
+          ]
+        },
+        "history_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ledger_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "boundary_server": {
+          "type": "integer"
+        },
+        "valid_until_server": {
+          "type": "integer"
+        },
+        "starting_balance": {
+          "type": "number"
+        },
+        "current_ledger_balance": {
+          "type": "number"
+        },
+        "official": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1682,6 +1876,29 @@
             },
             "required": [
               "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "method",
+              "history_id",
+              "ledger_digest",
+              "boundary_server",
+              "valid_until_server",
+              "starting_balance",
+              "current_ledger_balance",
+              "official"
             ]
           }
         }
@@ -4498,6 +4715,793 @@
         "selected"
       ],
       "additionalProperties": false
+    },
+    "execution_economics": {
+      "type": "object",
+      "properties": {
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "valid_from": {
+          "type": "integer"
+        },
+        "valid_until": {
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/symbol_spec"
+        },
+        "volume_limit": {
+          "type": "number"
+        },
+        "commission_per_lot": {
+          "type": "number"
+        },
+        "future_swap_per_lot": {
+          "type": "number"
+        },
+        "deviation_per_lot": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "symbol",
+        "id",
+        "source_id",
+        "valid_from",
+        "valid_until",
+        "spec",
+        "volume_limit",
+        "commission_per_lot",
+        "future_swap_per_lot",
+        "deviation_per_lot"
+      ],
+      "additionalProperties": false
+    },
+    "broker_position": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "minLength": 1
+        },
+        "identifier": {
+          "type": "string",
+          "minLength": 1
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "magic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "economics_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "opened_server": {
+          "type": "integer"
+        },
+        "lots": {
+          "type": "number"
+        },
+        "entry": {
+          "type": "number"
+        },
+        "stop": {
+          "type": "number"
+        },
+        "target": {
+          "type": "number"
+        },
+        "accrued_swap": {
+          "type": "number"
+        },
+        "quote": {
+          "$ref": "#/$defs/quote"
+        },
+        "remaining_price_loss": {
+          "type": "number"
+        },
+        "future_cost_reserve": {
+          "type": "number"
+        },
+        "margin": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ticket",
+        "identifier",
+        "symbol",
+        "magic",
+        "direction",
+        "economics_id",
+        "opened_server",
+        "lots",
+        "entry",
+        "stop",
+        "target",
+        "accrued_swap",
+        "quote",
+        "remaining_price_loss",
+        "future_cost_reserve",
+        "margin"
+      ],
+      "additionalProperties": false
+    },
+    "broker_order": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "minLength": 1
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lots": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ticket",
+        "symbol",
+        "lots"
+      ],
+      "additionalProperties": false
+    },
+    "cash_deal": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "open",
+            "close",
+            "cash",
+            "fee",
+            "swap",
+            "deposit",
+            "withdrawal"
+          ]
+        },
+        "position_id": {
+          "type": "string"
+        },
+        "direction": {
+          "enum": [
+            "",
+            "long",
+            "short"
+          ]
+        },
+        "server_epoch": {
+          "type": "integer"
+        },
+        "server_msc": {
+          "type": "integer"
+        },
+        "cash": {
+          "type": "number"
+        },
+        "lots": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "position_id",
+        "direction",
+        "server_epoch",
+        "server_msc",
+        "cash",
+        "lots"
+      ],
+      "additionalProperties": false
+    },
+    "broker_history": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "broker_history"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "coverage_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ledger_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "from_server": {
+          "type": "integer"
+        },
+        "until_server": {
+          "type": "integer"
+        },
+        "synchronized": {
+          "type": "boolean"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "flat_at_start": {
+          "type": "boolean"
+        },
+        "opening_balance": {
+          "type": "number"
+        },
+        "deals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cash_deal"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "coverage_id",
+        "ledger_digest",
+        "from_server",
+        "until_server",
+        "synchronized",
+        "complete",
+        "flat_at_start",
+        "opening_balance",
+        "deals"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
+    },
+    "daily_limit": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "daily_limit"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "day": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshot_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "history_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ledger_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "method": {
+          "enum": [
+            "flat_ledger",
+            "the5ers_official"
+          ]
+        },
+        "boundary_server": {
+          "type": "integer"
+        },
+        "valid_until_server": {
+          "type": "integer"
+        },
+        "starting_balance": {
+          "type": "number"
+        },
+        "starting_equity": {
+          "type": "number"
+        },
+        "daily_fraction": {
+          "type": "number"
+        },
+        "total_floor": {
+          "type": "number"
+        },
+        "operational_buffer": {
+          "type": "number"
+        },
+        "loss_floor": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "day",
+        "snapshot_id",
+        "history_id",
+        "ledger_digest",
+        "method",
+        "boundary_server",
+        "valid_until_server",
+        "starting_balance",
+        "starting_equity",
+        "daily_fraction",
+        "total_floor",
+        "operational_buffer",
+        "loss_floor"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
+    },
+    "input_evidence": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "last_bar_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "map_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "map_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "completed_server": {
+          "type": "integer"
+        },
+        "observed_msc": {
+          "type": "integer"
+        },
+        "stable": {
+          "type": "boolean"
+        },
+        "synchronized": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "binding",
+        "id",
+        "last_bar_id",
+        "map_id",
+        "map_version",
+        "completed_server",
+        "observed_msc",
+        "stable",
+        "synchronized"
+      ],
+      "additionalProperties": false
+    },
+    "calendar_event": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "currency": {
+          "type": "string",
+          "minLength": 1
+        },
+        "from_utc": {
+          "type": "integer"
+        },
+        "until_utc": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "currency",
+        "from_utc",
+        "until_utc"
+      ],
+      "additionalProperties": false
+    },
+    "calendar_evidence": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "from_utc": {
+          "type": "integer"
+        },
+        "until_utc": {
+          "type": "integer"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/calendar_event"
+          }
+        }
+      },
+      "required": [
+        "binding",
+        "id",
+        "source_id",
+        "from_utc",
+        "until_utc",
+        "events"
+      ],
+      "additionalProperties": false
+    },
+    "ownership_evidence": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "held": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "binding",
+        "id",
+        "generation",
+        "held"
+      ],
+      "additionalProperties": false
+    },
+    "reconciliation_evidence": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshot_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "owner_generation": {
+          "type": "integer"
+        },
+        "state_sequence": {
+          "type": "integer"
+        },
+        "position_tickets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "pending_intents": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "binding",
+        "id",
+        "snapshot_digest",
+        "owner_generation",
+        "state_sequence",
+        "position_tickets",
+        "pending_intents"
+      ],
+      "additionalProperties": false
+    },
+    "readiness": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "readiness"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshot_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshot_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clock": {
+          "$ref": "#/$defs/clock_map"
+        },
+        "inputs": {
+          "$ref": "#/$defs/input_evidence"
+        },
+        "calendar": {
+          "$ref": "#/$defs/calendar_evidence"
+        },
+        "ownership": {
+          "$ref": "#/$defs/ownership_evidence"
+        },
+        "reconciliation": {
+          "$ref": "#/$defs/reconciliation_evidence"
+        },
+        "daily": {
+          "$ref": "#/$defs/daily_limit"
+        },
+        "observe": {
+          "type": "boolean"
+        },
+        "evaluated_msc": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "snapshot_id",
+        "snapshot_digest",
+        "state_digest",
+        "clock",
+        "inputs",
+        "calendar",
+        "ownership",
+        "reconciliation",
+        "daily",
+        "observe",
+        "evaluated_msc"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
     }
   }
 }

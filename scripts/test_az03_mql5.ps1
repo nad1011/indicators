@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state')][string]$Suite,
+    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk')][string]$Suite,
     [Parameter(Mandatory=$true)][string]$RunRoot,
     [string]$MetaEditor = 'C:\Program Files\Five Percent Online MetaTrader 5\MetaEditor64.exe',
     [string]$Terminal = 'C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe',
@@ -208,6 +208,7 @@ try {
     if ($Suite -eq 'order_block') { $header+="#define AZ03_ORDER_BLOCK_SUITE`r`n" }
     if ($Suite -eq 'strategy') { $header+="#define AZ03_STRATEGY_SUITE`r`n" }
     if ($Suite -eq 'state') { $header+="#define AZ03_STATE_SUITE`r`n" }
+    if ($Suite -eq 'risk') { $header+="#define AZ03_RISK_SUITE`r`n" }
     if ($Suite -eq 'replay') {
         if (-not $InputPack) { throw 'Replay requires a hash-bound InputPack' }
         $header+="#define AZ03_REPLAY_SUITE`r`n"

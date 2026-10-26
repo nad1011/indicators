@@ -131,6 +131,20 @@ def validate_state_cases(cases):
         return False
 
 
+def validate_risk_cases(cases):
+    """Exact native money observations and independent operational guard groups."""
+    try:
+        return (cases["fifty_point_stop"] == {
+                    "volume": 2.0, "price_stop_risk": 100.0, "cost_reserve": 84.0}
+                and type(cases["109_point_stop"]["volume"]) in (int, float)
+                and cases["109_point_stop"]["volume"] == 0.91
+                and all(cases[group]["passed"] is True for group in (
+                    "aggregate_guards", "daily_ledger", "readiness_components",
+                    "adapter_boundary")))
+    except (KeyError, TypeError):
+        return False
+
+
 def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, not_before):
     """Bind a newly requested native invocation to current complete compiled sources."""
     try:
@@ -183,6 +197,8 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             return {"accepted": False}
         if ("#define AZ03_STATE_SUITE" in header.splitlines()) != (suite == "state"):
             return {"accepted": False}
+        if ("#define AZ03_RISK_SUITE" in header.splitlines()) != (suite == "risk"):
+            return {"accepted": False}
         artifacts = evidence["artifacts"]
         if (not {"summary", "journal", "compile_log", "binary", "terminal_binary",
                  "compiler_binary"}.issubset(artifacts)
@@ -224,6 +240,8 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             for item in evidence["input_pack"].values():
                 if hashlib.sha256(Path(item["path"]).read_bytes()).hexdigest() != item["sha256"]:
                     return {"accepted": False}
+        if suite == "risk" and not validate_risk_cases(summary["cases"]):
+            return {"accepted": False}
         if suite == "state":
             state_artifacts = evidence["state_artifacts"]
             if (not validate_state_cases(summary["cases"])

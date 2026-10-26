@@ -190,30 +190,110 @@ struct AZDecision
    AZDecision() { envelope.kind="decision"; id=""; setup_id=""; stage=""; reason=""; direction=""; known_at=0; start=0; end=0;
       observed_bars=0; internal_gaps=0; allowed=false; stream=""; parent_id=""; source_family=""; selected_id=""; gate_enabled=false; fresh=false; aligned=false; }
 };
+// Execution evidence is separate from the frozen pure-strategy checkpoints.
+struct AZExecutionEconomics
+{
+   string symbol,id,source_id; long valid_from,valid_until;
+   AZSymbolSpec spec; double volume_limit;
+   double commission_per_lot,future_swap_per_lot,deviation_per_lot;
+   AZExecutionEconomics() { valid_from=0; valid_until=0; volume_limit=0;
+      commission_per_lot=0; future_swap_per_lot=0; deviation_per_lot=0; }
+};
+struct AZBrokerPosition
+{
+   string ticket,identifier,symbol,magic,direction,economics_id;
+   long opened_server; double lots,entry,stop,target,accrued_swap;
+   AZQuote quote; double remaining_price_loss,future_cost_reserve,margin;
+   AZBrokerPosition() { opened_server=0; lots=0; entry=0; stop=0; target=0; accrued_swap=0;
+      remaining_price_loss=0; future_cost_reserve=0; margin=0; }
+};
+struct AZBrokerOrder { string ticket,symbol; double lots; AZBrokerOrder() { lots=0; } };
 struct AZAccountSnapshot
 {
    AZEnvelope envelope; string login,currency; bool hedge;
    double balance,equity,margin,free_margin;
+   string id,content_digest,day; long server_epoch,observed_msc;
+   bool complete,connected,trade_allowed,expert_allowed; AZQuote quote; AZExecutionEconomics economics[];
+   AZBrokerPosition positions[]; AZBrokerOrder orders[];
    AZAccountSnapshot() { envelope.kind="account_snapshot"; currency="USD"; hedge=false;
-      balance=0; equity=0; margin=0; free_margin=0; }
+      balance=0; equity=0; margin=0; free_margin=0; server_epoch=0; observed_msc=0; complete=false;
+      connected=false; trade_allowed=false; expert_allowed=false; }
 };
 struct AZCosts
 {
    AZEnvelope envelope; double spread; AZOptionalNumber commission,slippage,financing; bool proxy;
-   AZCosts() { envelope.kind="costs"; spread=0; proxy=false; }
+   string economics_id; long valid_from,valid_until;
+   AZCosts() { envelope.kind="costs"; spread=0; proxy=false; valid_from=0; valid_until=0; }
 };
 struct AZPlan
 {
    AZEnvelope envelope; string id,setup_id,quote_id,direction;
    double entry,stop,target,lots,planned_price_loss; AZCosts costs;
-   AZPlan() { envelope.kind="plan"; entry=0; stop=0; target=0; lots=0; planned_price_loss=0; }
+   AZSetup setup; string snapshot_id,economics_id,proof_digest; long server_epoch;
+   double cost_reserve,required_margin;
+   AZPlan() { envelope.kind="plan"; entry=0; stop=0; target=0; lots=0; planned_price_loss=0;
+      cost_reserve=0; required_margin=0; server_epoch=0; }
+};
+struct AZCashDeal
+{ string id,kind,position_id,direction; long server_epoch,server_msc; double cash,lots;
+   AZCashDeal() { server_epoch=0; server_msc=0; cash=0; lots=0; } };
+struct AZBrokerHistory
+{
+   AZEnvelope envelope; string id,coverage_id,ledger_digest; long from_server,until_server;
+   // Coverage is an explicit synchronized ledger range, anchored before its first deal.
+   bool synchronized,complete,flat_at_start; double opening_balance;
+   AZCashDeal deals[];
+   AZBrokerHistory() { envelope.kind="broker_history"; from_server=0; until_server=0; synchronized=false; complete=false;
+      flat_at_start=false; opening_balance=0; }
 };
 struct AZDailyEvidence
 {
    AZEnvelope envelope; string id,day,source_id;
    double starting_equity,daily_fraction,operational_buffer,total_floor; bool verified;
+   string method,history_id,ledger_digest; long boundary_server,valid_until_server;
+   double starting_balance,current_ledger_balance; bool official;
    AZDailyEvidence() { envelope.kind="daily_evidence"; starting_equity=0; daily_fraction=0;
-      operational_buffer=0; total_floor=0; verified=false; }
+      operational_buffer=0; total_floor=0; verified=false; boundary_server=0; valid_until_server=0;
+      starting_balance=0; current_ledger_balance=0; official=false; }
+};
+struct AZDailyLimit
+{
+   AZEnvelope envelope; string id,day,snapshot_id,history_id,ledger_digest,method;
+   long boundary_server,valid_until_server;
+   double starting_balance,starting_equity,daily_fraction,total_floor,operational_buffer,loss_floor;
+   AZDailyLimit() { envelope.kind="daily_limit"; boundary_server=0; valid_until_server=0; starting_balance=0; starting_equity=0;
+      daily_fraction=0; total_floor=0; operational_buffer=0; loss_floor=0; }
+};
+struct AZInputEvidence
+{
+   AZBinding binding; string id,last_bar_id,map_id,map_version;
+   long completed_server,observed_msc; bool stable,synchronized;
+   AZInputEvidence() { completed_server=0; observed_msc=0; stable=false; synchronized=false; }
+};
+struct AZCalendarEvent { string id,currency; long from_utc,until_utc; AZCalendarEvent() { from_utc=0; until_utc=0; } };
+struct AZCalendarEvidence
+{
+   AZBinding binding; string id,source_id; long from_utc,until_utc; AZCalendarEvent events[];
+   AZCalendarEvidence() { from_utc=0; until_utc=0; }
+};
+struct AZOwnershipEvidence
+{
+   AZBinding binding; string id; long generation; bool held;
+   AZOwnershipEvidence() { generation=0; held=false; }
+};
+struct AZReconciliationEvidence
+{
+   AZBinding binding; string id,snapshot_digest; long owner_generation,state_sequence;
+   string position_tickets[],pending_intents[];
+   AZReconciliationEvidence() { owner_generation=0; state_sequence=0; }
+};
+struct AZReadiness
+{
+   AZEnvelope envelope; string id,snapshot_id,snapshot_digest,state_digest;
+   AZClockMap clock; AZInputEvidence inputs; AZCalendarEvidence calendar;
+   AZOwnershipEvidence ownership; AZReconciliationEvidence reconciliation; AZDailyLimit daily;
+   bool observe; long evaluated_msc;
+   AZReadiness() { envelope.kind="readiness"; observe=true; evaluated_msc=0; }
 };
 struct AZPositionState
 {

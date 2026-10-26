@@ -1,6 +1,7 @@
 #property strict
 #property version "1.00"
-// No broker adapter, network, DLL imports, account transactions or order APIs.
+// Fixture execution only: the production broker cannot configure in Tester.
+// No network, DLL imports or account transactions are performed by this harness.
 #include "RunBinding.mqh"
 #include "Assert.mqh"
 
@@ -92,6 +93,7 @@ void OnStart()
 #include "StrategyCases.mqh"
 #include "ReplayCases.mqh"
 #include "StateCases.mqh"
+#include "RiskCases.mqh"
 int OnInit()
 {
    const string binding = "AZ03-Test/" + AZ03_RUN_NONCE + "/";
@@ -131,6 +133,9 @@ int OnInit()
 #endif
 #ifdef AZ03_STATE_SUITE
    extra_cases=","+AZStateCases();
+#endif
+#ifdef AZ03_RISK_SUITE
+   extra_cases=","+AZRiskCases();
 #endif
    const string filename = binding + "native_summary.json";
    int handle = FileOpen(filename, FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON, 0, CP_UTF8);
