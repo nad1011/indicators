@@ -1,6 +1,7 @@
 """Offline pack and frozen observation contract; no financial/account runs."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,29 @@ import pytest
 ROOT = Path(__file__).parents[1]
 
 
+@pytest.fixture
+def prepared_replay_inputs():
+    """Historical artifacts are optional offline inputs, never a native run."""
+    if os.environ.get("AZ03_REPLAY_INTEGRATION") != "1":
+        pytest.skip("set AZ03_REPLAY_INTEGRATION=1 for prepared historical/frozen replay inputs")
+    required = (
+        ".tmp/task8-common-raw/manifest.json",
+        ".tmp/task8-common-raw/tables/candles.jsonl",
+        ".tmp/task8-common-raw/tables/metadata.jsonl",
+        ".tmp/task8-preflight/input-evidence/quality-rowid-map.json",
+        ".tmp/task8-preflight/input-evidence/recent-bar-quality.jsonl.gz",
+        ".tmp/task8-preflight/input-evidence/recent-cache-manifest.json",
+        ".tmp/task8-source-checkpoint/derivation.json",
+        ".tmp/task8-preflight/recent-history-check.json",
+        ".tmp/az03-native-reference-final/manifest.json",
+        ".tmp/az03-native-reference-final/bytes",
+    )
+    missing = [name for name in required if not (ROOT / name).exists()]
+    if missing:
+        pytest.skip("prepared replay inputs missing: " + ", ".join(missing))
+
+
+@pytest.mark.usefixtures("prepared_replay_inputs")
 def test_complete_pack_preserves_all_rows_quality_and_original_clock(tmp_path):
     from az03_native.replay_pack import build_pack
 
@@ -36,6 +60,7 @@ def test_complete_pack_preserves_all_rows_quality_and_original_clock(tmp_path):
     )
 
 
+@pytest.mark.usefixtures("prepared_replay_inputs")
 def test_quality_join_rejects_orphan_duplicate_or_changed_original(tmp_path):
     from az03_native.replay_pack import quality_bindings
 
@@ -46,6 +71,7 @@ def test_quality_join_rejects_orphan_duplicate_or_changed_original(tmp_path):
         quality_bindings(evidence, mapping=mapping)
 
 
+@pytest.mark.usefixtures("prepared_replay_inputs")
 def test_frozen_observer_captures_real_batch_and_prefix_causality(tmp_path):
     from az03_native.replay_reference import export_synthetic
 
