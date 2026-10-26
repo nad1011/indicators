@@ -209,6 +209,54 @@ string AZOBGuardCases()
    }
    return "\"ob_guards\":{\"passed\":"+AZH1Bool(all)+",\"observations\":["+observations+"],\"invalid_inputs\":["+input_observations+"]}";
 }
+string AZOBFix1Cases()
+{
+   string name,expected[]; AZBar bars[]; AZH1Context contexts[]; AZOBVector(0,name,bars,contexts,expected);
+   AZClockMap map=AZFixtureClock(); AZError error; CAZOrderBlock seed; CAZLiquidity liq;
+   AZSetup ps[]; AZDecision ds[]; bool ready=seed.Configure("NAS100",0.1,error) && liq.Configure("NAS100",0.1,error);
+   for(int i=0;i<19 && ready;i++) ready=liq.Step(bars[i],map,ds,error) && seed.Step(bars[i],contexts[i<12 ? 0 : 1],liq,ps,ds,error);
+   AZState saved; ready=ready && seed.Save(saved,error) && liq.Save(saved,error);
+   string original=saved.order_block.zones[0].atr_exact;
+   string invalid[]={" "+original,"\t"+original,original+"junk",original+" ",original+"\n","+"+original,original+"E+0x"};
+   string observations="",valid_observations=""; bool all=true;
+   for(int variant=0;variant<8;variant++)
+   {
+      AZState corrupt=saved;
+      if(variant<7) corrupt.order_block.zones[0].atr_exact=invalid[variant];
+      else corrupt.order_block.zones[0].origin.first_open-=300;
+      bool same_double=StringToDouble(corrupt.order_block.zones[0].atr_exact)==saved.order_block.zones[0].atr;
+      CAZOrderBlock target; CAZLiquidity liquidity; bool loaded=ready && target.Restore(saved,error) && liquidity.Restore(saved,error);
+      bool rejected=loaded && !target.Restore(corrupt,error); AZState after; target.Save(after,error);
+      bool unchanged=AZOBCheckpointText(after)==AZOBCheckpointText(saved);
+      bool continued=liquidity.Step(bars[19],map,ds,error) && target.Step(bars[19],contexts[1],liquidity,ps,ds,error);
+      string parents=""; for(int j=0;j<ArraySize(ps);j++) AZAppendJSON(parents,AZOBSetupJSON(ps[j]));
+      continued=continued && "["+parents+"]"==expected[3];
+      AZAssert(same_double,"ob_fix1_same_double_"+IntegerToString(variant));
+      AZAssert(rejected,"ob_fix1_reject_"+IntegerToString(variant)); AZAssert(unchanged,"ob_fix1_unchanged_"+IntegerToString(variant));
+      AZAssert(continued,"ob_fix1_exact_continuation_"+IntegerToString(variant)); all=all && same_double && rejected && unchanged && continued;
+      AZAppendJSON(observations,"{\"variant\":"+IntegerToString(variant)+",\"input_atr_text\":"+AZJsonString(corrupt.order_block.zones[0].atr_exact)+
+         ",\"input_origin_first_open\":"+AZOBTime(corrupt.order_block.zones[0].origin.first_open)+",\"same_double\":"+AZH1Bool(same_double)+
+         ",\"rejected\":"+AZH1Bool(rejected)+",\"unchanged\":"+AZH1Bool(unchanged)+",\"continued\":"+AZH1Bool(continued)+",\"setups\":["+parents+"]}");
+   }
+   // Grammar coverage only: retain each supplied valid Decimal lexeme unchanged.
+   // These altered checkpoint scalars are not new frozen source/history vectors.
+   string valid[]={original,"2.0","2.107142857142857142857142857E+0","2.000000000000000000000000000E-7"};
+   for(int variant=0;variant<4;variant++)
+   {
+      AZState value=saved; value.order_block.zones[0].atr_exact=valid[variant]; value.order_block.zones[0].atr=StringToDouble(valid[variant]);
+      CAZOrderBlock target; CAZLiquidity liquidity; bool restored=ready && target.Restore(value,error) && liquidity.Restore(value,error);
+      AZState after; bool preserved=restored && target.Save(after,error) && after.order_block.zones[0].atr_exact==valid[variant];
+      bool continued=liquidity.Step(bars[19],map,ds,error) && target.Step(bars[19],contexts[1],liquidity,ps,ds,error);
+      AZSetup raw[]; target.RawParents(raw); continued=continued && ArraySize(raw)==1 && raw[0].ob.atr_exact==valid[variant];
+      AZAssert(restored,"ob_fix1_valid_restore_"+IntegerToString(variant)); AZAssert(preserved,"ob_fix1_valid_text_"+IntegerToString(variant));
+      AZAssert(continued,"ob_fix1_valid_continuation_"+IntegerToString(variant)); all=all && restored && preserved && continued;
+      AZAppendJSON(valid_observations,"{\"variant\":"+IntegerToString(variant)+",\"input_atr_text\":"+AZJsonString(valid[variant])+
+         ",\"restored\":"+AZH1Bool(restored)+",\"preserved\":"+AZH1Bool(preserved)+",\"continued\":"+AZH1Bool(continued)+
+         ",\"actual_atr_text\":"+AZJsonString(ArraySize(raw)==1 ? raw[0].ob.atr_exact : "")+"}");
+   }
+   return "\"ob_fix1_checkpoint_evidence\":{\"passed\":"+AZH1Bool(all)+",\"original_atr_text\":"+AZJsonString(original)+
+      ",\"observations\":["+observations+"],\"valid_observations\":["+valid_observations+"]}";
+}
 string AZOrderBlockCases()
 {
    string output=""; bool restarts=true;
@@ -231,6 +279,6 @@ string AZOrderBlockCases()
       AZAppendJSON(output,AZJsonString(name)+":{"+item+"}");
    }
    AZAppendJSON(output,"\"ob_restart\":{\"matches\":"+AZH1Bool(restarts)+"}");
-   AZAppendJSON(output,AZOBGuardCases()); return output;
+   AZAppendJSON(output,AZOBGuardCases()); AZAppendJSON(output,AZOBFix1Cases()); return output;
 }
 #endif

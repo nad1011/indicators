@@ -1,6 +1,29 @@
 #ifndef AZ03_ORDER_BLOCK_MQH
 #define AZ03_ORDER_BLOCK_MQH
 #include "Ifvg.mqh"
+// Whole-string Decimal lexeme grammar, without narrowing its coefficient to int64
+// or rewriting retained precision, exponent or trailing-zero evidence.
+bool AZOBATRTextValid(const string text)
+{
+   int n=StringLen(text),i=0;
+   while(i<n && StringGetCharacter(text,i)>='0' && StringGetCharacter(text,i)<='9') i++;
+   if(i==0) return false;
+   if(i<n && StringGetCharacter(text,i)=='.')
+   {
+      int first=++i;
+      while(i<n && StringGetCharacter(text,i)>='0' && StringGetCharacter(text,i)<='9') i++;
+      if(i==first) return false;
+   }
+   if(i<n && StringGetCharacter(text,i)=='E')
+   {
+      i++;
+      if(i<n && (StringGetCharacter(text,i)=='+' || StringGetCharacter(text,i)=='-')) i++;
+      int first=i;
+      while(i<n && StringGetCharacter(text,i)>='0' && StringGetCharacter(text,i)<='9') i++;
+      if(i==first) return false;
+   }
+   return i==n;
+}
 // Explicit identity part kinds preserve Python str/rule/datetime construction.
 bool AZOBId(const string label,const string a,const string ak,const string b,const string bk,
             const string c,const string ck,string &id,AZError &error)
@@ -244,10 +267,10 @@ public:
             z.block.candle_time<=0 || z.block.candle_time>=z.formation || z.formation>cutoff || z.block.known_at!=z.formation ||
             z.origin.known_at!=z.formation || z.origin.first_open<=0 || z.origin.low>z.block.low || z.origin.high<z.block.high ||
             !MathIsValidNumber(z.origin.low) || !MathIsValidNumber(z.origin.high) || z.origin.low<=0 ||
-            z.atr_exact=="" || !MathIsValidNumber(z.atr) || z.atr<0 || StringToDouble(z.atr_exact)!=z.atr ||
+            !AZOBATRTextValid(z.atr_exact) || !MathIsValidNumber(z.atr) || z.atr<0 || StringToDouble(z.atr_exact)!=z.atr ||
             !MathIsValidNumber(z.displacement_close) || z.displacement_close<=0 || !MathIsValidNumber(z.body) || z.body<0 ||
             !MathIsValidNumber(z.break_price) || z.break_price<=0 || z.break_known_at!=z.formation-300 ||
-            z.range_first_open!=z.formation-2100 || z.origin.first_open>z.block.candle_time-300 ||
+            z.range_first_open!=z.formation-2100 || z.origin.first_open!=z.block.candle_time-300 ||
             z.entry_level!=(z.direction=="long" ? z.block.high : z.block.low) ||
             z.touch<0 || z.touch>cutoff || (z.touch>0 && z.touch<=z.formation) || z.confirmation!=0)
             return AZFail(error,"ob_state","invalid frozen block evidence");

@@ -68,6 +68,16 @@ def test_native_order_block_stages_and_restart(tmp_path):
             assert summary["cases"][name][field] == case[field]
     assert summary["cases"]["ob_restart"]["matches"] is True
     assert summary["cases"]["ob_guards"]["passed"] is True
+    fixed = summary["cases"]["ob_fix1_checkpoint_evidence"]
+    assert fixed["passed"] is True
+    assert len(fixed["observations"]) == 8
+    for observation in fixed["observations"]:
+        assert all(observation[k] for k in ("same_double", "rejected", "unchanged", "continued"))
+        assert observation["setups"] == expected["cases"]["ob_union"]["setups"]
+    assert len(fixed["valid_observations"]) == 4
+    for observation in fixed["valid_observations"]:
+        assert all(observation[k] for k in ("restored", "preserved", "continued"))
+        assert observation["actual_atr_text"] == observation["input_atr_text"]
 
 
 def test_ob_s04_real_source_evidence_is_wire_representable(tmp_path):
@@ -138,6 +148,40 @@ def test_ob_s04_real_source_evidence_is_wire_representable(tmp_path):
     assert validate_record(raw, "setup")["structure_id"] is None
     assert value["structure_id"] == wide["structure"]["id"]
     assert value["priority"] == wide["priority"] and value["priority"]
+    import re
+
+    from az03_native.contracts import SCHEMA
+
+    # JSON Schema pattern uses substring search. The offline validator's
+    # fullmatch is stronger; the published contract must also stand alone.
+    pattern = json.loads(SCHEMA.read_text())["$defs"]["ob_evidence"]["properties"][
+        "displacement_atr_exact"
+    ]["pattern"]
+    text = ob["displacement_atr_exact"]
+    for valid in (
+        text,
+        "2.0",
+        "2.107142857142857142857142857E+0",
+        "2.000000000000000000000000000E-7",
+    ):
+        candidate = copy.deepcopy(value)
+        candidate["ob"]["displacement_atr_exact"] = valid
+        assert validate_record(candidate, "setup")["ob"]["displacement_atr_exact"] == valid
+        assert re.search(pattern, valid) is not None
+    for invalid in (
+        " " + text,
+        "\t" + text,
+        text + "junk",
+        text + " ",
+        text + "\n",
+        "+" + text,
+        text + "E+0x",
+    ):
+        candidate = copy.deepcopy(value)
+        candidate["ob"]["displacement_atr_exact"] = invalid
+        with pytest.raises(ValueError):
+            validate_record(candidate, "setup")
+        assert re.search(pattern, invalid) is None
     for branch, field in (
         ("ob", "displacement_atr_exact"),
         ("ob", "raw_sweep"),
