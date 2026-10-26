@@ -228,6 +228,67 @@ string AZStrategyGuards()
    }
    return "\"strategy_guards\":{\"passed\":"+AZH1Bool(all)+",\"steps\":["+steps+"],\"restores\":["+restores+"]}";
 }
+bool AZLifecycleContinue(CAZStrategy &target,CAZStrategy &clean,const AZState &saved,const AZBar &bars[],const int variant,int &openings)
+{
+   AZError error; bool matches=true; openings=0;
+   long cutoff=saved.strategy.opening.last_close,boundary=(cutoff/3600+1)*3600;
+   int count=variant==1 ? (int)((boundary-cutoff)/300)+1 : variant==3 ? 3 : 1;
+   for(int i=0;i<count;i++)
+   {
+      AZBar next,supplied[];
+      if(variant==2) next=bars[17];
+      else if(variant==3) next=bars[15+i];
+      else AZIfvgInput(next,cutoff+i*300,103,variant==1 && i<count-1 ? 104 : 106,102,variant==1 && i<count-1 ? 103 : 105);
+      if(variant==1 && next.server_close==boundary)
+      { ArrayResize(supplied,1); AZH1Input(supplied[0],boundary-3600,99,151,98,150); }
+      AZDecision ds[],expected_ds[]; AZSetup ps[],expected_ps[];
+      bool a=target.Step(next,supplied,ds,ps,error),b=clean.Step(next,supplied,expected_ds,expected_ps,error);
+      matches=matches && a && b && AZStrategyStepText(ds,ps)==AZStrategyStepText(expected_ds,expected_ps);
+      for(int j=0;j<ArraySize(ps);j++) if(ps[j].shared.family=="opening") openings++;
+      AZState actual,expected; target.Save(actual,error); clean.Save(expected,error);
+      matches=matches && AZStrategyStateText(actual)==AZStrategyStateText(expected);
+   }
+   return matches;
+}
+string AZStrategyLifecycleCases()
+{
+   AZError error; bool all=true; string forged="",valid="";
+   string names[]={"accepted_consumed_to_ready","rejected_consumed_to_ready","ready_to_consumed","partial_to_consumed"};
+   for(int variant=0;variant<4;variant++)
+   {
+      AZState saved; AZBar bars[],h1[];
+      bool seeded=AZStrategySeed(variant==1 ? 4 : 8,variant<2 ? 17 : variant==2 ? 16 : 14,saved,bars,h1,error);
+      int original_phase=saved.strategy.opening.windows[0].phase;
+      AZState corrupt=saved; corrupt.strategy.opening.windows[0].phase=variant<2 ? 2 : 3;
+      CAZStrategy target,clean; bool loaded=seeded && target.Restore(saved,error) && clean.Restore(saved,error);
+      bool setup=loaded && original_phase==(variant<2 ? 3 : variant==2 ? 2 : 1);
+      bool rejected=loaded && !target.Restore(corrupt,error); AZState after; target.Save(after,error);
+      bool unchanged=AZStrategyStateText(after)==AZStrategyStateText(saved); int openings=0;
+      bool continued=AZLifecycleContinue(target,clean,saved,bars,variant,openings); int expected=variant<2 ? 0 : 1;
+      AZAssert(setup,"strategy_lifecycle_original_"+names[variant]); AZAssert(rejected,"strategy_lifecycle_reject_"+names[variant]);
+      AZAssert(unchanged,"strategy_lifecycle_unchanged_"+names[variant]); AZAssert(continued,"strategy_lifecycle_continue_"+names[variant]);
+      AZAssert(openings==expected,"strategy_lifecycle_openings_"+names[variant]);
+      all=all && setup && rejected && unchanged && continued && openings==expected;
+      AZAppendJSON(forged,"{\"name\":"+AZJsonString(names[variant])+",\"original_phase\":"+IntegerToString(original_phase)+
+         ",\"forged_phase\":"+IntegerToString(corrupt.strategy.opening.windows[0].phase)+",\"setup\":"+AZH1Bool(setup)+",\"rejected\":"+AZH1Bool(rejected)+
+         ",\"unchanged\":"+AZH1Bool(unchanged)+",\"continued\":"+AZH1Bool(continued)+",\"actual_openings\":"+IntegerToString(openings)+",\"expected_openings\":"+IntegerToString(expected)+"}");
+   }
+   string controls[]={"accepted","rejected","ready","partial","expired","gap","retained_200"};
+   int fixtures[]={8,4,8,8,14,12,28},stops[]={17,17,16,14,31,16,229},phases[]={3,3,2,1,3,3,3};
+   for(int i=0;i<7;i++)
+   {
+      AZState saved; AZBar bars[],h1[]; bool seeded=AZStrategySeed(fixtures[i],stops[i],saved,bars,h1,error);
+      CAZStrategy target,clean; bool restored=seeded && saved.strategy.opening.windows[i==6 ? 2 : 0].phase==phases[i] && target.Restore(saved,error) && clean.Restore(saved,error);
+      AZState after; target.Save(after,error); bool preserved=restored && AZStrategyStateText(saved)==AZStrategyStateText(after);
+      AZBar next,none[]; AZIfvgInput(next,bars[stops[i]].server_close,100,101,99,100); AZDecision ds[],expected_ds[]; AZSetup ps[],expected_ps[];
+      bool continued=restored && target.Step(next,none,ds,ps,error) && clean.Step(next,none,expected_ds,expected_ps,error) && AZStrategyStepText(ds,ps)==AZStrategyStepText(expected_ds,expected_ps);
+      AZState a,b; target.Save(a,error); clean.Save(b,error); continued=continued && AZStrategyStateText(a)==AZStrategyStateText(b);
+      AZAssert(restored,"strategy_lifecycle_valid_restore_"+controls[i]); AZAssert(preserved,"strategy_lifecycle_valid_preserved_"+controls[i]); AZAssert(continued,"strategy_lifecycle_valid_continue_"+controls[i]);
+      all=all && restored && preserved && continued;
+      AZAppendJSON(valid,"{\"name\":"+AZJsonString(controls[i])+",\"restored\":"+AZH1Bool(restored)+",\"preserved\":"+AZH1Bool(preserved)+",\"continued\":"+AZH1Bool(continued)+"}");
+   }
+   return "\"strategy_lifecycle\":{\"passed\":"+AZH1Bool(all)+",\"forged\":["+forged+"],\"valid\":["+valid+"]}";
+}
 string AZStrategyCases()
 {
    string output=""; bool restarts=true;
@@ -243,6 +304,6 @@ string AZStrategyCases()
       AZAssert(match,name+"_fresh_midpoint_restart"); restarts=restarts && match;
       string item=""; for(int i=0;i<14;i++) AZAppendJSON(item,AZJsonString(fields[i])+":"+actual[i]); AZAppendJSON(output,AZJsonString(name)+":{"+item+"}");
    }
-   AZAppendJSON(output,"\"strategy_restart\":{\"matches\":"+AZH1Bool(restarts)+"}"); AZAppendJSON(output,AZStrategyGuards()); return output;
+   AZAppendJSON(output,"\"strategy_restart\":{\"matches\":"+AZH1Bool(restarts)+"}"); AZAppendJSON(output,AZStrategyGuards()); AZAppendJSON(output,AZStrategyLifecycleCases()); return output;
 }
 #endif

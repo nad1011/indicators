@@ -79,6 +79,40 @@ bool AZOpeningRangeValid(const AZOpeningRange &r,const AZBar &history[],AZError 
    }
    return r.low==low && r.high==high && r.low_at==low_at && r.high_at==high_at ? true : AZFail(error,"strategy_range","actual first extrema required");
 }
+bool AZOpeningLifecycleValid(const AZStrategyCheckpoint &s,AZError &error)
+{
+   AZOpeningCheckpoint rebuilt; AZH1Context no_h1; AZBar prefix[];
+   int n=ArraySize(s.history);
+   for(int i=0;i<n;i++)
+   {
+      ArrayResize(prefix,i+1); prefix[i]=s.history[i]; AZSetup ignored_setups[]; AZDecision ignored_decisions[];
+      // The first qualifying break consumes before H1 eligibility, so empty H1
+      // reconstructs accepted and rejected lifecycle without emitting a setup.
+      if(!AZOpeningStep(rebuilt,prefix[i],prefix,no_h1,s.spec,s.map,ignored_setups,ignored_decisions,error)) return false;
+   }
+   bool full_prefix=s.index+1==n;
+   int windows[]={180,570,840};
+   for(int i=0;i<3;i++)
+   {
+      if(!full_prefix && s.opening.day>0)
+      {
+         long start; if(!AZNYWallUTC(s.opening.day+windows[i]*60,s.map,start,error)) return false;
+         // Retain old expired state when its original range/ATR predates the
+         // bounded history. All active90minute windows plus14prior M5 fit200.
+         if(n<=14 || start<AZH1Epoch(s.history[14].utc_open.value))
+         {
+            if(s.opening.last_close<start+5400) return AZFail(error,"strategy_state","active opening lifecycle evidence required");
+            continue;
+         }
+      }
+      AZOpeningWindow a=s.opening.windows[i],b=rebuilt.windows[i];
+      if(a.phase!=b.phase || a.count!=b.count || a.range.id!=b.range.id || a.range.start!=b.range.start ||
+         a.range.known_at!=b.range.known_at || a.range.low!=b.range.low || a.range.high!=b.range.high ||
+         a.range.low_at!=b.range.low_at || a.range.high_at!=b.range.high_at)
+         return AZFail(error,"strategy_state","actual original opening lifecycle required");
+   }
+   return true;
+}
 bool AZStrategyFinalValid(const AZSetup &p,const AZStrategyCheckpoint &s,AZError &error)
 {
    if(!AZPreparedValid(p,s.spec,error)) return false;
@@ -257,6 +291,7 @@ public:
             (w.phase==2 && (w.count!=3 || w.range.id=="" || w.range.known_at!=w.range.start+900 || w.range.low<=0 || w.range.high<w.range.low ||
              !MathIsValidNumber(w.range.low) || !MathIsValidNumber(w.range.high)))) return AZFail(error,"strategy_state","invalid opening range checkpoint");
       }
+      if(!AZOpeningLifecycleValid(c,error)) return false;
       for(int i=0;i<ArraySize(c.pivots);i++)
       {
          AZProtectPivot p=c.pivots[i]; int center=-1; string id;

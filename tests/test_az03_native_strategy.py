@@ -96,6 +96,14 @@ def test_native_strategy_full_stage_parity_and_transactional_restart(vectors):
     assert len(guards["steps"]) == 7 and len(guards["restores"]) == 17
     for observation in guards["steps"] + guards["restores"]:
         assert all(observation[k] for k in ("rejected", "unchanged", "continued"))
+    lifecycle = summary["cases"]["strategy_lifecycle"]
+    assert lifecycle["passed"] is True
+    assert len(lifecycle["forged"]) == 4 and len(lifecycle["valid"]) == 7
+    for observation in lifecycle["forged"]:
+        assert all(observation[k] for k in ("setup", "rejected", "unchanged", "continued"))
+        assert observation["actual_openings"] == observation["expected_openings"]
+    for observation in lifecycle["valid"]:
+        assert all(observation[k] for k in ("restored", "preserved", "continued"))
 
 
 def test_real_opening_and_native_m5_protection_are_wire_representable(vectors):
