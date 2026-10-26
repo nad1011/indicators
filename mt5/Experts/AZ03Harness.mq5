@@ -88,6 +88,7 @@ void OnStart()
 #include "FeedCases.mqh"
 #include "H1Cases.mqh"
 #include "IfvgCases.mqh"
+#include "OrderBlockCases.mqh"
 int OnInit()
 {
    const string binding = "AZ03-Test/" + AZ03_RUN_NONCE + "/";
@@ -115,6 +116,9 @@ int OnInit()
 #endif
 #ifdef AZ03_IFVG_SUITE
    extra_cases=","+AZIfvgCases();
+#endif
+#ifdef AZ03_ORDER_BLOCK_SUITE
+   extra_cases=","+AZOrderBlockCases();
 #endif
    const string filename = binding + "native_summary.json";
    int handle = FileOpen(filename, FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON, 0, CP_UTF8);

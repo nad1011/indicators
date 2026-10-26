@@ -22,5 +22,9 @@
   "ifvg": {
     "case_count": 253,
     "expected_failures": 0
+  },
+  "order_block": {
+    "case_count": 387,
+    "expected_failures": 0
   }
 }
