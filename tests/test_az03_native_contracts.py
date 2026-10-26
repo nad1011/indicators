@@ -27,6 +27,42 @@ def test_wire_roundtrip_preserves_large_string_identifiers():
     assert validate_record(json.loads(json.dumps(value)), "event") == value
 
 
+def test_source_setup_keeps_required_finite_entry_quote():
+    from az03_native.contracts import validate_record
+
+    common = event()
+    value = {key: common[key] for key in ("version", "binding", "utc", "time_basis")}
+    value.update(
+        kind="setup",
+        id="e942c91ba924fe84b77432b0",
+        source="ifvg",
+        family="h1-m5-session-continuity-v1",
+        parent_ids=[],
+        priority="original-source",
+        direction="long",
+        original_times=["2026-01-06T01:25:00+00:00"],
+        inversion_time="2026-01-06T01:35:00+00:00",
+        fvg_time="2026-01-06T01:25:00+00:00",
+        h1_evidence=[],
+        sweep_evidence=[],
+        region_evidence=[],
+        protection_evidence=[],
+        atr=1.8857142857142861,
+        entry=101.0,
+        stop=98.4,
+        target=106.85,
+        structure_id="78fa21182f42c5b0007890b5",
+        region_ids=["78fa21182f42c5b0007890b5"],
+    )
+    assert validate_record(json.loads(json.dumps(value)), "setup")["entry"] == 101.0
+    missing = {key: item for key, item in value.items() if key != "entry"}
+    with pytest.raises(ValueError, match="missing required"):
+        validate_record(missing, "setup")
+    for invalid in (None, "101.0", True, math.inf, math.nan):
+        with pytest.raises(ValueError, match="finite number"):
+            validate_record(value | {"entry": invalid}, "setup")
+
+
 def broker_bar():
     return {"version": "az03-native-v1", "kind": "bar", "binding": event()["binding"],
             "utc": None, "time_basis": "broker", "id": "raw-row-1", "timeframe": "M5",

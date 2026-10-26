@@ -18,6 +18,19 @@ bool AZIfvgId(const string zone,const long stamp,string &id,AZError &error)
 }
 void AZIfvgReason(AZDecision &d,const string reason)
 { int n=ArraySize(d.reasons); ArrayResize(d.reasons,n+1); d.reasons[n]=reason; }
+// Both external observations and retained observations obey the same causality
+// and active-structure presence contract. Empty/pending-only contexts stay valid.
+bool AZIfvgContextValid(const AZH1Context &context,const long cutoff)
+{
+   if(context.observed_at<0 || context.observed_at>cutoff ||
+      (context.direction!="" && context.direction!="long" && context.direction!="short")) return false;
+   if(!context.active.present) return context.direction=="";
+   return context.observed_at>0 && context.active.respected &&
+      (context.active.direction=="long" || context.active.direction=="short") &&
+      context.direction==context.active.direction && context.active.formation_known_at>0 &&
+      context.active.respect_known_at>=context.active.formation_known_at &&
+      context.active.respect_known_at<=context.observed_at;
+}
 class CAZIfvg
 {
 private:
@@ -115,10 +128,7 @@ public:
          return AZFail(error,"ifvg_input","configured ordered M5 required");
       if(!liquidity.Matches(bar,m.symbol,m.tick_size) || !liquidity.View(false,"long",sweep,ambiguous,index) || index!=m.index+1)
          return AZFail(error,"ifvg_liquidity","liquidity must step same original bar first");
-      if(context.observed_at>AZH1Epoch(bar.utc_close.value) || context.observed_at<0 ||
-         (context.direction!="" && context.direction!="long" && context.direction!="short") ||
-         (context.active.present && (!context.active.respected || context.active.respect_known_at>context.observed_at ||
-         context.active.formation_known_at>context.active.respect_known_at)))
+      if(!AZIfvgContextValid(context,AZH1Epoch(bar.utc_close.value)))
          return AZFail(error,"ifvg_context","causal valid H1 observation required");
       AZIfvgCheckpoint next=m; AZSetup ps[]; AZDecision ds[];
       if(!Advance(next,bar,context,liquidity,ps,ds,error)) return false;
@@ -144,8 +154,8 @@ public:
          (s.zones[i].direction!="long" && s.zones[i].direction!="short") || s.zones[i].index>s.index ||
          s.zones[i].index<s.segment || s.index-s.zones[i].index>30)
          return AZFail(error,"ifvg_state","invalid retained source zone");
-      if((s.context.direction!="" && s.context.direction!="long" && s.context.direction!="short") ||
-         s.context.observed_at<0 || (s.context.observed_at>0 && (n==0 ||
+      if(!AZIfvgContextValid(s.context,n==0 ? 0 : AZH1Epoch(s.previous[n-1].utc_close.value)) ||
+         (s.context.observed_at>0 && (n==0 ||
          s.context.observed_at<s.context_floor || s.context.observed_at>AZH1Epoch(s.previous[n-1].utc_close.value))))
          return AZFail(error,"ifvg_state","invalid retained context clock");
       if(m.configured && (m.symbol!=s.symbol || m.tick_size!=s.tick_size)) return AZFail(error,"ifvg_state","binding mismatch");

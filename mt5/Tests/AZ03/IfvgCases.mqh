@@ -150,6 +150,102 @@ string AZIfvgGuardCases()
    return "\"ifvg_guards\":{\"exercised\":true}";
 }
 
+string AZLiquidityCheckpointText(const AZState &s)
+{
+   string text=AZH1Num(s.liquidity.day_low)+"|"+AZH1Num(s.liquidity.day_high)+"|"+
+      IntegerToString(s.liquidity.day_start)+"|"+IntegerToString(s.liquidity.day_end)+"|"+
+      IntegerToString(s.liquidity.day_last_close)+"|"+AZH1Bool(s.liquidity.day_published)+"|"+
+      IntegerToString(s.liquidity.index)+"|"+IntegerToString(s.liquidity.day_observed);
+   for(int i=0;i<ArraySize(s.liquidity.previous);i++) text+=AZH1BarJSON(s.liquidity.previous[i]);
+   for(int i=0;i<ArraySize(s.liquidity.levels);i++) text+=AZLiquidityLevelJSON(s.liquidity.levels[i]);
+   return text;
+}
+string AZIfvgFix1Cases()
+{
+   AZBar bars[]; AZH1Context context; string name,es,ed,el,dd,ob[],iv[]; AZError error;
+   AZIfvgVector(0,name,bars,context,es,ed,el,dd,ob,iv);
+   AZClockMap map=AZFixtureClock(); CAZIfvg seed; CAZLiquidity seed_liquidity;
+   seed.Configure("NAS100",0.1,error); seed_liquidity.Configure("NAS100",0.1,error);
+   AZDecision ds[]; AZSetup parents[]; bool ready=true;
+   for(int i=0;i<ArraySize(bars)-1;i++)
+      ready=ready && seed_liquidity.Step(bars[i],map,ds,error) && seed.Step(bars[i],context,seed_liquidity,parents,ds,error);
+   AZState saved; seed.Save(saved,error); seed_liquidity.Save(saved,error);
+   bool context_rejects=true,context_unchanged=true,context_steps=true,context_continues=true;
+   string context_observations="";
+   for(int variant=0;variant<5;variant++)
+   {
+      AZState corrupt=saved; AZH1Context bad=context;
+      if(variant==0) bad.active.respect_known_at=bars[ArraySize(bars)-1].server_close+3600;
+      if(variant==1) bad.active.formation_known_at=bad.active.respect_known_at+3600;
+      if(variant==2) bad.active.present=false;
+      if(variant==3) bad.active.respected=false;
+      if(variant==4) bad.active.respect_known_at=0;
+      corrupt.ifvg.context=bad;
+      CAZIfvg target; CAZLiquidity liquidity; bool loaded=ready && target.Restore(saved,error) && liquidity.Restore(saved,error);
+      bool rejected=loaded && !target.Restore(corrupt,error); AZState after; target.Save(after,error);
+      bool unchanged=AZIfvgCheckpointText(after)==AZIfvgCheckpointText(saved);
+      bool next=liquidity.Step(bars[ArraySize(bars)-1],map,ds,error);
+      bool step_rejected=next && !target.Step(bars[ArraySize(bars)-1],bad,liquidity,parents,ds,error);
+      bool continued=target.Step(bars[ArraySize(bars)-1],context,liquidity,parents,ds,error) &&
+         ArraySize(parents)==1 && "["+AZIfvgSetupJSON(parents[0])+"]"==es;
+      AZAssert(rejected,"ifvg_fix1_context_restore_reject_"+IntegerToString(variant));
+      AZAssert(unchanged,"ifvg_fix1_context_restore_transactional_"+IntegerToString(variant));
+      AZAssert(step_rejected,"ifvg_fix1_context_step_same_predicate_"+IntegerToString(variant));
+      AZAssert(continued,"ifvg_fix1_context_valid_continuation_exact_parent_"+IntegerToString(variant));
+      context_rejects=context_rejects && rejected; context_unchanged=context_unchanged && unchanged;
+      context_steps=context_steps && step_rejected; context_continues=context_continues && continued;
+      AZAppendJSON(context_observations,"{\"variant\":"+IntegerToString(variant)+",\"restore_rejected\":"+AZH1Bool(rejected)+
+         ",\"unchanged\":"+AZH1Bool(unchanged)+",\"step_rejected\":"+AZH1Bool(step_rejected)+
+         ",\"continued_exact_parent\":"+AZH1Bool(continued)+",\"actual_parent_count\":"+IntegerToString(ArraySize(parents))+"}");
+   }
+   for(int f=0;f<AZ_IFVG_FIXTURE_COUNT;f++)
+   { AZIfvgVector(f,name,bars,context,es,ed,el,dd,ob,iv); if(name=="ny17_daily_extrema") break; }
+   CAZLiquidity day; day.Configure("NAS100",0.1,error); ready=name=="ny17_daily_extrema";
+   for(int i=0;i<ArraySize(bars)-1;i++) ready=ready && day.Step(bars[i],map,ds,error);
+   day.Save(saved,error); string daily_observations=""; bool day_rejects=true,day_unchanged=true,day_continues=true;
+   for(int variant=0;variant<8;variant++)
+   {
+      AZState corrupt=saved;
+      if(variant==0) corrupt.liquidity.day_low=-1;
+      if(variant==1) corrupt.liquidity.day_high=0;
+      if(variant==2) corrupt.liquidity.day_low=corrupt.liquidity.day_high+1;
+      if(variant==3) corrupt.liquidity.day_low=MathArcsin(2.0);
+      if(variant==4) corrupt.liquidity.day_high=MathArcsin(2.0);
+      if(variant==5) corrupt.liquidity.day_last_close-=300;
+      if(variant==6) corrupt.liquidity.day_low=100;
+      if(variant==7) corrupt.liquidity.day_start=corrupt.liquidity.day_last_close;
+      CAZLiquidity target; bool loaded=ready && target.Restore(saved,error);
+      bool rejected=loaded && !target.Restore(corrupt,error); AZState after; target.Save(after,error);
+      bool unchanged=AZLiquidityCheckpointText(after)==AZLiquidityCheckpointText(saved);
+      AZLiquidityLevel published[]; bool continued=target.Step(bars[ArraySize(bars)-1],map,ds,error);
+      target.Published(published); string actual="";
+      for(int i=0;i<ArraySize(published);i++) AZAppendJSON(actual,AZLiquidityLevelJSON(published[i]));
+      continued=continued && "["+actual+"]"==el;
+      AZAssert(rejected,"ifvg_fix1_daily_restore_reject_"+IntegerToString(variant));
+      AZAssert(unchanged,"ifvg_fix1_daily_restore_transactional_"+IntegerToString(variant));
+      AZAssert(continued,"ifvg_fix1_daily_valid_continuation_exact_levels_"+IntegerToString(variant));
+      day_rejects=day_rejects && rejected; day_unchanged=day_unchanged && unchanged; day_continues=day_continues && continued;
+      AZAppendJSON(daily_observations,"{\"variant\":"+IntegerToString(variant)+",\"restore_rejected\":"+AZH1Bool(rejected)+
+         ",\"unchanged\":"+AZH1Bool(unchanged)+",\"continued_exact_levels\":"+AZH1Bool(continued)+
+         ",\"published_levels\":["+actual+"]}");
+   }
+   // An observed M5 may cross NY17: reference grouping uses its open.
+   AZBar crossing,following; AZIfvgInput(crossing,(long)D'2026.01.06 21:57',100,101,99,100);
+   AZIfvgInput(following,crossing.server_close,100,101,99,100);
+   CAZLiquidity boundary,restored_boundary; boundary.Configure("NAS100",0.1,error);
+   AZState boundary_saved; bool boundary_seed=boundary.Step(crossing,map,ds,error) && boundary.Save(boundary_saved,error);
+   bool boundary_restored=boundary_seed && restored_boundary.Restore(boundary_saved,error);
+   bool boundary_continued=boundary_restored && restored_boundary.Step(following,map,ds,error);
+   AZAssert(boundary_restored && boundary_continued,"ifvg_fix1_crossing_ny17_bar_valid_restore_continuation");
+   return "\"ifvg_fix1_context_restore\":{\"rejected\":"+AZH1Bool(context_rejects)+",\"unchanged\":"+AZH1Bool(context_unchanged)+
+      ",\"step_rejected\":"+AZH1Bool(context_steps)+",\"continued\":"+AZH1Bool(context_continues)+",\"observations\":["+context_observations+"]},"+
+      "\"ifvg_fix1_daily_restore\":{\"rejected\":"+AZH1Bool(day_rejects)+",\"unchanged\":"+AZH1Bool(day_unchanged)+
+      ",\"continued\":"+AZH1Bool(day_continues)+",\"observations\":["+daily_observations+"]},"+
+      "\"ifvg_fix1_crossing_boundary\":{\"restored\":"+AZH1Bool(boundary_restored)+",\"continued\":"+AZH1Bool(boundary_continued)+
+      ",\"open_time\":"+AZJsonString(crossing.utc_open.value)+",\"close_time\":"+AZJsonString(crossing.utc_close.value)+
+      ",\"day_end\":"+AZJsonString(AZH1Stamp(boundary_saved.liquidity.day_end))+"}";
+}
+
 string AZIfvgCases()
 {
    string output=""; bool restarts=true;
@@ -174,6 +270,7 @@ string AZIfvgCases()
    }
    AZAppendJSON(output,"\"ifvg_restart\":{\"matches\":"+AZH1Bool(restarts)+"}");
    AZAppendJSON(output,AZIfvgGuardCases());
+   AZAppendJSON(output,AZIfvgFix1Cases());
    return output;
 }
 #endif

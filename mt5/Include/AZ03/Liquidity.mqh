@@ -226,6 +226,13 @@ public:
          (s.previous[i].server_open!=s.previous[i-1].server_close ||
           AZH1Epoch(s.previous[i].utc_open.value)!=AZH1Epoch(s.previous[i-1].utc_close.value))))
          return AZFail(error,"liquidity_state","invalid original retained bars");
+      if(s.day_present && (n==0 || !MathIsValidNumber(s.day_low) || !MathIsValidNumber(s.day_high) ||
+         s.day_low<=0 || s.day_high<=0 || s.day_low>s.day_high ||
+         s.day_last_close!=AZH1Epoch(s.previous[n-1].utc_close.value) ||
+         AZH1Epoch(s.previous[n-1].utc_open.value)<s.day_start ||
+         AZH1Epoch(s.previous[n-1].utc_open.value)>=s.day_end ||
+         s.day_low>s.previous[n-1].low || s.day_high<s.previous[n-1].high))
+         return AZFail(error,"liquidity_state","invalid observed daily extrema or last-observation lineage");
       for(int i=0;i<ArraySize(s.levels);i++)
          if(s.levels[i].id=="" || (s.levels[i].side!="low" && s.levels[i].side!="high") ||
             !MathIsValidNumber(s.levels[i].price) || s.levels[i].price<=0 || s.levels[i].known_at<=0)

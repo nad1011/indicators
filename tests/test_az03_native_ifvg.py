@@ -63,6 +63,22 @@ def test_native_ifvg_source_and_restart(tmp_path):
     assert cases["ifvg_without_sweep"]["setups"] == []
     assert cases["first_partial_ny_day"]["published_levels"] == []
     assert cases["ifvg_restart"]["matches"] is True
+    context_fix = cases["ifvg_fix1_context_restore"]
+    assert all(
+        context_fix[field] for field in ("rejected", "unchanged", "step_rejected", "continued")
+    )
+    assert len(context_fix["observations"]) == 5
+    assert all(row["actual_parent_count"] == 1 for row in context_fix["observations"])
+    daily_fix = cases["ifvg_fix1_daily_restore"]
+    assert all(daily_fix[field] for field in ("rejected", "unchanged", "continued"))
+    assert len(daily_fix["observations"]) == 8
+    for row in daily_fix["observations"]:
+        assert [level["price"] for level in row["published_levels"]] == [99.0, 101.0]
+    boundary = cases["ifvg_fix1_crossing_boundary"]
+    assert boundary["restored"] is True and boundary["continued"] is True
+    assert boundary["open_time"] == "2026-01-06T21:57:00+00:00"
+    assert boundary["day_end"] == "2026-01-06T22:00:00+00:00"
+    assert boundary["close_time"] == "2026-01-06T22:02:00+00:00"
     from az03_native.ifvg_vectors import export_ifvg_vectors
 
     frozen = export_ifvg_vectors(FROZEN, tmp_path / "vectors")

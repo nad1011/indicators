@@ -958,6 +958,9 @@
         },
         "ifvg": {
           "$ref": "#/$defs/ifvg_source_evidence"
+        },
+        "entry": {
+          "type": "number"
         }
       },
       "required": [
@@ -983,7 +986,8 @@
         "stop",
         "target",
         "structure_id",
-        "region_ids"
+        "region_ids",
+        "entry"
       ],
       "additionalProperties": false,
       "allOf": [
