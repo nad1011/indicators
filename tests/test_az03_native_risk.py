@@ -67,17 +67,65 @@ def test_execution_wire_keeps_independent_component_and_ledger_evidence():
             validate_record(changed, record["kind"])
 
 
-def test_partial_native_snapshot_bundle_is_rejected_by_wire_validator():
+NATIVE_BUNDLES = {
+    "account_snapshot": (
+        "id", "content_digest", "day", "server_epoch", "observed_msc", "complete", "connected",
+        "trade_allowed", "expert_allowed", "quote", "economics", "positions", "orders",
+        "entry_ready", "entry_error", "quote_ready", "quote_error"),
+    "costs": ("economics_id", "valid_from", "valid_until"),
+    "plan": ("setup", "snapshot_id", "economics_id", "proof_digest", "server_epoch", "cost_reserve",
+             "required_margin"),
+    "daily_evidence": ("method", "history_id", "ledger_digest", "boundary_server",
+                       "valid_until_server", "starting_balance", "current_ledger_balance",
+                       "official"),
+}
+
+
+def _wire_sample(spec, definitions):
+    """Only typed wire sample values; no permission/economics decisions are computed."""
+    if "$ref" in spec:
+        return _wire_sample(definitions[spec["$ref"].split("/")[-1]], definitions)
+    if "const" in spec:
+        return spec["const"]
+    if "enum" in spec:
+        return spec["enum"][0]
+    if "anyOf" in spec:
+        return _wire_sample(spec["anyOf"][0], definitions)
+    kind = spec["type"]
+    if kind == "object":
+        return {key: _wire_sample(value, definitions) for key, value in spec["properties"].items()}
+    return {"array": [], "string": "2026-01-01T00:00:00Z" if spec.get("format") == "date-time"
+            else "1", "number": 1.0, "integer": 1, "boolean": False, "null": None}[kind]
+
+
+def _legacy_wire(kind, record):
+    legacy = {key: value for key, value in record.items() if key not in NATIVE_BUNDLES[kind]}
+    if kind == "plan":
+        legacy["costs"] = _legacy_wire("costs", legacy["costs"])
+    return legacy
+
+
+@pytest.mark.parametrize(("kind", "trigger"), [
+    (kind, trigger) for kind, fields in NATIVE_BUNDLES.items() for trigger in fields])
+def test_any_native_bundle_member_requires_all_siblings(kind, trigger):
     from az03_native.contracts import validate_record
 
-    common = {key: value for key, value in _execution_records()[0].items() if key in (
-        "version", "binding", "utc", "time_basis")}
-    legacy = dict(common, kind="account_snapshot", login=common["binding"]["login"],
-                  currency="USD", hedge=True, balance=100000, equity=100000,
-                  margin=0, free_margin=100000)
-    assert validate_record(legacy, "account_snapshot") == legacy
+    definitions = json.loads((ROOT / "contracts/az03-native-v1.schema.json").read_text())["$defs"]
+    full = _wire_sample(definitions[kind], definitions)
+    if kind == "account_snapshot" and trigger in ("economics", "positions", "orders"):
+        item_spec = definitions[kind]["properties"][trigger]["items"]
+        full[trigger] = [_wire_sample(item_spec, definitions)]
+    legacy = _legacy_wire(kind, full)
+    assert validate_record(legacy, kind) == legacy
+    assert validate_record(full, kind) == full
     with pytest.raises(ValueError, match="missing required"):
-        validate_record(legacy | {"id": "partial-native-snapshot"}, "account_snapshot")
+        validate_record(legacy | {trigger: full[trigger]}, kind)
+    if kind == "costs":
+        parent = _legacy_wire("plan", _wire_sample(definitions["plan"], definitions))
+        assert validate_record(parent, "plan") == parent
+        parent["costs"][trigger] = full[trigger]
+        with pytest.raises(ValueError, match="missing required"):
+            validate_record(parent, "plan")
 
 
 def test_risk_observations_reject_missing_failed_or_changed_money():

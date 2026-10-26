@@ -19,7 +19,7 @@ bool AZPlanDigest(const AZPlan &plan,string &digest)
 bool AZSize(const AZSetup &setup,const AZQuote &quote,const AZCosts &costs,IAZBroker &broker,AZPlan &plan,AZError &error)
 {
    AZPlan empty; plan=empty; AZAccountSnapshot account;
-   if(!broker.Snapshot(account,error) || !AZSnapshotValid(account,error)) return false;
+   if(!broker.Snapshot(account,error) || !AZEntrySnapshotValid(account,error)) return false;
    AZQuote current;
    if(!broker.Quote(setup.envelope.binding.symbol,current,error)) return false;
    if(current.id!=quote.id || current.bid!=quote.bid || current.ask!=quote.ask || current.server_epoch!=quote.server_epoch)
@@ -71,6 +71,7 @@ bool AZAdmission(const AZPlan &plan,const AZAccountSnapshot &snapshot,const AZSt
    if(readiness.observe) return AZReadinessDeny(reasons,"observe_mode");
    if(StringLen(readiness.id)==0 || readiness.id!="readiness-"+snapshot.content_digest+"-"+readiness.state_digest)
       return AZReadinessDeny(reasons,"readiness_not_prepared");
+   AZError entry_error; if(!AZEntrySnapshotValid(snapshot,entry_error)) return AZReadinessDeny(reasons,entry_error.code);
    AZDailyLimit daily=readiness.daily;
    if(!AZBindingSame(daily.envelope.binding,snapshot.envelope.binding) || StringLen(daily.id)==0 || StringLen(daily.history_id)==0 || StringLen(daily.ledger_digest)!=64 ||
       daily.snapshot_id!=snapshot.id || daily.day!=snapshot.day || daily.boundary_server!=AZServerMidnight(snapshot.server_epoch) ||

@@ -36,7 +36,7 @@
     "expected_failures": 0
   },
   "risk": {
-    "case_count": 73,
+    "case_count": 110,
     "expected_failures": 0
   },
   "replay": {

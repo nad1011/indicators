@@ -204,8 +204,11 @@ struct AZBrokerPosition
    string ticket,identifier,symbol,magic,direction,economics_id;
    long opened_server; double lots,entry,stop,target,accrued_swap;
    AZQuote quote; double remaining_price_loss,future_cost_reserve,margin;
+   AZSymbolSpec spec; bool quote_ready,spec_ready,valuation_ready;
+   AZError quote_error,spec_error,valuation_error;
    AZBrokerPosition() { opened_server=0; lots=0; entry=0; stop=0; target=0; accrued_swap=0;
-      remaining_price_loss=0; future_cost_reserve=0; margin=0; }
+      remaining_price_loss=0; future_cost_reserve=0; margin=0;
+      quote_ready=false; spec_ready=false; valuation_ready=false; }
 };
 struct AZBrokerOrder { string ticket,symbol; double lots; AZBrokerOrder() { lots=0; } };
 struct AZAccountSnapshot
@@ -214,10 +217,11 @@ struct AZAccountSnapshot
    double balance,equity,margin,free_margin;
    string id,content_digest,day; long server_epoch,observed_msc;
    bool complete,connected,trade_allowed,expert_allowed; AZQuote quote; AZExecutionEconomics economics[];
+   bool entry_ready,quote_ready; AZError entry_error,quote_error;
    AZBrokerPosition positions[]; AZBrokerOrder orders[];
    AZAccountSnapshot() { envelope.kind="account_snapshot"; currency="USD"; hedge=false;
       balance=0; equity=0; margin=0; free_margin=0; server_epoch=0; observed_msc=0; complete=false;
-      connected=false; trade_allowed=false; expert_allowed=false; }
+      connected=false; trade_allowed=false; expert_allowed=false; entry_ready=false; quote_ready=false; }
 };
 struct AZCosts
 {

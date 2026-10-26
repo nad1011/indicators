@@ -21,6 +21,7 @@ void AZRiskFixture(CAZFakeBroker &broker,AZState &state,AZSetup &setup,AZCosts &
    a.balance=100000; a.equity=100000; a.free_margin=100000; a.margin=0;
    a.server_epoch=now; a.observed_msc=((long)GetTickCount64()); a.day="2026-01-06"; a.complete=true;
    a.connected=true; a.trade_allowed=true; a.expert_allowed=true;
+   a.entry_ready=true; a.quote_ready=true;
    a.quote.envelope.binding=binding; a.quote.id="quote"; a.quote.server_epoch=now;
    a.quote.bid=999; a.quote.ask=1000; a.quote.spread=1;
    ArrayResize(a.economics,1); AZExecutionEconomics e;
@@ -71,6 +72,14 @@ void AZRiskFixture(CAZFakeBroker &broker,AZState &state,AZSetup &setup,AZCosts &
 }
 void AZRiskReseal(CAZFakeBroker &broker,AZState &state,AZReadiness &ready,AZDailyEvidence &evidence)
 {
+   // These are explicit already-valued IAZBroker fixtures. The producer seam
+   // cases below acquire statuses independently and never call this helper.
+   for(int i=0;i<ArraySize(broker.account.positions);i++)
+   {
+      broker.account.positions[i].quote_ready=true; broker.account.positions[i].spec_ready=true; broker.account.positions[i].valuation_ready=true;
+      broker.account.positions[i].spec=broker.account.economics[0].spec;
+      broker.account.positions[i].spec.envelope.binding.symbol=broker.account.positions[i].symbol;
+   }
    AZError error; AZSealSnapshot(broker.account,error); ready.reconciliation.snapshot_digest=broker.account.content_digest;
    ArrayResize(ready.reconciliation.position_tickets,ArraySize(broker.account.positions));
    for(int i=0;i<ArraySize(broker.account.positions);i++) ready.reconciliation.position_tickets[i]=broker.account.positions[i].ticket;
@@ -87,6 +96,70 @@ void AZRiskReseal(CAZFakeBroker &broker,AZState &state,AZReadiness &ready,AZDail
    }
    AZRiskSealHistory(broker.history); evidence.ledger_digest=broker.history.ledger_digest;
    AZDailyBaseline(broker.history,broker.account,evidence,ready.daily,error); AZPrepareReadiness(broker.account,state,ready,error);
+}
+void AZProducerReadiness(const AZAccountSnapshot &snapshot,const AZState &state,AZReadiness &ready)
+{
+   AZError error; ready.reconciliation.snapshot_digest=snapshot.content_digest;
+   ArrayResize(ready.reconciliation.position_tickets,ArraySize(snapshot.positions));
+   for(int i=0;i<ArraySize(snapshot.positions);i++) ready.reconciliation.position_tickets[i]=snapshot.positions[i].ticket;
+   AZPrepareReadiness(snapshot,state,ready,error);
+}
+void AZProducerSplitCases()
+{
+   for(int mode=0;mode<10;mode++)
+   {
+      CAZFakeBroker broker; AZState state; AZSetup setup; AZCosts costs; AZReadiness ready; AZDailyEvidence evidence;
+      AZRiskFixture(broker,state,setup,costs,ready,evidence); CAZProducerReads producer;
+      AZBrokerPosition owned; owned.ticket="700"; owned.identifier="699"; owned.symbol="NAS100"; owned.magic=AZRiskBinding().magic;
+      owned.direction="long"; owned.opened_server=broker.account.server_epoch-30; owned.lots=2; owned.entry=1000; owned.stop=950; owned.target=1112.5;
+      ArrayResize(broker.account.positions,1); broker.account.positions[0]=owned;
+      broker.account.quote.bid=1020; broker.account.quote.ask=1021; producer.raw=broker.account;
+      ArrayResize(state.positions,1); AZPositionState original; original.envelope.binding=AZRiskBinding();
+      original.ticket="700"; original.direction="long"; original.setup=setup; original.setup_id=setup.id;
+      original.entry=1000; original.initial_stop=950; original.current_stop=950; original.lots=2; original.original_atr=4;
+      original.prior_above_one=true; original.be_armed=true; state.positions[0]=original;
+      if(mode==1) producer.raw.economics[0].valid_until=producer.raw.server_epoch;
+      if(mode==2) producer.margin_failure=true;
+      if(mode==3 || mode==4 || mode==5)
+      {
+         AZBrokerPosition manual=owned; manual.ticket="801"; manual.identifier="800"; manual.magic="0";
+         if(mode==4) manual.stop=0; else manual.symbol="XAUUSD";
+         ArrayResize(producer.raw.positions,2); producer.raw.positions[1]=manual;
+      }
+      if(mode==5) producer.foreign_quote_failure=true;
+      if(mode==6) producer.digits_failure=true;
+      if(mode==7) producer.quote_failure=true;
+      if(mode==8) producer.inventory_failure=true;
+      if(mode==9) producer.tick_value_failure=true;
+      AZAccountSnapshot snapshot; AZError error; string reasons[]; string suffix=IntegerToString(mode);
+      bool produced=producer.Produce(snapshot,error);
+      AZAssert(mode==8 ? !produced && !snapshot.complete && error.code=="broker_positions" : produced && snapshot.complete &&
+         ArraySize(snapshot.positions)==ArraySize(producer.raw.positions) && snapshot.positions[0].identifier=="699" &&
+         snapshot.positions[0].lots==2 && snapshot.positions[0].stop==950 && snapshot.positions[0].target==1112.5,"shared_producer_complete_raw_inventory_"+suffix);
+      AZProducerReadiness(snapshot,state,ready); AZPlan empty;
+      bool denied=!AZAdmission(empty,snapshot,state,ready,reasons);
+      AZAssert(mode==0 ? produced && snapshot.entry_ready : (mode==8 ? denied : denied && !snapshot.entry_ready &&
+         StringLen(snapshot.entry_error.code)>0 && ArraySize(reasons)>0 && reasons[0]=="entry_snapshot_unready"),"shared_producer_explicit_entry_valuation_"+suffix);
+      bool managed=AZStopImprovementReady(snapshot,state,ready,original,1000,reasons);
+      AZAssert(managed==(mode!=6 && mode!=7 && mode!=8),"shared_producer_only_target_management_prerequisites_"+suffix);
+      if(mode==6) AZAssert(produced && !snapshot.positions[0].spec_ready && snapshot.positions[0].spec_error.code=="broker_symbol_integer" &&
+         StringFind(snapshot.positions[0].spec_error.message,"4802")>=0,"shared_integer_property_failure_keeps_native_code");
+      if(mode==5) AZAssert(produced && !snapshot.positions[1].quote_ready && snapshot.positions[1].quote_error.code=="broker_quote" &&
+         snapshot.positions[1].ticket=="801" && snapshot.positions[1].symbol=="XAUUSD","unrelated_failed_quote_preserves_manual_ticket");
+      if(mode==1)
+      {
+         AZReadiness blocked=ready; blocked.ownership.held=false;
+         AZAssert(!AZStopImprovementReady(snapshot,state,blocked,original,1000,reasons),"producer_split_still_requires_ownership");
+         blocked=ready; blocked.observe=true;
+         AZAssert(!AZStopImprovementReady(snapshot,state,blocked,original,1000,reasons),"producer_split_observe_cannot_amend");
+         blocked=ready; blocked.inputs.synchronized=false;
+         AZAssert(!AZStopImprovementReady(snapshot,state,blocked,original,1000,reasons),"producer_split_still_requires_source_inputs");
+         blocked=ready; ArrayResize(blocked.reconciliation.pending_intents,1); blocked.reconciliation.pending_intents[0]="unresolved";
+         AZAssert(!AZStopImprovementReady(snapshot,state,blocked,original,1000,reasons),"producer_split_still_requires_resolved_amendments");
+      }
+      MqlTradeRequest request; MqlTradeCheckResult checked; MqlTradeResult sent; ZeroMemory(request);
+      if(mode==0) AZAssert(!producer.Check(request,checked,error) && !producer.Send(request,sent,error),"protected_read_seam_never_arms_real_order_adapter");
+   }
 }
 string AZRiskCases()
 {
@@ -157,11 +230,12 @@ string AZRiskCases()
    AZAssert(!AZAdmission(plan,broker.account,state,changed,reasons),"timestamp_only_renewal_never_authorizes");
    broker.account.economics[0].future_swap_per_lot=31; AZSealSnapshot(broker.account,error);
    AZAssert(!AZAdmission(plan,broker.account,state,ready,reasons),"changed_economics_invalidates_prior_readiness");
-   AZRiskFixture(broker,state,setup,costs,ready,evidence); broker.account.balance+=100;
+   AZRiskFixture(broker,state,setup,costs,ready,evidence); broker.account.balance+=100; AZSealSnapshot(broker.account,error);
    AZDailyLimit daily;
-   AZAssert(!AZDailyBaseline(broker.history,broker.account,evidence,daily,error),"unrecorded_cash_deposit_denies_daily");
-   broker.account.balance-=200; AZAssert(!AZDailyBaseline(broker.history,broker.account,evidence,daily,error),"unrecorded_cash_withdrawal_denies_daily");
-   broker.account.balance+=100; AZCashDeal fee; fee.id="fee"; fee.kind="fee"; fee.cash=-10; fee.server_epoch=broker.account.server_epoch-1;
+   AZAssert(!AZDailyBaseline(broker.history,broker.account,evidence,daily,error) && error.code=="daily_cash_mismatch","unrecorded_cash_deposit_denies_daily");
+   broker.account.balance-=200; AZSealSnapshot(broker.account,error);
+   AZAssert(!AZDailyBaseline(broker.history,broker.account,evidence,daily,error) && error.code=="daily_cash_mismatch","unrecorded_cash_withdrawal_denies_daily");
+   broker.account.balance+=100; AZSealSnapshot(broker.account,error); AZCashDeal fee; fee.id="fee"; fee.kind="fee"; fee.cash=-10; fee.server_epoch=broker.account.server_epoch-1;
    ArrayResize(broker.history.deals,1); broker.history.deals[0]=fee;
    AZRiskSealHistory(broker.history); evidence.ledger_digest=broker.history.ledger_digest;
    AZAssert(!AZDailyBaseline(broker.history,broker.account,evidence,daily,error),"cash_fee_mismatch_denies_daily");
@@ -283,6 +357,7 @@ string AZRiskCases()
    AZAssert(!native.Snapshot(forbidden,error) && !forbidden.complete && StringLen(error.code)>0,"failed_broker_read_never_empty_good_snapshot");
    MqlTradeRequest request; MqlTradeCheckResult checked; MqlTradeResult sent; ZeroMemory(request);
    AZAssert(!native.Check(request,checked,error) && !native.Send(request,sent,error),"ordinary_fixture_has_no_real_order_capability");
+   AZProducerSplitCases();
    string passed=az_failures==0 ? "true" : "false";
    return result+",\"aggregate_guards\":{\"passed\":"+passed+"},\"daily_ledger\":{\"passed\":"+passed+
       "},\"readiness_components\":{\"passed\":"+passed+"},\"adapter_boundary\":{\"passed\":"+passed+"}";

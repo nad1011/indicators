@@ -43,6 +43,10 @@ bool AZEncodeBinding(CAZBinaryIO &io,AZBinding &b)
 { return io.Text(b.server) && io.Text(b.login) && io.Text(b.symbol) && io.Text(b.magic); }
 bool AZEncodeQuote(CAZBinaryIO &io,AZQuote &q)
 { return AZEncodeBinding(io,q.envelope.binding) && io.Text(q.id) && io.Long(q.server_epoch) && io.Double(q.bid) && io.Double(q.ask) && io.Double(q.spread); }
+bool AZEncodeError(CAZBinaryIO &io,AZError &error) { return io.Text(error.code) && io.Text(error.message); }
+bool AZEncodeSpec(CAZBinaryIO &io,AZSymbolSpec &s)
+{ return AZEncodeBinding(io,s.envelope.binding) && io.Double(s.tick_size) && io.Double(s.tick_value) && io.Double(s.point) &&
+   io.Double(s.contract_size) && io.Double(s.volume_min) && io.Double(s.volume_max) && io.Double(s.volume_step) && io.Int(s.digits) && io.Text(s.currency); }
 bool AZEncodeEconomics(CAZBinaryIO &io,AZExecutionEconomics &e)
 {
    return io.Text(e.symbol) && io.Text(e.id) && io.Text(e.source_id) && io.Long(e.valid_from) && io.Long(e.valid_until) &&
@@ -57,7 +61,8 @@ bool AZSnapshotDigest(const AZAccountSnapshot &snapshot,string &digest)
    if(!AZEncodeBinding(io,a.envelope.binding) || !io.Text(a.login) || !io.Text(a.currency) || !io.Bool(a.hedge) ||
       !io.Double(a.balance) || !io.Double(a.equity) || !io.Double(a.margin) || !io.Double(a.free_margin) ||
       !io.Text(a.day) || !io.Long(a.server_epoch) || !io.Long(observed) || !io.Bool(a.complete) || !io.Bool(a.connected) ||
-      !io.Bool(a.trade_allowed) || !io.Bool(a.expert_allowed) || !AZEncodeQuote(io,a.quote)) return false;
+      !io.Bool(a.trade_allowed) || !io.Bool(a.expert_allowed) || !AZEncodeQuote(io,a.quote) ||
+      !io.Bool(a.entry_ready) || !AZEncodeError(io,a.entry_error) || !io.Bool(a.quote_ready) || !AZEncodeError(io,a.quote_error)) return false;
    int n=ArraySize(a.economics); if(!io.Int(n)) return false;
    for(int i=0;i<n;i++) if(!AZEncodeEconomics(io,a.economics[i])) return false;
    n=ArraySize(a.positions); if(!io.Int(n)) return false;
@@ -67,7 +72,9 @@ bool AZSnapshotDigest(const AZAccountSnapshot &snapshot,string &digest)
       if(!io.Text(p.ticket) || !io.Text(p.identifier) || !io.Text(p.symbol) || !io.Text(p.magic) || !io.Text(p.direction) || !io.Text(p.economics_id) ||
          !io.Long(p.opened_server) || !io.Double(p.lots) || !io.Double(p.entry) || !io.Double(p.stop) || !io.Double(p.target) ||
          !io.Double(p.accrued_swap) || !AZEncodeQuote(io,p.quote) || !io.Double(p.remaining_price_loss) ||
-         !io.Double(p.future_cost_reserve) || !io.Double(p.margin)) return false;
+         !io.Double(p.future_cost_reserve) || !io.Double(p.margin) || !AZEncodeSpec(io,p.spec) || !io.Bool(p.quote_ready) ||
+         !io.Bool(p.spec_ready) || !io.Bool(p.valuation_ready) || !AZEncodeError(io,p.quote_error) || !AZEncodeError(io,p.spec_error) ||
+         !AZEncodeError(io,p.valuation_error)) return false;
    }
    n=ArraySize(a.orders); if(!io.Int(n)) return false;
    for(int i=0;i<n;i++) if(!io.Text(a.orders[i].ticket) || !io.Text(a.orders[i].symbol) || !io.Double(a.orders[i].lots)) return false;
@@ -84,10 +91,30 @@ bool AZSnapshotValid(const AZAccountSnapshot &a,AZError &error)
    if(!a.complete || !a.connected || !AZBindingValid(a.envelope.binding) || a.envelope.binding.symbol!="NAS100" || a.login!=a.envelope.binding.login ||
       a.currency!="USD" || !a.hedge || a.server_epoch<=0 || a.day!=AZServerDay(a.server_epoch) ||
       a.observed_msc<=0 || a.observed_msc>now || now-a.observed_msc>15000 || !AZPositive(a.balance) || !AZPositive(a.equity) ||
-      !AZNonnegative(a.margin) || !MathIsValidNumber(a.free_margin) || !AZQuoteValid(a.quote,a.envelope.binding.symbol,a.server_epoch) ||
-      !AZBindingSame(a.quote.envelope.binding,a.envelope.binding) || !AZSnapshotDigest(a,digest) ||
+      !AZNonnegative(a.margin) || !MathIsValidNumber(a.free_margin) ||
+      (a.quote_ready ? !AZQuoteValid(a.quote,a.envelope.binding.symbol,a.server_epoch) || !AZBindingSame(a.quote.envelope.binding,a.envelope.binding) : StringLen(a.quote_error.code)==0) ||
+      (!a.entry_ready && StringLen(a.entry_error.code)==0) || !AZSnapshotDigest(a,digest) ||
       a.content_digest!=digest || a.id!="snapshot-"+digest)
       return AZFail(error,"snapshot_invalid","incomplete, stale, unbound or mutated native snapshot");
+   for(int i=0;i<ArraySize(a.positions);i++)
+   {
+      AZBrokerPosition p=a.positions[i];
+      if(!AZDecimalID(p.ticket) || !AZDecimalID(p.identifier) || !AZDecimalID(p.magic) || StringLen(p.symbol)==0 ||
+         AZOrderType(p.direction)<0 || !AZPositive(p.lots) || !AZPositive(p.entry) || !AZNonnegative(p.stop) || !AZNonnegative(p.target) ||
+         !MathIsValidNumber(p.accrued_swap) || (!p.quote_ready && StringLen(p.quote_error.code)==0) ||
+         (!p.spec_ready && StringLen(p.spec_error.code)==0) || (!p.valuation_ready && StringLen(p.valuation_error.code)==0))
+         return AZFail(error,"snapshot_inventory_invalid","raw ticket data or explicit component-error evidence missing");
+   }
+   return true;
+}
+bool AZEntrySnapshotValid(const AZAccountSnapshot &a,AZError &error)
+{
+   if(!AZSnapshotValid(a,error)) return false;
+   if(!a.entry_ready || !a.quote_ready) return AZFail(error,"entry_snapshot_unready",a.entry_error.code+": "+a.entry_error.message);
+   for(int i=0;i<ArraySize(a.economics);i++) if(!AZEconomicsValid(a.economics[i],a.server_epoch))
+      return AZFail(error,"entry_snapshot_unready","current entry economics incomplete/expired");
+   for(int i=0;i<ArraySize(a.positions);i++) if(!a.positions[i].valuation_ready || !a.positions[i].quote_ready || !a.positions[i].spec_ready)
+      return AZFail(error,"entry_snapshot_unready","current per-ticket entry valuation unavailable");
    return true;
 }
 bool AZHistoryDigest(const AZBrokerHistory &history,string &digest)
@@ -147,15 +174,36 @@ private:
          return AZFail(error,"broker_binding","bound connected USD hedge account required");
       return true;
    }
-   bool Number(const string symbol,const ENUM_SYMBOL_INFO_DOUBLE key,double &value,AZError &error)
+protected:
+   virtual bool Number(const string symbol,const ENUM_SYMBOL_INFO_DOUBLE key,double &value,AZError &error)
    { ResetLastError(); if(!SymbolInfoDouble(symbol,key,value) || !MathIsValidNumber(value)) return AZFail(error,"broker_symbol","native symbol value unavailable: "+IntegerToString(GetLastError())); return true; }
+   virtual bool IntegerRead(const string symbol,const ENUM_SYMBOL_INFO_INTEGER key,long &value,int &native_code)
+   { ResetLastError(); bool ok=SymbolInfoInteger(symbol,key,value); native_code=GetLastError(); return ok; }
+   bool Integer(const string symbol,const ENUM_SYMBOL_INFO_INTEGER key,long &value,AZError &error)
+   {
+      int native_code=0;
+      if(!IntegerRead(symbol,key,value,native_code))
+         return AZFail(error,"broker_symbol_integer",symbol+" integer property "+IntegerToString((int)key)+" unavailable: "+IntegerToString(native_code));
+      return true;
+   }
+   // Stop improvement needs current executable tick/point/digits, independently
+   // of entry conversion, lot/margin economics and future fee/swap policy.
+   bool ManagementSpec(const string symbol,AZSymbolSpec &spec,AZError &error)
+   {
+      AZSymbolSpec s; s.envelope.binding=m_binding; s.envelope.binding.symbol=symbol; long digits=0;
+      if(!Integer(symbol,SYMBOL_DIGITS,digits,error) || !Number(symbol,SYMBOL_TRADE_TICK_SIZE,s.tick_size,error) ||
+         !Number(symbol,SYMBOL_POINT,s.point,error)) return false;
+      s.digits=(int)digits;
+      if(!AZPositive(s.tick_size) || !AZPositive(s.point) || digits<0 || digits>8) return AZFail(error,"broker_management_spec","invalid current stop-improvement symbol specification");
+      spec=s; return true;
+   }
    bool Economics(const string symbol,const long epoch,AZExecutionEconomics &e,AZError &error)
    {
       int found=-1; for(int i=0;i<ArraySize(m_policies);i++) if(m_policies[i].symbol==symbol) { if(found>=0) return AZFail(error,"broker_economics","duplicate policy"); found=i; }
       if(found<0) return AZFail(error,"broker_economics","explicit current per-instrument cost policy required");
       e=m_policies[found]; e.spec.envelope.binding=m_binding; e.spec.envelope.binding.symbol=symbol;
       long digits=0;
-      if(!SymbolInfoInteger(symbol,SYMBOL_DIGITS,digits) || !Number(symbol,SYMBOL_TRADE_TICK_SIZE,e.spec.tick_size,error) ||
+      if(!Integer(symbol,SYMBOL_DIGITS,digits,error) || !Number(symbol,SYMBOL_TRADE_TICK_SIZE,e.spec.tick_size,error) ||
          !Number(symbol,SYMBOL_TRADE_TICK_VALUE,e.spec.tick_value,error) || !Number(symbol,SYMBOL_POINT,e.spec.point,error) ||
          !Number(symbol,SYMBOL_TRADE_CONTRACT_SIZE,e.spec.contract_size,error) || !Number(symbol,SYMBOL_VOLUME_MIN,e.spec.volume_min,error) ||
          !Number(symbol,SYMBOL_VOLUME_MAX,e.spec.volume_max,error) || !Number(symbol,SYMBOL_VOLUME_STEP,e.spec.volume_step,error) ||
@@ -163,7 +211,7 @@ private:
       e.spec.digits=(int)digits; e.spec.currency="USD";
       if(!AZEconomicsValid(e,epoch)) return AZFail(error,"broker_economics","expired or invalid economics policy"); return true;
    }
-   bool Account(AZAccountSnapshot &a,AZError &error)
+   virtual bool Account(AZAccountSnapshot &a,AZError &error)
    {
       a.envelope.binding=m_binding; a.login=m_binding.login; a.currency=AccountInfoString(ACCOUNT_CURRENCY);
       a.hedge=AccountInfoInteger(ACCOUNT_MARGIN_MODE)==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING;
@@ -175,16 +223,21 @@ private:
       if(GetLastError()!=0) return AZFail(error,"broker_account","native account read failed");
       return true;
    }
-   bool Capture(AZAccountSnapshot &a,AZError &error)
+   virtual bool ServerObservation(long &epoch,long &observed,AZError &error)
+   { epoch=(long)TimeTradeServer(); observed=(long)GetTickCount64(); return true; }
+   virtual bool ReadQuote(const string symbol,AZQuote &quote,AZError &error)
    {
-      if(!Account(a,error)) return false;
-      a.server_epoch=(long)TimeTradeServer(); a.day=AZServerDay(a.server_epoch); a.observed_msc=((long)GetTickCount64());
-      if(!Quote(m_binding.symbol,a.quote,error)) return false;
-      int count=ArraySize(m_policies); if(ArrayResize(a.economics,count)!=count) return AZFail(error,"broker_allocation","economics allocation failed");
-      for(int i=0;i<count;i++) if(!Economics(m_policies[i].symbol,a.server_epoch,a.economics[i],error)) return false;
-      ResetLastError(); count=PositionsTotal();
+      AZQuote empty; quote=empty; MqlTick tick;
+      ResetLastError(); if(!SymbolInfoTick(symbol,tick) || tick.time_msc<=0) return AZFail(error,"broker_quote","native quote unavailable");
+      AZQuote q; q.envelope.binding=m_binding; q.envelope.binding.symbol=symbol; q.server_epoch=(long)tick.time;
+      q.bid=tick.bid; q.ask=tick.ask; q.spread=q.ask-q.bid; q.id=symbol+":"+IntegerToString(tick.time_msc)+":"+DoubleToString(q.bid,8)+":"+DoubleToString(q.ask,8);
+      if(!AZQuoteValid(q,symbol,(long)TimeTradeServer())) return AZFail(error,"broker_quote","native quote invalid/stale"); quote=q; return true;
+   }
+   virtual bool ReadPositions(AZBrokerPosition &positions[],AZError &error)
+   {
+      ResetLastError(); int count=PositionsTotal();
       if(count<0 || GetLastError()!=0) return AZFail(error,"broker_positions","native position count failed");
-      if(ArrayResize(a.positions,count)!=count) return AZFail(error,"broker_allocation","positions allocation failed");
+      if(ArrayResize(positions,count)!=count) return AZFail(error,"broker_allocation","positions allocation failed");
       for(int i=0;i<count;i++)
       {
          ulong ticket=PositionGetTicket(i); if(ticket==0 || !PositionSelectByTicket(ticket)) return AZFail(error,"broker_position","position selection failed");
@@ -195,21 +248,87 @@ private:
          p.lots=PositionGetDouble(POSITION_VOLUME); p.entry=PositionGetDouble(POSITION_PRICE_OPEN); p.stop=PositionGetDouble(POSITION_SL);
          p.target=PositionGetDouble(POSITION_TP); p.accrued_swap=PositionGetDouble(POSITION_SWAP);
          if(GetLastError()!=0) return AZFail(error,"broker_position","native position property read failed");
-         int e=AZEconomicsIndex(a,p.symbol);
-         if(e<0 || !AZPositive(p.stop) || !Quote(p.symbol,p.quote,error)) return AZFail(error,"broker_exposure","unprotected/unsupported manual or bot exposure");
-         double liquidation=p.direction=="long" ? p.quote.bid : p.quote.ask,profit=0;
-         if((p.direction=="long" && p.stop>=liquidation) || (p.direction=="short" && p.stop<=liquidation) ||
-            !CalcProfit(AZOrderType(p.direction),p.symbol,p.lots,liquidation,p.stop,profit,error) || profit>0 ||
-            !CalcMargin(AZOrderType(p.direction),p.symbol,p.lots,liquidation,p.margin,error)) return AZFail(error,"broker_exposure","cannot value current liquidation-to-stop exposure");
-         p.remaining_price_loss=-profit; p.future_cost_reserve=p.lots*AZFutureCosts(a.economics[e]); p.economics_id=a.economics[e].id; a.positions[i]=p;
+         positions[i]=p;
       }
-      ResetLastError(); count=OrdersTotal();
+      return true;
+   }
+   virtual bool ReadOrders(AZBrokerOrder &orders[],AZError &error)
+   {
+      ResetLastError(); int count=OrdersTotal();
       if(count<0 || GetLastError()!=0) return AZFail(error,"broker_orders","native order count failed");
-      if(ArrayResize(a.orders,count)!=count) return AZFail(error,"broker_allocation","orders allocation failed");
+      if(ArrayResize(orders,count)!=count) return AZFail(error,"broker_allocation","orders allocation failed");
       for(int i=0;i<count;i++) { ulong ticket=OrderGetTicket(i); if(ticket==0) return AZFail(error,"broker_order","pending selection failed");
-         ResetLastError(); a.orders[i].ticket=(string)ticket; a.orders[i].symbol=OrderGetString(ORDER_SYMBOL); a.orders[i].lots=OrderGetDouble(ORDER_VOLUME_CURRENT);
+         ResetLastError(); orders[i].ticket=(string)ticket; orders[i].symbol=OrderGetString(ORDER_SYMBOL); orders[i].lots=OrderGetDouble(ORDER_VOLUME_CURRENT);
          if(GetLastError()!=0) return AZFail(error,"broker_order","native pending property read failed"); }
+      return true;
+   }
+   bool Capture(AZAccountSnapshot &a,AZError &error)
+   {
+      if(!Account(a,error) || !ServerObservation(a.server_epoch,a.observed_msc,error)) return false;
+      a.day=AZServerDay(a.server_epoch); a.entry_ready=true; a.entry_error.code=""; a.entry_error.message="";
+      AZQuote empty_quote; a.quote=empty_quote; a.quote_error.code=""; a.quote_error.message="";
+      a.quote_ready=ReadQuote(m_binding.symbol,a.quote,a.quote_error);
+      if(!a.quote_ready) EntryFailure(a,a.quote_error);
+      int count=ArraySize(m_policies); if(ArrayResize(a.economics,count)!=count) return AZFail(error,"broker_allocation","economics allocation failed");
+      bool economics_ready[]; AZError economics_errors[]; ArrayResize(economics_ready,count); ArrayResize(economics_errors,count);
+      for(int i=0;i<count;i++)
+      {
+         economics_ready[i]=Economics(m_policies[i].symbol,a.server_epoch,a.economics[i],economics_errors[i]);
+         if(!economics_ready[i]) EntryFailure(a,economics_errors[i]);
+      }
+      if(!ReadPositions(a.positions,error)) return false;
+      for(int i=0;i<ArraySize(a.positions);i++)
+      {
+         AZBrokerPosition p=a.positions[i]; int e=AZEconomicsIndex(a,p.symbol);
+         p.quote=empty_quote; AZSymbolSpec empty_spec; p.spec=empty_spec;
+         p.quote_error.code=""; p.quote_error.message=""; p.spec_error.code=""; p.spec_error.message="";
+         p.valuation_error.code=""; p.valuation_error.message=""; p.valuation_ready=false;
+         p.remaining_price_loss=0; p.future_cost_reserve=0; p.margin=0; p.economics_id="";
+         p.quote_ready=ReadQuote(p.symbol,p.quote,p.quote_error);
+         p.spec_ready=ManagementSpec(p.symbol,p.spec,p.spec_error);
+         if(!p.quote_ready) p.valuation_error=p.quote_error;
+         else if(!p.spec_ready) p.valuation_error=p.spec_error;
+         else if(e<0) AZFail(p.valuation_error,"broker_economics","explicit current per-instrument cost policy required");
+         else if(!economics_ready[e]) p.valuation_error=economics_errors[e];
+         else if(!AZPositive(p.stop)) AZFail(p.valuation_error,"broker_exposure","unprotected manual or bot exposure");
+         double liquidation=p.direction=="long" ? p.quote.bid : p.quote.ask,profit=0;
+         if(StringLen(p.valuation_error.code)==0)
+         {
+            if((p.direction=="long" && p.stop>=liquidation) || (p.direction=="short" && p.stop<=liquidation))
+               AZFail(p.valuation_error,"broker_exposure","active stop is not executable protection");
+            else if(CalcProfit(AZOrderType(p.direction),p.symbol,p.lots,liquidation,p.stop,profit,p.valuation_error))
+            {
+               if(!MathIsValidNumber(profit) || profit>0) AZFail(p.valuation_error,"broker_exposure","invalid current stop-price conversion");
+               else if(CalcMargin(AZOrderType(p.direction),p.symbol,p.lots,liquidation,p.margin,p.valuation_error))
+               {
+                  p.remaining_price_loss=-profit; p.future_cost_reserve=p.lots*AZFutureCosts(a.economics[e]);
+                  p.economics_id=a.economics[e].id; p.valuation_ready=true;
+               }
+            }
+         }
+         if(!p.valuation_ready) EntryFailure(a,p.valuation_error);
+         a.positions[i]=p;
+      }
+      if(!ReadOrders(a.orders,error)) return false;
       a.complete=true; return true;
+   }
+   void EntryFailure(AZAccountSnapshot &a,AZError &failure)
+   {
+      if(StringLen(failure.code)==0) AZFail(failure,"broker_entry_valuation","entry read/valuation failed without native detail");
+      a.entry_ready=false; if(StringLen(a.entry_error.code)==0) a.entry_error=failure;
+   }
+   // Shared producer seam, not an execution/configuration capability. Public
+   // Snapshot must pass Bound; fixtures override every underlying native read.
+   bool SnapshotFromReads(const AZBinding &binding,const AZExecutionEconomics &policies[],AZAccountSnapshot &snapshot,AZError &error)
+   {
+      AZAccountSnapshot empty; snapshot=empty; m_binding=binding;
+      if(ArrayResize(m_policies,ArraySize(policies))!=ArraySize(policies)) return AZFail(error,"broker_allocation","policy allocation failed");
+      for(int i=0;i<ArraySize(policies);i++) m_policies[i]=policies[i];
+      AZAccountSnapshot first,second; if(!Capture(first,error) || !Capture(second,error)) return false;
+      second.observed_msc=first.observed_msc; string one,two;
+      if(!AZSnapshotDigest(first,one) || !AZSnapshotDigest(second,two) || one!=two) return AZFail(error,"broker_snapshot_changed","native account/quotes changed during coherent capture; wait");
+      if(!AZSealSnapshot(second,error) || !AZSnapshotValid(second,error)) return false;
+      snapshot=second; error.code=""; error.message=""; return true;
    }
 public:
    CAZNativeBroker() { m_configured=false; m_execution=false; }
@@ -225,21 +344,11 @@ public:
    virtual bool Snapshot(AZAccountSnapshot &snapshot,AZError &error)
    {
       AZAccountSnapshot empty; snapshot=empty; m_snapshot=empty; if(!Bound(error)) return false;
-      AZAccountSnapshot first,second; if(!Capture(first,error) || !Capture(second,error)) return false;
-      // Freeze observation clock for comparison; every account/ticket/quote/spec/cost field must agree.
-      second.observed_msc=first.observed_msc; string one,two;
-      if(!AZSnapshotDigest(first,one) || !AZSnapshotDigest(second,two) || one!=two) return AZFail(error,"broker_snapshot_changed","native account/quotes changed during coherent capture; wait");
-      if(!AZSealSnapshot(second,error) || !AZSnapshotValid(second,error)) return false;
-      snapshot=second; m_snapshot=second; error.code=""; error.message=""; return true;
+      if(!SnapshotFromReads(m_binding,m_policies,snapshot,error)) return false;
+      m_snapshot=snapshot; return true;
    }
    virtual bool Quote(string symbol,AZQuote &quote,AZError &error)
-   {
-      AZQuote empty; quote=empty; if(!Bound(error)) return false; MqlTick tick;
-      ResetLastError(); if(!SymbolInfoTick(symbol,tick) || tick.time_msc<=0) return AZFail(error,"broker_quote","native quote unavailable");
-      AZQuote q; q.envelope.binding=m_binding; q.envelope.binding.symbol=symbol; q.server_epoch=(long)tick.time;
-      q.bid=tick.bid; q.ask=tick.ask; q.spread=q.ask-q.bid; q.id=symbol+":"+IntegerToString(tick.time_msc)+":"+DoubleToString(q.bid,8)+":"+DoubleToString(q.ask,8);
-      if(!AZQuoteValid(q,symbol,(long)TimeTradeServer())) return AZFail(error,"broker_quote","native quote invalid/stale"); quote=q; return true;
-   }
+   { AZQuote empty; quote=empty; if(!Bound(error)) return false; return ReadQuote(symbol,quote,error); }
    virtual bool CalcProfit(int type,string symbol,double lots,double entry,double stop,double &profit,AZError &error)
    {
       profit=0; if(!Bound(error)) return false;

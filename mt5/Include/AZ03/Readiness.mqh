@@ -100,6 +100,11 @@ bool AZStopImprovementReady(const AZAccountSnapshot &snapshot,const AZState &sta
    AZBrokerPosition p=snapshot.positions[found];
    if(p.magic!=readiness.envelope.binding.magic || p.direction!=position.direction || p.lots!=position.lots || p.entry!=position.entry || p.stop!=position.current_stop)
       return AZReadinessDeny(reasons,"management_position_changed");
+   if(!p.quote_ready || !p.spec_ready || p.symbol!=readiness.envelope.binding.symbol ||
+      !AZQuoteValid(p.quote,p.symbol,snapshot.server_epoch) || !AZBindingSame(p.quote.envelope.binding,position.envelope.binding) ||
+      !AZBindingSame(p.spec.envelope.binding,position.envelope.binding) || !AZPositive(p.spec.tick_size) || !AZPositive(p.spec.point) ||
+      p.spec.digits<0 || p.spec.digits>8)
+      return AZReadinessDeny(reasons,"target_management_quote_or_spec_unavailable");
    bool buy=position.direction=="long";
    if(AZOrderType(position.direction)<0 || (buy ? position.initial_stop>=position.entry || new_stop<=p.stop || new_stop>=p.quote.bid :
       position.initial_stop<=position.entry || new_stop>=p.stop || new_stop<=p.quote.ask)) return AZReadinessDeny(reasons,"stop_not_improved_or_not_executable");
