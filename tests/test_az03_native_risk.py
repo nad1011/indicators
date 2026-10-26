@@ -93,7 +93,13 @@ def _wire_sample(spec, definitions):
         return _wire_sample(spec["anyOf"][0], definitions)
     kind = spec["type"]
     if kind == "object":
-        return {key: _wire_sample(value, definitions) for key, value in spec["properties"].items()}
+        record = {key: _wire_sample(value, definitions)
+                  for key, value in spec["properties"].items()}
+        # Generic examples carry healthy payloads; failed producer shapes are explicit below.
+        for component in ("quote", "spec"):
+            if component + "_ready" in record:
+                record[component + "_ready"] = True
+        return record
     return {"array": [], "string": "2026-01-01T00:00:00Z" if spec.get("format") == "date-time"
             else "1", "number": 1.0, "integer": 1, "boolean": False, "null": None}[kind]
 
@@ -103,6 +109,112 @@ def _legacy_wire(kind, record):
     if kind == "plan":
         legacy["costs"] = _legacy_wire("costs", legacy["costs"])
     return legacy
+
+
+def _failure_snapshot(which):
+    """Wire projection of native producer modes7/5/6: failed structs become null."""
+    definitions = json.loads((ROOT / "contracts/az03-native-v1.schema.json").read_text())["$defs"]
+    snapshot = _wire_sample(definitions["account_snapshot"], definitions)
+    owned = _wire_sample(definitions["broker_position"], definitions)
+    owned.update(ticket="700", identifier="699", symbol="NAS100",
+                 magic=snapshot["binding"]["magic"], direction="long", lots=2,
+                 entry=1000, stop=950, target=1112.5,
+                 quote_ready=True, spec_ready=True, valuation_ready=True)
+    empty_error = {"code": "", "message": ""}
+    for key in ("quote_error", "spec_error", "valuation_error"):
+        owned[key] = empty_error.copy()
+    snapshot.update(complete=True, quote_ready=True, entry_ready=False, positions=[owned],
+                    quote_error=empty_error.copy())
+    failure = {"code": "broker_quote", "message": "native quote unavailable: 4302"}
+    if which == "account_quote":
+        snapshot.update(quote=None, quote_ready=False, quote_error=failure.copy())
+        owned.update(quote=None, quote_ready=False, quote_error=failure.copy(),
+                     valuation_ready=False, valuation_error=failure.copy())
+    elif which == "manual_quote":
+        manual = copy.deepcopy(owned)
+        manual.update(ticket="801", identifier="800", symbol="XAUUSD", magic="0", quote=None,
+                      quote_ready=False, quote_error=failure.copy(), valuation_ready=False,
+                      valuation_error=failure.copy())
+        snapshot["positions"].append(manual)
+    elif which == "target_spec":
+        failure = {"code": "broker_symbol_integer", "message": "NAS100 integer unavailable: 4802"}
+        owned.update(spec=None, spec_ready=False, spec_error=failure.copy(),
+                     valuation_ready=False, valuation_error=failure.copy())
+    else:
+        raise AssertionError(which)
+    snapshot["entry_error"] = failure.copy()
+    return snapshot
+
+
+def _failed_component(snapshot, which):
+    if which == "account_quote":
+        return snapshot, "quote"
+    return snapshot["positions"][1 if which == "manual_quote" else 0], (
+        "quote" if which == "manual_quote" else "spec")
+
+
+@pytest.mark.parametrize("which", ["account_quote", "manual_quote", "target_spec"])
+def test_unavailable_native_components_have_contextual_null_wire_form(which):
+    from az03_native.contracts import validate_record
+
+    snapshot = _failure_snapshot(which)
+    assert validate_record(snapshot, "account_snapshot") == snapshot
+
+
+@pytest.mark.parametrize("which", ["account_quote", "manual_quote", "target_spec"])
+@pytest.mark.parametrize("mutation", ["ready_null", "empty_code", "empty_message", "wrong_error",
+                                      "junk_payload", "stale_payload"])
+def test_component_failure_requires_matching_error_and_canonical_payload(which, mutation):
+    from az03_native.contracts import validate_record
+
+    snapshot = _failure_snapshot(which)
+    owner, component = _failed_component(snapshot, which)
+    if mutation == "ready_null":
+        owner[component + "_ready"] = True
+    elif mutation in ("empty_code", "empty_message"):
+        owner[component + "_error"][mutation.removeprefix("empty_")] = ""
+    elif mutation == "wrong_error":
+        owner[component + "_error"] = {"code": "", "message": ""}
+        # Entry/valuation errors cannot replace the matching component error.
+    elif mutation == "junk_payload":
+        owner[component] = {"unavailable": True}
+    elif mutation == "stale_payload":
+        schema = json.loads((ROOT / "contracts/az03-native-v1.schema.json").read_text())
+        definitions = schema["$defs"]
+        owner[component] = _wire_sample(definitions["quote" if component == "quote"
+                                                   else "symbol_spec"], definitions)
+    with pytest.raises(ValueError):
+        validate_record(snapshot, "account_snapshot")
+
+
+def test_unrelated_manual_quote_failure_preserves_ready_owned_target_wire_evidence():
+    from az03_native.contracts import validate_record
+
+    snapshot = validate_record(_failure_snapshot("manual_quote"), "account_snapshot")
+    owned, manual = snapshot["positions"]
+    assert snapshot["complete"] is True and snapshot["entry_ready"] is False
+    assert (owned["ticket"], owned["quote_ready"], owned["spec_ready"]) == ("700", True, True)
+    assert owned["quote"] is not None and owned["spec"] is not None and owned["stop"] == 950
+    assert (manual["ticket"], manual["quote_ready"], manual["quote"]) == ("801", False, None)
+
+
+@pytest.mark.parametrize("kind,field", [("quote", "id"), ("symbol_spec", "binding")])
+def test_ready_and_standalone_components_keep_strict_payload_validation(kind, field):
+    from az03_native.contracts import validate_record
+
+    definitions = json.loads((ROOT / "contracts/az03-native-v1.schema.json").read_text())["$defs"]
+    payload = _wire_sample(definitions[kind], definitions)
+    if field == "id":
+        payload[field] = ""
+    else:
+        payload[field]["server"] = ""
+    with pytest.raises(ValueError):
+        validate_record(payload, kind)
+    snapshot = _failure_snapshot("manual_quote")
+    owned = snapshot["positions"][0]
+    owned["quote" if kind == "quote" else "spec"] = payload
+    with pytest.raises(ValueError):
+        validate_record(snapshot, "account_snapshot")
 
 
 @pytest.mark.parametrize(("kind", "trigger"), [

@@ -1315,7 +1315,15 @@
           "type": "boolean"
         },
         "quote": {
-          "$ref": "#/$defs/quote"
+          "$comment": "Native-to-wire projection is determined only by quote_ready: false projects the unavailable native quote struct to JSON null with a nonempty quote_error code and message; true projects the full payload. Never infer readiness from empty IDs or bindings. Native structs and digest contents remain unchanged.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/quote"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "economics": {
           "type": "array",
@@ -1547,6 +1555,42 @@
               "quote_ready",
               "quote_error"
             ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "quote_ready": {
+                "const": false
+              }
+            },
+            "required": [
+              "quote_ready"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "quote": {
+                "type": "null"
+              },
+              "quote_error": {
+                "$ref": "#/$defs/broker_component_failure"
+              }
+            },
+            "required": [
+              "quote",
+              "quote_error"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "quote": {
+                "$ref": "#/$defs/quote"
+              }
+            }
           }
         }
       ]
@@ -5064,7 +5108,15 @@
           "type": "number"
         },
         "quote": {
-          "$ref": "#/$defs/quote"
+          "$comment": "Native-to-wire projection is determined only by quote_ready: false projects the unavailable native quote struct to JSON null with a nonempty quote_error code and message; true projects the full payload. Never infer readiness from empty IDs or bindings. Native structs and digest contents remain unchanged.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/quote"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "remaining_price_loss": {
           "type": "number"
@@ -5076,7 +5128,15 @@
           "type": "number"
         },
         "spec": {
-          "$ref": "#/$defs/symbol_spec"
+          "$comment": "Native-to-wire projection is determined only by spec_ready: false projects the unavailable native spec struct to JSON null with a nonempty spec_error code and message; true projects the full payload. Never infer readiness from empty IDs or bindings. Native structs and digest contents remain unchanged.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/symbol_spec"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "quote_ready": {
           "type": "boolean"
@@ -5122,7 +5182,81 @@
         "spec_error",
         "valuation_error"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "quote_ready": {
+                "const": false
+              }
+            },
+            "required": [
+              "quote_ready"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "quote": {
+                "type": "null"
+              },
+              "quote_error": {
+                "$ref": "#/$defs/broker_component_failure"
+              }
+            },
+            "required": [
+              "quote",
+              "quote_error"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "quote": {
+                "$ref": "#/$defs/quote"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "spec_ready": {
+                "const": false
+              }
+            },
+            "required": [
+              "spec_ready"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "spec": {
+                "type": "null"
+              },
+              "spec_error": {
+                "$ref": "#/$defs/broker_component_failure"
+              }
+            },
+            "required": [
+              "spec",
+              "spec_error"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "spec": {
+                "$ref": "#/$defs/symbol_spec"
+              }
+            }
+          }
+        }
+      ]
     },
     "broker_order": {
       "type": "object",
@@ -5788,6 +5922,24 @@
         },
         "message": {
           "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "broker_component_failure": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [
