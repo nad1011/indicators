@@ -93,12 +93,13 @@ def test_native_ifvg_source_and_restart(tmp_path):
 def test_ifvg_checkpoint_schema_retains_gap_floor_and_rejects_missing_evidence():
     import copy
 
+    from az03_native_state_vectors import state_wire_fixture
     from test_az03_native_contracts import event
 
     from az03_native.contracts import validate_record
 
     common = event()
-    value = {k: common[k] for k in ("version", "binding", "utc", "time_basis")}
+    value = state_wire_fixture(common)
     context = dict(
         active=None,
         pending=None,

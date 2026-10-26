@@ -44,10 +44,11 @@ def test_clock_interval_wire_roundtrip_requires_explicit_provenance_and_utc():
 
 
 def test_feed_checkpoint_wire_preserves_original_flags_and_volume_journal():
+    from az03_native_state_vectors import state_wire_fixture
+
     from az03_native.contracts import validate_record
 
-    record = {**{k: v for k, v in event().items() if k in
-                 ("version", "kind", "binding", "utc", "time_basis")},
+    record = {**state_wire_fixture(event()),
               "kind": "state", "id": "s1", "positions": [], "consumed_regions": [],
               "attempts": [], "intents": [], "last_event_id": None,
               "feed": {"map_id": "fixture-clock", "map_version": "fixture-v1",

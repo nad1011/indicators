@@ -85,12 +85,13 @@ def test_h1_export_rejects_incomplete_frozen_sources(tmp_path):
 
 
 def test_h1_checkpoint_contract_keeps_exact_lineage_and_rejects_missing_fields():
+    from az03_native_state_vectors import state_wire_fixture
     from test_az03_native_contracts import event
 
     from az03_native.contracts import validate_record
 
     common = event()
-    value = {k: common[k] for k in ("version", "binding", "utc", "time_basis")}
+    value = state_wire_fixture(common)
     checkpoint = dict(
         configured=True, symbol="NAS100", tick_size=0.1, decimal_places=14,
         segment_hours=15, atr_observed_hours=15, ranges=["9007199254740993"] * 14,

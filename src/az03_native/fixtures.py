@@ -91,7 +91,7 @@ def native_suites(workspace=None):
 def native_sources(workspace):
     root = Path(workspace)
     return {"mt5/Experts/AZ03Harness.mq5", "mt5/Tests/AZ03/suites.json",
-            "scripts/test_az03_mql5.ps1"} | {
+            "scripts/test_az03_mql5.ps1", "scripts/StateLockHelper.ps1"} | {
         p.relative_to(root).as_posix() for directory in ("mt5/Include/AZ03", "mt5/Tests/AZ03")
         for p in (root / directory).glob("*.mqh")}
 
@@ -116,6 +116,19 @@ def validate_native_summary(summary: dict, nonce: str, *, expected_failures: int
                 and summary.get("execution_context") == "tester"
                 and summary.get("binding") == "AZ03-Test/" + nonce + "/")
     return {"accepted": accepted}
+
+
+def validate_state_cases(cases):
+    """Require each named native observation; a zero exit/count alone is insufficient."""
+    try:
+        return (cases["ledger_restart"]["consumed"] == ["campaign-a", "campaign-b"]
+                and cases["fresh_original_structure"]["allowed"] is True
+                and cases["competing_owner"]["acquired"] is False
+                and cases["full_state_roundtrip"]["equal"] is True
+                and cases["state_faults"]["passed"] is True
+                and cases["feed_handoff"]["passed"] is True)
+    except (KeyError, TypeError):
+        return False
 
 
 def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, not_before):
@@ -168,6 +181,8 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             return {"accepted": False}
         if ("#define AZ03_REPLAY_SUITE" in header.splitlines()) != (suite == "replay"):
             return {"accepted": False}
+        if ("#define AZ03_STATE_SUITE" in header.splitlines()) != (suite == "state"):
+            return {"accepted": False}
         artifacts = evidence["artifacts"]
         if (not {"summary", "journal", "compile_log", "binary", "terminal_binary",
                  "compiler_binary"}.issubset(artifacts)
@@ -209,6 +224,24 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             for item in evidence["input_pack"].values():
                 if hashlib.sha256(Path(item["path"]).read_bytes()).hexdigest() != item["sha256"]:
                     return {"accepted": False}
+        if suite == "state":
+            state_artifacts = evidence["state_artifacts"]
+            if (not validate_state_cases(summary["cases"])
+                    or evidence["protected_before"] != evidence["protected_after"]
+                    or not {"StateLockHelper.ps1", "native_summary.json",
+                            "state-lock-helper-result.json"}.issubset(state_artifacts)):
+                return {"accepted": False}
+            for item in state_artifacts.values():
+                if hashlib.sha256(Path(item["path"]).read_bytes()).hexdigest() != item["sha256"]:
+                    return {"accepted": False}
+            if state_artifacts["StateLockHelper.ps1"]["sha256"] != evidence["source_hashes"][
+                    "scripts/StateLockHelper.ps1"]:
+                return {"accepted": False}
+            helper = json.loads(Path(state_artifacts["state-lock-helper-result.json"][
+                "path"]).read_text(encoding="utf-8-sig"))
+            if (helper["nonce"] != invocation_nonce or helper["helper_refused"] is not True
+                    or helper["helper_pid"] != evidence["state_helper_pid"]):
+                return {"accepted": False}
         if suite == "replay":
             from az03_native.compare import sha256
             from az03_native.strategy_vectors import input_cases

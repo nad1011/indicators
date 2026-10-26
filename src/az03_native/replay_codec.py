@@ -11,7 +11,7 @@ ROOTS = (
 )
 
 
-def save_closure(source):
+def save_closure(source, roots=ROOTS):
     source = re.sub(r"//[^\n]*", "", source)
     structs = {}
     for match in re.finditer(r"struct (AZ\w+)\s*\{", source):
@@ -49,7 +49,7 @@ def save_closure(source):
                 visit(child)
         result[kind] = structs[kind]
 
-    for kind in ROOTS:
+    for kind in roots:
         visit(kind)
     return result
 

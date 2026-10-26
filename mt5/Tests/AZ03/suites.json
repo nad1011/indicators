@@ -31,6 +31,10 @@
     "case_count": 431,
     "expected_failures": 0
   },
+  "state": {
+    "case_count": 74,
+    "expected_failures": 0
+  },
   "replay": {
     "case_count": 13,
     "expected_failures": 0

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay')][string]$Suite,
+    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state')][string]$Suite,
     [Parameter(Mandatory=$true)][string]$RunRoot,
     [string]$MetaEditor = 'C:\Program Files\Five Percent Online MetaTrader 5\MetaEditor64.exe',
     [string]$Terminal = 'C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe',
@@ -142,6 +142,7 @@ $mutex=[Threading.Mutex]::new($false,'Global\AZ03-Native-Isolated-Tester')
 $locked=$false
 $ownedTerminal=$null
 $ownedEditor=$null
+$ownedStateHelper=$null
 $invokedPids=@()
 try {
     $locked=$mutex.WaitOne(0)
@@ -188,7 +189,7 @@ try {
     $sourceHashes=@{}
     $nativeHeaders=@(Get-ChildItem -LiteralPath (Join-Path $workspace 'mt5/Include/AZ03'),
         (Join-Path $workspace 'mt5/Tests/AZ03') -Filter '*.mqh' -File)
-    foreach ($name in @('mt5/Experts/AZ03Harness.mq5','mt5/Tests/AZ03/suites.json',
+    foreach ($name in @('mt5/Experts/AZ03Harness.mq5','mt5/Tests/AZ03/suites.json','scripts/StateLockHelper.ps1',
         'scripts/test_az03_mql5.ps1')) { $sourceHashes[$name]=Hash (Join-Path $workspace $name) }
     foreach ($item in $nativeHeaders) {
         $name=$item.FullName.Substring($workspace.Length+1).Replace('\','/')
@@ -206,6 +207,7 @@ try {
     if ($Suite -eq 'ifvg') { $header+="#define AZ03_IFVG_SUITE`r`n" }
     if ($Suite -eq 'order_block') { $header+="#define AZ03_ORDER_BLOCK_SUITE`r`n" }
     if ($Suite -eq 'strategy') { $header+="#define AZ03_STRATEGY_SUITE`r`n" }
+    if ($Suite -eq 'state') { $header+="#define AZ03_STATE_SUITE`r`n" }
     if ($Suite -eq 'replay') {
         if (-not $InputPack) { throw 'Replay requires a hash-bound InputPack' }
         $header+="#define AZ03_REPLAY_SUITE`r`n"
@@ -320,8 +322,21 @@ ReplaceReport=0
 ShutdownTerminal=1
 "@)
     $summaryPath=Join-Path $common 'native_summary.json'
+    if ($Suite -eq 'state') {
+        $helper=Join-Path $workspace 'scripts\StateLockHelper.ps1'
+        $ownedStateHelper=Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru `
+            -ArgumentList @('-NoProfile','-File',('"'+$helper+'"'),'-Nonce',$nonce,'-RunDirectory',('"'+$run+'"'))
+        $helperDeadline=[DateTime]::UtcNow.AddSeconds(8)
+        while (-not (Test-Path -LiteralPath (Join-Path $common 'state-lock-ready'))) {
+            if ($ownedStateHelper.HasExited -or [DateTime]::UtcNow -ge $helperDeadline) { throw 'State helper failed bounded readiness' }
+            Start-Sleep -Milliseconds 50
+        }
+    }
     if ($Suite -eq 'replay') { Run-Terminal $ini $summaryPath $ReplayTimeoutSeconds }
     else { Run-Terminal $ini $summaryPath }
+    if ($Suite -eq 'state') {
+        if (-not $ownedStateHelper.WaitForExit(5000) -or $ownedStateHelper.ExitCode -ne 0) { throw 'State helper protocol failed' }
+    }
     $remainingAgents=@(Get-Process metatester64 -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq (Join-Path $portable 'metatester64.exe') })
     if ($remainingAgents.Count -ne 0) { throw 'Private tester agents have not exited' }
@@ -333,6 +348,23 @@ ShutdownTerminal=1
     $journalSnapshot=Join-Path $run 'native-journal.log'
     Copy-Item -LiteralPath $journal[0].FullName -Destination $journalSnapshot
     $replayArtifacts=Retain-Replay
+    $stateArtifacts=@{}
+    if ($Suite -eq 'state') {
+        $stateDirectory=Join-Path $run 'state'
+        New-Item -ItemType Directory -Path $stateDirectory|Out-Null
+        foreach ($file in @(Get-ChildItem -LiteralPath $common -Recurse -File)) {
+            Assert-NoReparse $file.FullName
+            $relative=$file.FullName.Substring($common.Length+1)
+            $target=Join-Path $stateDirectory $relative
+            New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force|Out-Null
+            Copy-Item -LiteralPath $file.FullName -Destination $target
+            $stateArtifacts[$relative.Replace('\','/')]=Artifact $target
+        }
+        $summaryPath=Join-Path $stateDirectory 'native_summary.json'
+        $helperSnapshot=Join-Path $run 'StateLockHelper.ps1'
+        Copy-Item -LiteralPath (Join-Path $workspace 'scripts\StateLockHelper.ps1') -Destination $helperSnapshot
+        $stateArtifacts['StateLockHelper.ps1']=Artifact $helperSnapshot
+    }
     $after=Snapshot $installed
     if ($before -ne $after) {
         $delta=@(Compare-Object $protectedDetailBefore $metadataSnapshots[$installed] | ForEach-Object {
@@ -371,6 +403,7 @@ ShutdownTerminal=1
     $evidence['evaluation_data_roots']=$evaluationRoots
     $evidence['invoked_private_terminal_pids']=$invokedPids
     $evidence['remaining_private_agent_count']=$remainingAgents.Count
+    if ($Suite -eq 'state') { $evidence['state_artifacts']=$stateArtifacts; $evidence['state_helper_pid']=$ownedStateHelper.Id }
     if ($Suite -eq 'replay') {
         $evidence['replay_artifacts']=$replayArtifacts
         $evidence['replay_timeout_seconds']=$ReplayTimeoutSeconds
@@ -404,6 +437,7 @@ ShutdownTerminal=1
     }
     throw
 } finally {
+    Stop-Owned $ownedStateHelper
     Stop-Owned $ownedTerminal
     Stop-Owned $ownedEditor
     if ($locked) { $mutex.ReleaseMutex() }

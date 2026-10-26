@@ -218,6 +218,7 @@ struct AZDailyEvidence
 struct AZPositionState
 {
    AZEnvelope envelope; string ticket,setup_id,plan_id,direction;
+   AZSetup setup;
    double entry,initial_stop,current_stop,target,lots,original_atr;
    bool prior_above_one,be_armed; AZOptionalText last_bar_id;
    AZPositionState() { envelope.kind="position_state"; entry=0; initial_stop=0; current_stop=0;
@@ -229,7 +230,17 @@ struct AZIntent
    AZIntent() { envelope.kind="intent"; }
 };
 struct AZAttempt { string id,setup_id,utc,status; };
-struct AZConsumedRegion { string region_id,structure_id,utc; };
+struct AZConsumedRegion
+{
+   string region_id,structure_id,utc,setup_id,evidence_id;
+   double low,high; long entered;
+   AZConsumedRegion() { low=0; high=0; entered=0; }
+};
+struct AZJournalMetadata
+{
+   int schema; long sequence,owner_generation;
+   AZJournalMetadata() { schema=1; sequence=0; owner_generation=0; }
+};
 struct AZVolumeRevision
 { long sequence; string bar_id; double original_volume,observed_volume; long server_epoch; };
 struct AZVolumeFingerprint { string bar_id; double observed_volume; };
@@ -291,6 +302,7 @@ struct AZStrategyCheckpoint
 struct AZState
 {
    AZEnvelope envelope; string id;
+   AZJournalMetadata journal;
    AZPositionState positions[]; AZConsumedRegion consumed_regions[];
    AZAttempt attempts[]; AZIntent intents[]; AZOptionalText last_event_id;
    AZFeedCheckpoint feed;
