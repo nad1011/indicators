@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1')][string]$Suite,
+    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg')][string]$Suite,
     [Parameter(Mandatory=$true)][string]$RunRoot,
     [string]$MetaEditor = 'C:\Program Files\Five Percent Online MetaTrader 5\MetaEditor64.exe',
     [string]$Terminal = 'C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe',
@@ -181,6 +181,7 @@ try {
     if ($Suite.StartsWith('contracts')) { $header+="#define AZ03_CONTRACT_SUITE`r`n" }
     if ($Suite -eq 'feed') { $header+="#define AZ03_FEED_SUITE`r`n" }
     if ($Suite -eq 'h1') { $header+="#define AZ03_H1_SUITE`r`n" }
+    if ($Suite -eq 'ifvg') { $header+="#define AZ03_IFVG_SUITE`r`n" }
     if ($null -ne $demo) {
         $escapedRoot=$portable.Replace('\','\\')
         $header += "#define AZ03_DEMO_LOGIN `"$($demo.demo_binding.login)`"`r`n"+

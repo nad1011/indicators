@@ -24,7 +24,7 @@ struct AZEvidence
    AZOptionalNumber low,high,price,atr;
    AZOptionalText original_id;
    bool allowed;
-   AZEvidence() { allowed=false; }
+   AZEvidence() { id=""; kind=""; known_at=""; allowed=false; }
 };
 struct AZBar
 {
@@ -64,15 +64,19 @@ struct AZQuote
    AZEnvelope envelope; string id; long server_epoch; double bid,ask,spread;
    AZQuote() { envelope.kind="quote"; server_epoch=0; bid=0; ask=0; spread=0; }
 };
-struct AZSetup
+struct AZLiquidityLevel
 {
-   AZEnvelope envelope; string id,source,family,parent_ids[],priority,direction;
-   string original_times[],inversion_time,structure_id,region_ids[];
-   AZOptionalText fvg_time;
-   AZEvidence h1_evidence[],sweep_evidence[],region_evidence[],protection_evidence[];
-   double atr,stop,target;
-   AZSetup() { envelope.kind="setup"; atr=0; stop=0; target=0; }
+   string id,side; double price; long known_at,pivot_time,index,valid_until,range_first_open;
+   int observed_bars,internal_gaps;
+   AZLiquidityLevel() { id=""; side=""; price=0; known_at=0; pivot_time=0; index=0; valid_until=0;
+      range_first_open=0; observed_bars=0; internal_gaps=0; }
 };
+struct AZSweep
+{
+   bool present; AZLiquidityLevel level; long known_at,index; double low,high;
+   AZSweep() { present=false; known_at=0; index=0; low=0; high=0; }
+};
+struct AZSourceZone { string id,direction; double low,high; long known_at,index; AZSourceZone() { id=""; direction=""; low=0; high=0; known_at=0; index=0; } };
 // H1 typed observations retain original structure, clocks and exact ATR lineage.
 struct AZH1Zone
 {
@@ -99,6 +103,20 @@ struct AZH1Context
    AZH1Context() { observed_at=0; observed_hours=0; ema20=0; ema50=0;
       direction=""; dual_direction=""; slope_direction=""; }
 };
+struct AZIfvgEvidence
+{
+   AZSourceZone zone; AZSweep sweep; AZH1Context context;
+   AZEvidence origin,ifvg_region,sweep_region;
+};
+struct AZSetup
+{
+   AZEnvelope envelope; string id,source,family,parent_ids[],priority,direction;
+   string original_times[],inversion_time,structure_id,region_ids[];
+   AZOptionalText fvg_time;
+   AZEvidence h1_evidence[],sweep_evidence[],region_evidence[],protection_evidence[];
+   double atr,stop,target,entry; AZIfvgEvidence ifvg;
+   AZSetup() { envelope.kind="setup"; atr=0; stop=0; target=0; entry=0; }
+};
 struct AZH1Evidence
 {
    AZH1Zone active,pending,formation,previous_active,newest;
@@ -117,6 +135,7 @@ struct AZH1Checkpoint
 struct AZDecision
 {
    AZEnvelope envelope; string id,setup_id,stage,reason; bool allowed; AZEvidence evidence[]; AZH1Evidence h1;
+   string direction,reasons[]; long known_at,start,end; int observed_bars,internal_gaps;
    AZDecision() { envelope.kind="decision"; allowed=false; }
 };
 struct AZAccountSnapshot
@@ -176,6 +195,23 @@ struct AZFeedCheckpoint
    long next_revision_sequence,last_acknowledged_revision;
    AZFeedCheckpoint() { last_server_epoch=0; next_revision_sequence=1; last_acknowledged_revision=0; }
 };
+struct AZLiquidityCheckpoint
+{
+   bool configured,day_present,day_published,ambiguous;
+   string symbol,map_id,map_version; double tick_size,day_low,day_high;
+   long index,segment,first_open,day_start,day_end,day_last_close;
+   int day_observed,day_gaps; AZBar previous[];
+   AZLiquidityLevel levels[],published[]; AZSweep ifvg_long,ifvg_short,ob_long,ob_short;
+   AZLiquidityCheckpoint() { symbol=""; map_id=""; map_version=""; configured=false; day_present=false; day_published=false; ambiguous=false;
+      tick_size=0; day_low=0; day_high=0; index=-1; segment=0; first_open=0; day_start=0;
+      day_end=0; day_last_close=0; day_observed=0; day_gaps=0; }
+};
+struct AZIfvgCheckpoint
+{
+   bool configured; string symbol; double tick_size,ranges[]; long index,segment,context_floor;
+   AZBar previous[]; AZSourceZone zones[]; AZH1Context context;
+   AZIfvgCheckpoint() { symbol=""; configured=false; tick_size=0; index=-1; segment=0; context_floor=0; }
+};
 struct AZState
 {
    AZEnvelope envelope; string id;
@@ -183,6 +219,7 @@ struct AZState
    AZAttempt attempts[]; AZIntent intents[]; AZOptionalText last_event_id;
    AZFeedCheckpoint feed;
    AZH1Checkpoint h1;
+   AZLiquidityCheckpoint liquidity; AZIfvgCheckpoint ifvg;
    AZState() { envelope.kind="state"; }
 };
 struct AZHealth
