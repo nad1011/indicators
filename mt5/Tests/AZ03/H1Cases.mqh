@@ -116,6 +116,43 @@ string AZH1Snapshot(const AZState &state)
 }
 #include "H1ExpectedVectors.mqh"
 
+string AZH1CanonicalTestText(string text)
+{ StringReplace(text,"Z\"","+00:00\""); return text; }
+string AZH1MixedUTCCases()
+{
+   AZBar bars[]; string expected[],expected_ds[],expected_trend[],name;
+   double fast[],slow[];
+   for(int f=0;f<AZ_H1_FIXTURE_COUNT;f++)
+   { AZH1Vector(f,name,bars,expected,expected_ds,expected_trend,fast,slow);
+      if(name=="continuity_long") break; }
+   AZError error; CAZH1 engine; engine.Configure("NAS100",0.1,error);
+   AZDecision ds[]; bool seeded=name=="continuity_long" && ArraySize(bars)>17;
+   for(int i=0;i<=16 && seeded;i++) seeded=engine.Step(bars[i],ds,error);
+   AZState saved; engine.Save(saved,error);
+   seeded=seeded && saved.h1.context.pending.present;
+   bool matches[2]; matches[0]=false; matches[1]=false;
+   for(int variant=0;variant<2;variant++)
+   {
+      AZState mixed=saved;
+      if(variant==0) StringReplace(mixed.h1.previous[1].utc_close.value,"+00:00","Z");
+      else StringReplace(mixed.h1.context.pending.formation_bars[0].utc_close.value,"+00:00","Z");
+      CAZH1 restored; bool ok=seeded && restored.Restore(mixed,error);
+      // Compare every subsequent frozen decision/context, canonicalizing only
+      // test output clocks. Original evidence spellings and IDs remain intact.
+      for(int i=17;i<ArraySize(bars) && ok;i++)
+      {
+         AZH1Context c; ok=restored.Step(bars[i],ds,error) && restored.Context(c);
+         ok=ok && AZH1CanonicalTestText(AZH1ContextJSON(c))==expected[i] &&
+            AZH1CanonicalTestText(AZH1DecisionsJSON(ds))==expected_ds[i];
+      }
+      matches[variant]=ok;
+   }
+   AZAssert(matches[0],"h1_restore_mixed_utc_pending_contiguous_no_false_closure");
+   AZAssert(matches[1],"h1_restore_mixed_utc_formation_edges_compare_instants");
+   return "\"h1_mixed_utc_restore\":{\"contiguous_restart_matches\":"+AZH1Bool(matches[0])+
+      ",\"formation_restart_matches\":"+AZH1Bool(matches[1])+"}";
+}
+
 string AZH1GuardCases()
 {
    AZError error; AZBar first,second; AZH1Input(first,(long)D'2026.01.05',100,101,99,100);
@@ -220,6 +257,6 @@ string AZH1Cases()
       if(name=="recurring_closure") { continuous=events; restarted=resume_events; }
       delete resumed;
    }
-   return output+","+AZH1GuardCases()+",\"h1_continuous\":{\"events\":"+continuous+"},\"h1_restart\":{\"events\":"+restarted+"}";
+   return output+","+AZH1GuardCases()+","+AZH1MixedUTCCases()+",\"h1_continuous\":{\"events\":"+continuous+"},\"h1_restart\":{\"events\":"+restarted+"}";
 }
 #endif

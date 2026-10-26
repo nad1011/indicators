@@ -167,7 +167,7 @@ private:
       int prior_count=ArraySize(m_state.previous); long clock=AZH1Epoch(bar.utc_close.value);
       double previous=prior_count>0 ? m_state.previous[prior_count-1].close : bar.open;
       AZH1Closure closure;
-      if(prior_count>0 && m_state.previous[prior_count-1].utc_close.value!=bar.utc_open.value)
+      if(prior_count>0 && AZH1Epoch(m_state.previous[prior_count-1].utc_close.value)!=AZH1Epoch(bar.utc_open.value))
       {
          closure.present=true; closure.start=AZH1Epoch(m_state.previous[prior_count-1].utc_close.value);
          closure.end=AZH1Epoch(bar.utc_open.value); closure.known_at=clock;
@@ -305,7 +305,7 @@ private:
          AZH1ATRText(z.middle_atr_sum,z.middle_atr_scale,z.middle_atr_places)) return false;
       string id; if(!AZH1ZoneId(z.direction,z.formation_known_at,id,error) || id!=z.id) return false;
       for(int i=0;i<3;i++) if(!AZH1BarValid(z.formation_bars[i],state.symbol) ||
-         (i>0 && z.formation_bars[i-1].utc_close.value!=z.formation_bars[i].utc_open.value)) return false;
+         (i>0 && AZH1Epoch(z.formation_bars[i-1].utc_close.value)!=AZH1Epoch(z.formation_bars[i].utc_open.value))) return false;
       if(AZH1Epoch(z.formation_bars[2].utc_close.value)!=z.formation_known_at) return false;
       if(z.respected && (!AZH1BarValid(z.respect_bar,state.symbol) ||
          AZH1Epoch(z.respect_bar.utc_close.value)!=z.respect_known_at ||

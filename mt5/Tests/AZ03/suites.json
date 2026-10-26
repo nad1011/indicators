@@ -3,5 +3,5 @@
   "smoke-red": {"case_count": 1, "expected_failures": 1},
   "contracts": {"case_count": 93, "expected_failures": 0},
   "feed": {"case_count": 72, "expected_failures": 0},
-  "h1": {"case_count": 116, "expected_failures": 0}
+  "h1": {"case_count": 118, "expected_failures": 0}
 }

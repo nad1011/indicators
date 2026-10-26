@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -117,6 +118,47 @@ def test_h1_checkpoint_contract_keeps_exact_lineage_and_rejects_missing_fields()
         validate_record(value, "state")
 
 
+def test_warmup_formation_decision_contract_preserves_absent_atr_and_real_zero(tmp_path):
+    # Requiring a numeric ATR string loses real atr_warmup evidence; coercing
+    # absence to "0" invents a measured ATR. Exercise the complete wire record.
+    from test_az03_native_contracts import broker_bar, event
+
+    from az03_native.contracts import validate_record
+    from az03_native.fixtures import export_h1_vectors
+
+    vectors = export_h1_vectors(FROZEN, tmp_path / "vectors")
+    frozen = next(d for case in vectors["cases"].values() for d in case["decisions"]
+                  if d["reason"] == "atr_warmup")
+    zone = dict(frozen["evidence"]["formation"])
+    assert zone["middle_prior_atr_exact"] is None
+    zone.pop("rule")  # Frozen rule metadata is not a typed zone wire field.
+    bars = []
+    for index, bar in enumerate(zone["formation_bars"]):
+        bars.append({**broker_bar(), "id": f"warmup-source-{index}", "timeframe": "H1",
+                     "time_basis": "utc", "utc": bar["close_time"],
+                     "utc_open": bar["open_time"], "utc_close": bar["close_time"],
+                     "server_open": int(datetime.fromisoformat(bar["open_time"]).timestamp()),
+                     "server_close": int(datetime.fromisoformat(bar["close_time"]).timestamp()),
+                     **{key: bar[key] for key in ("open", "high", "low", "close")}})
+    zone.update(formation_bars=bars, respect_bar=None, middle_atr_sum="0",
+                middle_atr_scale=1, middle_atr_places=0)
+    record = {key: event()[key] for key in ("version", "binding", "time_basis")}
+    record.update(kind="decision", id="warmup-decision", setup_id=zone["id"],
+                  utc=frozen["known_at"], stage=frozen["stage"], allowed=frozen["allowed"],
+                  reason=frozen["reason"], evidence=[],
+                  h1=dict(active=None, pending=None, formation=zone, previous_active=None,
+                          newest=None, closure=None, touch=None))
+    actual = validate_record(json.loads(json.dumps(record)), "decision")
+    assert actual["h1"]["formation"]["middle_prior_atr_exact"] is None
+    assert actual["h1"]["formation"]["id"] == frozen["evidence"]["formation"]["id"]
+    zone["middle_prior_atr_exact"] = "0"
+    assert validate_record(record, "decision")["h1"]["formation"]["middle_prior_atr_exact"] == "0"
+    for invalid in ("", "bad1", "1bad", "0\n", 0):
+        zone["middle_prior_atr_exact"] = invalid
+        with pytest.raises(ValueError):
+            validate_record(record, "decision")
+
+
 @pytest.mark.skipif(os.environ.get("AZ03_NATIVE_INTEGRATION") != "1",
                     reason="opt-in authorized private DEMO native test")
 def test_native_h1_timelines_and_midpoint_restart():
@@ -134,3 +176,6 @@ def test_native_h1_timelines_and_midpoint_restart():
     assert summary["cases"]["h1_restart"]["events"] == (
         summary["cases"]["h1_continuous"]["events"]
     )
+    assert summary["cases"]["h1_mixed_utc_restore"] == {
+        "contiguous_restart_matches": True, "formation_restart_matches": True,
+    }

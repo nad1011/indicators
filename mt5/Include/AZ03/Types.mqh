@@ -76,6 +76,7 @@ struct AZSetup
 // H1 typed observations retain original structure, clocks and exact ATR lineage.
 struct AZH1Zone
 {
+   // Empty exact ATR means unavailable (wire null); "0" is measured zero ATR.
    bool present,respected; string id,direction,middle_prior_atr_exact;
    double low,high,far_edge,near_edge; long formation_known_at,respect_known_at,middle_atr_sum;
    int middle_atr_scale,middle_atr_places;
