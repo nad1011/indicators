@@ -133,6 +133,26 @@ struct AZS04Evidence
       buffer_atr=0; tick_size=0; structure_id=""; structure_kind=""; evidence_id=""; campaign_policy="";
       structure_known_at=0; broken_at=0; protected_at=0; campaign_known_at=0; broken=0; protected_price=0; }
 };
+struct AZProtectPivot
+{
+   string id,side; double price,center_low,center_high; long index,formed_at,known_at,center_open;
+   AZProtectPivot() { id=""; side=""; price=0; center_low=0; center_high=0; index=0; formed_at=0; known_at=0; center_open=0; }
+};
+struct AZProtectionEvidence
+{
+   bool present; double low,high; long first_open,known_at; AZProtectPivot pivot;
+   AZProtectionEvidence() { present=false; low=0; high=0; first_open=0; known_at=0; }
+};
+struct AZOpeningRange
+{
+   string id; long start,known_at,low_at,high_at; double low,high;
+   AZOpeningRange() { id=""; start=0; known_at=0; low_at=0; high_at=0; low=0; high=0; }
+};
+struct AZSharedEvidence
+{
+   string family,parent_id,regional_mode; AZProtectionEvidence protection;
+   AZSharedEvidence() { family=""; parent_id=""; regional_mode="union"; }
+};
 struct AZSetup
 {
    // Empty priority/structure_id encode wire null until their original source stages assign them.
@@ -141,6 +161,7 @@ struct AZSetup
    AZOptionalText fvg_time;
    AZEvidence h1_evidence[],sweep_evidence[],region_evidence[],protection_evidence[];
    double atr,stop,target,entry; AZIfvgEvidence ifvg; AZOBEvidence ob; AZS04Evidence s04;
+   AZOpeningRange opening; AZSharedEvidence shared;
    AZSetup() { envelope.kind="setup"; id=""; source=""; family=""; priority=""; direction=""; inversion_time=""; structure_id=""; atr=0; stop=0; target=0; entry=0; }
 };
 struct AZH1Evidence
@@ -162,8 +183,12 @@ struct AZDecision
 {
    AZEnvelope envelope; string id,setup_id,stage,reason; bool allowed; AZEvidence evidence[]; AZH1Evidence h1;
    AZOBEvidence ob; AZSweep raw_sweep;
+   string stream,parent_id,source_family,selected_id; bool gate_enabled,fresh,aligned;
+   AZH1Context trend; AZOpeningRange opening; AZProtectionEvidence protection;
+   AZProtectPivot pivot,consumed[];
    string direction,reasons[]; long known_at,start,end; int observed_bars,internal_gaps;
-   AZDecision() { envelope.kind="decision"; allowed=false; }
+   AZDecision() { envelope.kind="decision"; id=""; setup_id=""; stage=""; reason=""; direction=""; known_at=0; start=0; end=0;
+      observed_bars=0; internal_gaps=0; allowed=false; stream=""; parent_id=""; source_family=""; selected_id=""; gate_enabled=false; fresh=false; aligned=false; }
 };
 struct AZAccountSnapshot
 {
@@ -247,6 +272,22 @@ struct AZOBCheckpoint
    AZOBEvidence zones[]; AZSweep sweeps[]; AZOBUsed used[]; AZH1Context context;
    AZOBCheckpoint() { configured=false; symbol=""; tick_size=0; index=-1; segment=0; decimal_places=0; }
 };
+struct AZOpeningWindow
+{
+   int phase,count; AZOpeningRange range;
+   AZOpeningWindow() { phase=0; count=0; }
+};
+struct AZOpeningCheckpoint
+{
+   long day,last_close; double ranges[]; AZOpeningWindow windows[3];
+   AZOpeningCheckpoint() { day=0; last_close=0; }
+};
+struct AZStrategyCheckpoint
+{
+   bool configured; AZSymbolSpec spec; AZClockMap map; long index,segment;
+   AZBar history[]; AZOpeningCheckpoint opening; AZProtectPivot pivots[]; AZSetup selected[];
+   AZStrategyCheckpoint() { configured=false; index=-1; segment=0; }
+};
 struct AZState
 {
    AZEnvelope envelope; string id;
@@ -255,6 +296,7 @@ struct AZState
    AZFeedCheckpoint feed;
    AZH1Checkpoint h1;
    AZLiquidityCheckpoint liquidity; AZIfvgCheckpoint ifvg; AZOBCheckpoint order_block;
+   AZStrategyCheckpoint strategy;
    AZState() { envelope.kind="state"; }
 };
 struct AZHealth

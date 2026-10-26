@@ -164,6 +164,8 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             return {"accepted": False}
         if ("#define AZ03_ORDER_BLOCK_SUITE" in header.splitlines()) != (suite == "order_block"):
             return {"accepted": False}
+        if ("#define AZ03_STRATEGY_SUITE" in header.splitlines()) != (suite == "strategy"):
+            return {"accepted": False}
         artifacts = evidence["artifacts"]
         if (not {"summary", "journal", "compile_log", "binary", "terminal_binary",
                  "compiler_binary"}.issubset(artifacts)

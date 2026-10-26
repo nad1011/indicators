@@ -984,6 +984,12 @@
         },
         "source_context": {
           "$ref": "#/$defs/h1_context"
+        },
+        "opening": {
+          "$ref": "#/$defs/opening_source_evidence"
+        },
+        "shared": {
+          "$ref": "#/$defs/shared_source_evidence"
         }
       },
       "required": [
@@ -3921,6 +3927,403 @@
         "sweeps",
         "used",
         "context"
+      ],
+      "additionalProperties": false
+    },
+    "opening_range": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "start": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "low": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "low_level": {
+          "type": "object",
+          "properties": {
+            "price": {
+              "type": "number"
+            },
+            "formed_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            "known_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "price",
+            "formed_at",
+            "known_at"
+          ],
+          "additionalProperties": false
+        },
+        "high_level": {
+          "type": "object",
+          "properties": {
+            "price": {
+              "type": "number"
+            },
+            "formed_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            "known_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "price",
+            "formed_at",
+            "known_at"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "start",
+        "known_at",
+        "low",
+        "high",
+        "low_level",
+        "high_level"
+      ],
+      "additionalProperties": false
+    },
+    "opening_structure": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "const": "completed_session_range_break_or_rejection"
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "broken": {
+          "type": "object",
+          "properties": {
+            "price": {
+              "type": "number"
+            },
+            "formed_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            "known_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "price",
+            "formed_at",
+            "known_at"
+          ],
+          "additionalProperties": false
+        },
+        "protected": {
+          "type": "object",
+          "properties": {
+            "price": {
+              "type": "number"
+            },
+            "formed_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            "known_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "price",
+            "formed_at",
+            "known_at"
+          ],
+          "additionalProperties": false
+        },
+        "atr": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "direction",
+        "known_at",
+        "broken",
+        "protected",
+        "atr"
+      ],
+      "additionalProperties": false
+    },
+    "trend_context": {
+      "type": "object",
+      "properties": {
+        "observed_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "structure_known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "dual_direction": {
+          "anyOf": [
+            {
+              "enum": [
+                "long",
+                "short"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "slope_direction": {
+          "anyOf": [
+            {
+              "enum": [
+                "long",
+                "short"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ema20": {
+          "type": "number"
+        },
+        "ema50": {
+          "type": "number"
+        },
+        "observed_hours": {
+          "type": "integer"
+        },
+        "context_kind": {
+          "const": "observed_h1_ema_trend"
+        }
+      },
+      "required": [
+        "observed_at",
+        "structure_known_at",
+        "dual_direction",
+        "slope_direction",
+        "ema20",
+        "ema50",
+        "observed_hours",
+        "context_kind"
+      ],
+      "additionalProperties": false
+    },
+    "m5_protective_pivot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "side": {
+          "enum": [
+            "low",
+            "high"
+          ]
+        },
+        "price": {
+          "type": "number"
+        },
+        "pivot_time": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "formed_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "center_open": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "center_low": {
+          "type": "number"
+        },
+        "center_high": {
+          "type": "number"
+        },
+        "timeframe": {
+          "const": "M5"
+        }
+      },
+      "required": [
+        "id",
+        "side",
+        "price",
+        "pivot_time",
+        "known_at",
+        "index",
+        "formed_at",
+        "center_open",
+        "center_low",
+        "center_high",
+        "timeframe"
+      ],
+      "additionalProperties": false
+    },
+    "m5_protection": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "const": "m5_center_to_source"
+        },
+        "low": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "first_open": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "pivot": {
+          "$ref": "#/$defs/m5_protective_pivot"
+        }
+      },
+      "required": [
+        "name",
+        "low",
+        "high",
+        "first_open",
+        "known_at",
+        "pivot"
+      ],
+      "additionalProperties": false
+    },
+    "opening_source_evidence": {
+      "type": "object",
+      "properties": {
+        "range": {
+          "$ref": "#/$defs/opening_range"
+        },
+        "structure": {
+          "$ref": "#/$defs/opening_structure"
+        },
+        "trend": {
+          "$ref": "#/$defs/trend_context"
+        },
+        "regional": {
+          "$ref": "#/$defs/s04_source_region"
+        },
+        "campaign_evidence": {
+          "$ref": "#/$defs/s04_campaign_evidence"
+        }
+      },
+      "required": [
+        "range",
+        "structure",
+        "trend",
+        "regional",
+        "campaign_evidence"
+      ],
+      "additionalProperties": false
+    },
+    "shared_source_evidence": {
+      "type": "object",
+      "properties": {
+        "source_family": {
+          "enum": [
+            "s04",
+            "opening"
+          ]
+        },
+        "shared_parent_setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "regional_mode": {
+          "enum": [
+            "union",
+            "m5_protective_full_leg"
+          ]
+        },
+        "m5_protection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/m5_protection"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "source_family",
+        "shared_parent_setup_id",
+        "regional_mode",
+        "m5_protection"
       ],
       "additionalProperties": false
     }

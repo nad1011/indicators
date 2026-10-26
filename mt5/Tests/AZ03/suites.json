@@ -23,6 +23,10 @@
     "case_count": 253,
     "expected_failures": 0
   },
+  "strategy": {
+    "case_count": 537,
+    "expected_failures": 0
+  },
   "order_block": {
     "case_count": 431,
     "expected_failures": 0
