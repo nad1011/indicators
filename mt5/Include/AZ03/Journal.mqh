@@ -54,6 +54,18 @@ bool AZJournalStateValid(const AZState &state,const AZBinding &binding,AZError &
          return AZFail(error,"journal_position","position original setup/binding unavailable");
       for(int j=0;j<i;j++) if(state.positions[j].ticket==p.ticket) return AZFail(error,"journal_position","duplicate broker ticket");
    }
+   for(int i=0;i<ArraySize(state.manual);i++)
+   {
+      AZManualRecord r=state.manual[i]; AZManualConsent c=r.consent;
+      if(!AZBindingSame(c.envelope.binding,binding) || !c.confirmed || StringLen(c.id)==0 || !AZDecimalID(c.ticket) ||
+         !AZDecimalID(c.identifier) || !AZDecimalID(c.magic) || c.magic==binding.magic || c.symbol!=binding.symbol ||
+         (c.direction!="long" && c.direction!="short") || c.lots<=0 || c.entry<=0 || c.initial_stop<=0 || c.original_atr<=0 ||
+         c.original_tick_size<=0 || r.expected_stop<=0 || c.target<0 || r.adopted_server<=0 || r.managed_close<r.adopted_server ||
+         (r.status!="watching" && r.status!="be_set" && r.status!="released" && r.status!="blocked") ||
+         (r.amendment_phase=="unknown" && (StringLen(r.amendment_id)==0 || r.pending_sl<=0 || r.amendment_close<=0)))
+         return AZFail(error,"journal_manual_consent","invalid explicit manual identity/original risk or unresolved amendment");
+      for(int j=0;j<i;j++) if(state.manual[j].consent.id==c.id) return AZFail(error,"journal_manual_consent","duplicate manual consent ID");
+   }
    for(int i=0;i<ArraySize(state.consumed_regions);i++)
    {
       AZConsumedRegion r=state.consumed_regions[i];

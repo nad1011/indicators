@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester')][string]$Suite,
+    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester','management')][string]$Suite,
     [Parameter(Mandatory=$true)][string]$RunRoot,
     [string]$MetaEditor = 'C:\Program Files\Five Percent Online MetaTrader 5\MetaEditor64.exe',
     [string]$Terminal = 'C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe',
@@ -225,6 +225,7 @@ try {
         $header+="#define AZ03_EXECUTION_TESTER`r`n#define AZ03_TEST_SYMBOL `"$testSymbol`"`r`n"
         $header+="#define AZ03_EXECUTION_MANIFEST_HASH `"$($executionManifest.sha256)`"`r`n"
     }
+    if ($Suite -eq 'management') { $header+="#define AZ03_MANAGEMENT_SUITE`r`n" }
     if ($Suite -eq 'execution') { $header+="#define AZ03_EXECUTION_SUITE`r`n" }
     if ($Suite -eq 'risk') { $header+="#define AZ03_RISK_SUITE`r`n" }
     if ($Suite -eq 'replay') {
@@ -378,7 +379,7 @@ ShutdownTerminal=1
     Copy-Item -LiteralPath $journal[0].FullName -Destination $journalSnapshot
     $replayArtifacts=Retain-Replay
     $stateArtifacts=@{}
-    if ($Suite -in @('state','execution','execution_tester')) {
+    if ($Suite -in @('state','execution','execution_tester','management')) {
         $stateDirectory=Join-Path $run 'state'
         New-Item -ItemType Directory -Path $stateDirectory|Out-Null
         foreach ($file in @(Get-ChildItem -LiteralPath $common -Recurse -File)) {
@@ -432,7 +433,7 @@ ShutdownTerminal=1
     $evidence['evaluation_data_roots']=$evaluationRoots
     $evidence['invoked_private_terminal_pids']=$invokedPids
     $evidence['remaining_private_agent_count']=$remainingAgents.Count
-    if ($Suite -in @('execution','execution_tester')) { $evidence['execution_artifacts']=$stateArtifacts }
+    if ($Suite -in @('execution','execution_tester','management')) { $evidence['execution_artifacts']=$stateArtifacts }
     if ($ExecutionTestTrading) {
         $evidence['execution_mode']='custom-real-ticks-v1'; $evidence['tick_model']=4; $evidence['custom_symbol']=$testSymbol
         $evidence['execution_manifest']=Artifact (Join-Path $stateDirectory 'execution-capability.txt')

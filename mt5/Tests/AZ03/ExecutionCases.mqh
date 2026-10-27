@@ -105,6 +105,11 @@ void AZExecutionReconciliationCases()
       }
       broker.refresh_uptime=mode==12;
       CAZExecutor executor(GetPointer(broker),GetPointer(journal),GetPointer(shared)); executor.SetReadiness(ready,broker.history.from_server);
+      if(mode==5)
+      {
+         AZBEPolicy policy; policy.binding=binding; policy.id="execution-be-zero-reserve"; policy.source_id="explicit-fixture-config"; policy.version="v1";
+         policy.reserve_per_lot.present=true; policy.reserve_per_lot.value=0; executor.SetBEPolicy(policy);
+      }
       AZDecision decision; AZEvent events[]; datetime now=(datetime)AZH1Epoch(setup.inversion_time);
       if(mode==10 || mode==11)
       { bool denied=!executor.Enter(setup,now,decision,error); AZAssert(denied && broker.sends==0,mode==10 ? "entry_cash_mismatch_denied" : "entry_manual_volume_mismatch_denied"); continue; }
@@ -188,7 +193,7 @@ void AZExecutionReconciliationCases()
          broker.account.balance+=1; broker.account.equity+=1;
          broker.account.entry_ready=false; broker.account.entry_error.code="unsupported_manual_entry_valuation";
          broker.account.quote.bid=1020; broker.account.quote.ask=1021; broker.account.positions[0].quote=broker.account.quote;
-         AZSealSnapshot(broker.account,error); shared.value.positions[0].prior_above_one=true; shared.value.positions[0].be_armed=true;
+         AZSealSnapshot(broker.account,error); shared.value.positions[0].prior_above_one=true; shared.value.positions[0].be_armed=true; shared.value.positions[0].be_signal_close=broker.account.server_epoch;
          AZBrokerHistory retained=broker.history; broker.history.orders[0].magic="0"; AZRiskSealHistory(broker.history);
          AZAssert(!executor.Amend("901",1000,1112.5,error) && broker.sends==1,"amend_requires_fresh_owned_native_history");
          broker.history=retained;
@@ -355,14 +360,34 @@ CAZNativeBroker az_execution_native;
 AZBrokerHistory az_execution_anchor; AZExecutionEconomics az_execution_policies[];
 int az_execution_snapshots=0,az_execution_histories=0,az_execution_owned=0;
 int az_execution_phase=0,az_execution_ticks=0; bool az_execution_enabled=false; int az_execution_calls=0;
+int az_sltp_checks=0,az_sltp_invalid=0,az_sltp_valid=0,az_sltp_unchanged=0;
+long az_sltp_stops=-1,az_sltp_freeze=-1;
 int az_execution_waits=0,az_execution_enters=0,az_execution_margin_denials=0,az_execution_reconcile_callbacks=0;
 CAZMutableState az_execution_shared; CAZOwnership az_execution_owner; CAZJournal az_execution_journal;
 CAZExecutor *az_execution_executor=NULL; AZSetup az_execution_setup; bool az_execution_wait_valid=true;
+void AZNativeSLTPCheckCases()
+{
+   ulong ticket=PositionGetTicket(0); double saved_sl=PositionGetDouble(POSITION_SL),saved_tp=PositionGetDouble(POSITION_TP);
+   MqlTick quote; SymbolInfoTick(_Symbol,quote);
+   SymbolInfoInteger(_Symbol,SYMBOL_TRADE_STOPS_LEVEL,az_sltp_stops); SymbolInfoInteger(_Symbol,SYMBOL_TRADE_FREEZE_LEVEL,az_sltp_freeze);
+   MqlTradeRequest request; MqlTradeCheckResult result; AZError error; ZeroMemory(request); ZeroMemory(result);
+   request.action=TRADE_ACTION_SLTP; request.position=ticket; request.symbol=_Symbol; request.magic=9401; request.tp=saved_tp; request.sl=quote.bid;
+   az_sltp_checks++; az_execution_calls++;
+   bool denied=!az_execution_native.Check(request,result,error) && error.code=="broker_sltp_freeze_or_stops";
+   if(denied) az_sltp_invalid++; AZAssert(denied,"native_sltp_at_market_denied_by_current_minimum");
+   double tick=SymbolInfoDouble(_Symbol,SYMBOL_TRADE_TICK_SIZE);
+   request.sl=NormalizeDouble(quote.bid-tick,(int)SymbolInfoInteger(_Symbol,SYMBOL_DIGITS));
+   az_sltp_checks++; az_execution_calls++;
+   bool checked=az_execution_native.Check(request,result,error) && (result.retcode==0 || result.retcode==TRADE_RETCODE_DONE);
+   if(checked) az_sltp_valid++; AZAssert(checked,"native_sltp_exact_tick_OrderCheck_only");
+   bool unchanged=PositionSelectByTicket(ticket) && PositionGetDouble(POSITION_SL)==saved_sl && PositionGetDouble(POSITION_TP)==saved_tp;
+   if(unchanged) az_sltp_unchanged++; AZAssert(unchanged,"native_sltp_checks_preserve_actual_server_protection");
+}
 void AZExecutionTesterSummary()
 {
    string root=AZStateRoot(); int h=FileOpen(root+"native_summary.json",FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON,0,CP_UTF8);
    if(h==INVALID_HANDLE) { TesterStop(); return; }
-   FileWriteString(h,StringFormat("{\"nonce\":\"%s\",\"binding\":\"%s\",\"execution_context\":\"tester\",\"failed\":%d,\"case_count\":%d,\"cases\":{\"actual_native_version\":%d,\"native_execution\":{\"passed\":%s,\"completed_exits\":%d,\"direct_api_calls\":%d,\"snapshot_probes\":%d,\"history_probes\":%d,\"executor_positions\":%d,\"hedge_mode\":%d,\"history_waits\":%d,\"executor_enter_count\":%d,\"executor_margin_denials\":%d,\"executor_reconcile_callbacks\":%d}}}",AZ03_RUN_NONCE,root,az_failures,az_assertions,(int)TerminalInfoInteger(TERMINAL_BUILD),az_failures==0 ? "true" : "false",az_execution_phase,az_execution_calls,az_execution_snapshots,az_execution_histories,az_execution_owned,(int)AccountInfoInteger(ACCOUNT_MARGIN_MODE),az_execution_waits,az_execution_enters,az_execution_margin_denials,az_execution_reconcile_callbacks));
+   FileWriteString(h,StringFormat("{\"nonce\":\"%s\",\"binding\":\"%s\",\"execution_context\":\"tester\",\"failed\":%d,\"case_count\":%d,\"cases\":{\"actual_native_version\":%d,\"native_execution\":{\"passed\":%s,\"completed_exits\":%d,\"direct_api_calls\":%d,\"snapshot_probes\":%d,\"history_probes\":%d,\"executor_positions\":%d,\"hedge_mode\":%d,\"history_waits\":%d,\"executor_enter_count\":%d,\"executor_margin_denials\":%d,\"executor_reconcile_callbacks\":%d},\"native_sltp_guards\":{\"checks\":%d,\"invalid_denied\":%d,\"valid_checks\":%d,\"protection_unchanged\":%d,\"stops_level\":%d,\"freeze_level\":%d}}}",AZ03_RUN_NONCE,root,az_failures,az_assertions,(int)TerminalInfoInteger(TERMINAL_BUILD),az_failures==0 ? "true" : "false",az_execution_phase,az_execution_calls,az_execution_snapshots,az_execution_histories,az_execution_owned,(int)AccountInfoInteger(ACCOUNT_MARGIN_MODE),az_execution_waits,az_execution_enters,az_execution_margin_denials,az_execution_reconcile_callbacks,az_sltp_checks,az_sltp_invalid,az_sltp_valid,az_sltp_unchanged,(int)az_sltp_stops,(int)az_sltp_freeze));
    FileFlush(h); FileClose(h); Print("AZ03 NATIVE COMPLETE nonce=",AZ03_RUN_NONCE," failed=",az_failures);
    if(CheckPointer(az_execution_executor)==POINTER_DYNAMIC) { delete az_execution_executor; az_execution_executor=NULL; }
    TesterStop();
@@ -553,7 +578,7 @@ void AZExecutionTesterTick()
    bool sent=az_execution_native.Send(request,result,error); az_execution_calls+=2;
    AZAssert(sent && result.retcode==TRADE_RETCODE_DONE && result.deal>0,"actual_native_OrderSend_simulated_fill");
    AZAssert(PositionsTotal()==1 && PositionGetTicket(0)>0 && PositionGetDouble(POSITION_SL)==request.sl && PositionGetDouble(POSITION_TP)==request.tp,"native_initial_fill_has_server_protection");
-   if(sent) AZNativeLedgerCase(1,true);
+   if(sent) { AZNativeSLTPCheckCases(); AZNativeLedgerCase(1,true); }
    az_execution_phase++;
    if(!sent) AZExecutionTesterSummary();
 }

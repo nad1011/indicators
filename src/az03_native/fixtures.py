@@ -201,6 +201,8 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             return {"accepted": False}
         if ("#define AZ03_EXECUTION_SUITE" in header.splitlines()) != (suite == "execution"):
             return {"accepted": False}
+        if ("#define AZ03_MANAGEMENT_SUITE" in header.splitlines()) != (suite == "management"):
+            return {"accepted": False}
         tester_lane = suite == "execution_tester"
         if ("#define AZ03_EXECUTION_TESTER" in header.splitlines()) != tester_lane:
             return {"accepted": False}
@@ -265,7 +267,7 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             if (helper["nonce"] != invocation_nonce or helper["helper_refused"] is not True
                     or helper["helper_pid"] != evidence["state_helper_pid"]):
                 return {"accepted": False}
-        if suite in ("execution", "execution_tester"):
+        if suite in ("execution", "execution_tester", "management"):
             execution_artifacts = evidence["execution_artifacts"]
             if ("native_summary.json" not in execution_artifacts
                     or evidence["protected_before"] != evidence["protected_after"]):
@@ -279,6 +281,10 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
                     or observed["equity_changed_during_save"]["send_count"] != 0
                     or observed["two_disjoint_fills"]["position_count"] != 2
                     or observed["execution_guards"]["passed"] is not True):
+                return {"accepted": False}
+        if suite == "management":
+            observed = summary["cases"]
+            if not validate_management_cases(observed):
                 return {"accepted": False}
         if suite == "execution_tester":
             ticks = evidence["execution_artifacts"]["execution-ticks.bin"]
@@ -302,9 +308,13 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
                     or (f'#define AZ03_EXECUTION_MANIFEST_HASH "{manifest["sha256"]}"'
                         not in header.splitlines())
                     or native_execution != {"passed": True, "completed_exits": 2,
-                        "direct_api_calls": 8, "snapshot_probes": 8, "history_probes": 7,
+                        "direct_api_calls": 12, "snapshot_probes": 8, "history_probes": 7,
                         "executor_positions": 1, "hedge_mode": 2, "executor_enter_count": 2,
                         "executor_margin_denials": 1}):
+                return {"accepted": False}
+            if summary["cases"]["native_sltp_guards"] != {
+                    "checks": 4, "invalid_denied": 2, "valid_checks": 2,
+                    "protection_unchanged": 2, "stops_level": 0, "freeze_level": 0}:
                 return {"accepted": False}
             config = evidence["tester_config"]
             if hashlib.sha256(Path(config["path"]).read_bytes()).hexdigest() != config["sha256"]:
@@ -566,3 +576,13 @@ def validate_execution_ticks(data):
         if row != (stamp, stamp * 1000, bid, bid + 0.02, bid):
             return False
     return True
+
+
+def validate_management_cases(cases):
+    try:
+        return (cases["one_r_without_sweep"]["amendments"] == []
+                and cases["two_position_be"]["amended_position_ids"] == ["901"]
+                and cases["manual_be"]["request_actions"] == ["TRADE_ACTION_SLTP"]
+                and cases["management_guards"]["passed"] is True)
+    except (KeyError, TypeError):
+        return False

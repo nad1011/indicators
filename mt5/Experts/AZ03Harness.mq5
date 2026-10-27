@@ -132,6 +132,7 @@ void OnStart()
 #include "StateCases.mqh"
 #include "RiskCases.mqh"
 #include "ExecutionCases.mqh"
+#include "ManagementCases.mqh"
 int OnInit()
 {
    const string binding = "AZ03-Test/" + AZ03_RUN_NONCE + "/";
@@ -181,6 +182,9 @@ int OnInit()
 #endif
 #ifdef AZ03_EXECUTION_SUITE
    extra_cases=","+AZExecutionCases();
+#endif
+#ifdef AZ03_MANAGEMENT_SUITE
+   extra_cases=","+AZManagementCases();
 #endif
 #ifdef AZ03_EXECUTION_TESTER
    if(AZExecutionTesterInit()) return INIT_SUCCEEDED;

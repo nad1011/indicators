@@ -3,6 +3,7 @@
 #include "Types.mqh"
 #include "Ownership.mqh"
 #include "Clock.mqh"
+#include "Numeric.mqh"
 class IAZBroker
 {
 public:
@@ -13,6 +14,10 @@ public:
    virtual bool Check(const MqlTradeRequest &request,MqlTradeCheckResult &result,AZError &error)=0;
    virtual bool Send(const MqlTradeRequest &request,MqlTradeResult &result,AZError &error)=0;
    virtual bool History(datetime from,datetime until,AZBrokerHistory &history,AZError &error)=0;
+   virtual bool CheckManual(const AZManualRecord &record,const MqlTradeRequest &request,MqlTradeCheckResult &result,AZError &error)
+   { return AZFail(error,"manual_adapter_disabled","explicit consent-backed SLTP adapter required"); }
+   virtual bool SendManual(const AZManualRecord &record,const MqlTradeRequest &request,MqlTradeResult &result,AZError &error)
+   { return AZFail(error,"manual_adapter_disabled","explicit consent-backed SLTP adapter required"); }
 };
 bool AZPositive(const double value) { return MathIsValidNumber(value) && value>0; }
 bool AZNonnegative(const double value) { return MathIsValidNumber(value) && value>=0; }
@@ -22,6 +27,23 @@ string AZServerDay(const long epoch)
 { MqlDateTime t; if(epoch<=0 || !TimeToStruct((datetime)epoch,t)) return ""; return StringFormat("%04d-%02d-%02d",t.year,t.mon,t.day); }
 long AZServerMidnight(const long epoch)
 { MqlDateTime t; if(epoch<=0 || !TimeToStruct((datetime)epoch,t)) return 0; t.hour=0; t.min=0; t.sec=0; return (long)StructToTime(t); }
+bool AZBEPolicyValid(const AZBEPolicy &p,const AZBinding &binding)
+{ return AZBindingSame(p.binding,binding) && StringLen(p.id)>0 && StringLen(p.source_id)>0 && StringLen(p.version)>0 &&
+   p.reserve_per_lot.present && AZNonnegative(p.reserve_per_lot.value); }
+bool AZManualSelectionSame(const AZManualRecord &r,const AZBrokerPosition &p,const double stop)
+{
+   AZManualConsent c=r.consent;
+   return c.ticket==p.ticket && c.identifier==p.identifier && c.symbol==p.symbol && c.magic==p.magic && c.direction==p.direction &&
+      c.lots==p.lots && c.entry==p.entry && stop==p.stop && c.target==p.target;
+}
+bool AZManualRequestValid(const AZManualRecord &r,const AZBinding &binding,const AZBrokerPosition &live,const MqlTradeRequest &request)
+{
+   return AZBindingSame(r.consent.envelope.binding,binding) && r.consent.confirmed && r.consent.magic!=binding.magic &&
+      r.status=="watching" && r.amendment_phase=="unknown" && r.amendment_id==request.comment &&
+      AZManualSelectionSame(r,live,r.expected_stop) && request.action==TRADE_ACTION_SLTP && request.position_by==0 && request.volume==0 &&
+      request.order==0 && request.price==0 && request.position==(ulong)StringToInteger(r.consent.ticket) &&
+      request.magic==(ulong)StringToInteger(r.consent.magic) && request.symbol==binding.symbol && request.sl==r.pending_sl && request.tp==r.consent.target;
+}
 bool AZEconomicsValid(const AZExecutionEconomics &e,const long epoch)
 {
    return StringLen(e.id)>0 && StringLen(e.source_id)>0 && StringLen(e.symbol)>0 &&
@@ -200,6 +222,30 @@ private:
 #ifdef AZ03_EXECUTION_TESTER
       if(m_tester && symbol!=AZ03_TEST_SYMBOL) return AZFail(error,"tester_symbol_rejected","only the nonce-bound custom symbol is executable");
 #endif
+      return true;
+   }
+   bool ManualRequest(const AZManualRecord &record,const MqlTradeRequest &request,AZError &error)
+   {
+      if(!AllowedSymbol(request.symbol,error)) return false;
+      AZAccountSnapshot a; if(!Snapshot(a,error) || !AZSnapshotValid(a,error)) return false;
+      int matches=0; for(int i=0;i<ArraySize(a.positions);i++) if(AZManualRequestValid(record,m_binding,a.positions[i],request)) matches++;
+      if(matches==1) return true;
+      return AZFail(error,"manual_request_rejected","exact consent-backed SLTP only; no generic manual ownership");
+   }
+   bool ProtectionDistance(const MqlTradeRequest &request,AZError &error)
+   {
+      if(request.action!=TRADE_ACTION_SLTP) return true;
+      long stops=0,freeze=0; double point=0,tick=0; MqlTick quote;
+      if(!SymbolInfoInteger(request.symbol,SYMBOL_TRADE_STOPS_LEVEL,stops) || !SymbolInfoInteger(request.symbol,SYMBOL_TRADE_FREEZE_LEVEL,freeze) ||
+         !SymbolInfoDouble(request.symbol,SYMBOL_POINT,point) || !SymbolInfoDouble(request.symbol,SYMBOL_TRADE_TICK_SIZE,tick) ||
+         !SymbolInfoTick(request.symbol,quote) || !PositionSelectByTicket(request.position) || PositionGetString(POSITION_SYMBOL)!=request.symbol ||
+         stops<0 || freeze<0 || !AZPositive(point) || !AZPositive(tick))
+         return AZFail(error,"broker_sltp_distance_unavailable","native target stops/freeze/quote/position required");
+      bool buy=PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY; double price=buy ? quote.bid : quote.ask;
+      double minimum=MathMax(tick,MathMax(stops,freeze)*point);
+      bool outside=false;
+      if(!AZBeyondChecked(price,request.sl,minimum,buy ? 1 : -1,outside,error) || !outside)
+         return AZFail(error,"broker_sltp_freeze_or_stops","stop improvement inside current native minimum");
       return true;
    }
    bool ProtectedRequest(const MqlTradeRequest &request,AZError &error)
@@ -451,18 +497,35 @@ public:
    {
       ZeroMemory(result); if(!Bound(error)) return false;
       if(!m_execution) return AZFail(error,"broker_execution_disabled","native execution has no ordinary production or fixture arming capability");
-      if(!ProtectedRequest(request,error)) return false;
+      if(!ProtectedRequest(request,error) || !ProtectionDistance(request,error)) return false;
       ResetLastError(); if(!OrderCheck(request,result)) return AZFail(error,"broker_check","native OrderCheck failed"); return true;
    }
    virtual bool Send(const MqlTradeRequest &request,MqlTradeResult &result,AZError &error)
    {
       ZeroMemory(result); if(!Bound(error)) return false;
       if(!m_execution) return AZFail(error,"broker_execution_disabled","native execution has no ordinary production or fixture arming capability");
-      if(!ProtectedRequest(request,error)) return false;
+      if(!ProtectedRequest(request,error) || !ProtectionDistance(request,error)) return false;
 #ifdef AZ03_EXECUTION_TESTER
       if(m_tester && TimeCurrent()<=D'2026.01.01') return AZFail(error,"tester_no_request_phase","immutable flat fixture phase forbids all sends through midnight");
 #endif
       ResetLastError(); if(!OrderSend(request,result)) return AZFail(error,"broker_send","native OrderSend failed"); return true;
+   }
+   virtual bool CheckManual(const AZManualRecord &record,const MqlTradeRequest &request,MqlTradeCheckResult &result,AZError &error)
+   {
+      ZeroMemory(result); if(!Bound(error)) return false;
+      if(!m_execution) return AZFail(error,"broker_execution_disabled","manual SLTP remains disarmed");
+      if(!ManualRequest(record,request,error) || !ProtectionDistance(request,error)) return false;
+      ResetLastError(); if(!OrderCheck(request,result)) return AZFail(error,"manual_check","native OrderCheck denied SLTP"); return true;
+   }
+   virtual bool SendManual(const AZManualRecord &record,const MqlTradeRequest &request,MqlTradeResult &result,AZError &error)
+   {
+      ZeroMemory(result); if(!Bound(error)) return false;
+      if(!m_execution) return AZFail(error,"broker_execution_disabled","manual SLTP remains disarmed");
+      if(!ManualRequest(record,request,error) || !ProtectionDistance(request,error)) return false;
+#ifdef AZ03_EXECUTION_TESTER
+      if(m_tester && TimeCurrent()<=D'2026.01.01') return AZFail(error,"tester_no_request_phase","immutable flat fixture phase forbids all sends through midnight");
+#endif
+      ResetLastError(); if(!OrderSend(request,result)) return AZFail(error,"manual_send","SLTP acceptance unknown"); return true;
    }
 private:
    bool ReadHistory(datetime from,datetime until,AZBrokerHistory &history,AZError &error)

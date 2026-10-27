@@ -19,7 +19,8 @@ def test_full_state_codec_member_inventory_and_independent_bytes():
     inventory = json.loads((ROOT / "tests/fixtures/az03_native_full_state_fields.json").read_text())
     assert json.loads(json.dumps(save_closure(types, roots=("AZState",)))) == inventory
     assert {name for _, name, _ in inventory["AZState"]} == {
-        "envelope", "id", "journal", "positions", "consumed_regions", "attempts", "intents",
+        "envelope", "id", "journal", "positions", "manual", "consumed_regions", "attempts",
+        "intents",
         "last_event_id", "feed", "h1", "liquidity", "ifvg", "order_block", "strategy"}
     assert (ROOT / "mt5/Include/AZ03/StateCodec.mqh").read_text() == state_codec_source(types)
     fixture, raw = full_state_vectors()

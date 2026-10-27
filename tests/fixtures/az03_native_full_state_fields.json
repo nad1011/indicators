@@ -1013,6 +1013,33 @@
       null
     ]
   ],
+  "AZBEPolicy": [
+    [
+      "AZBinding",
+      "binding",
+      null
+    ],
+    [
+      "string",
+      "id",
+      null
+    ],
+    [
+      "string",
+      "source_id",
+      null
+    ],
+    [
+      "string",
+      "version",
+      null
+    ],
+    [
+      "AZOptionalNumber",
+      "reserve_per_lot",
+      null
+    ]
+  ],
   "AZPositionState": [
     [
       "AZEnvelope",
@@ -1112,6 +1139,180 @@
     [
       "AZOptionalText",
       "last_bar_id",
+      null
+    ],
+    [
+      "long",
+      "management_start",
+      null
+    ],
+    [
+      "long",
+      "managed_close",
+      null
+    ],
+    [
+      "long",
+      "be_signal_close",
+      null
+    ],
+    [
+      "double",
+      "original_tick_size",
+      null
+    ],
+    [
+      "AZBEPolicy",
+      "be_policy",
+      null
+    ]
+  ],
+  "AZManualConsent": [
+    [
+      "AZEnvelope",
+      "envelope",
+      null
+    ],
+    [
+      "string",
+      "id",
+      null
+    ],
+    [
+      "string",
+      "ticket",
+      null
+    ],
+    [
+      "string",
+      "identifier",
+      null
+    ],
+    [
+      "string",
+      "symbol",
+      null
+    ],
+    [
+      "string",
+      "magic",
+      null
+    ],
+    [
+      "string",
+      "direction",
+      null
+    ],
+    [
+      "double",
+      "lots",
+      null
+    ],
+    [
+      "double",
+      "entry",
+      null
+    ],
+    [
+      "double",
+      "current_stop",
+      null
+    ],
+    [
+      "double",
+      "target",
+      null
+    ],
+    [
+      "double",
+      "initial_stop",
+      null
+    ],
+    [
+      "double",
+      "original_atr",
+      null
+    ],
+    [
+      "double",
+      "original_tick_size",
+      null
+    ],
+    [
+      "long",
+      "confirmed_server",
+      null
+    ],
+    [
+      "long",
+      "expires_server",
+      null
+    ],
+    [
+      "bool",
+      "confirmed",
+      null
+    ],
+    [
+      "AZBEPolicy",
+      "be_policy",
+      null
+    ]
+  ],
+  "AZManualRecord": [
+    [
+      "AZManualConsent",
+      "consent",
+      null
+    ],
+    [
+      "string",
+      "status",
+      null
+    ],
+    [
+      "string",
+      "reason",
+      null
+    ],
+    [
+      "string",
+      "amendment_id",
+      null
+    ],
+    [
+      "string",
+      "amendment_phase",
+      null
+    ],
+    [
+      "long",
+      "adopted_server",
+      null
+    ],
+    [
+      "long",
+      "managed_close",
+      null
+    ],
+    [
+      "long",
+      "amendment_close",
+      null
+    ],
+    [
+      "bool",
+      "earned",
+      null
+    ],
+    [
+      "double",
+      "expected_stop",
+      null
+    ],
+    [
+      "double",
+      "pending_sl",
       null
     ]
   ],
@@ -1357,6 +1558,11 @@
     [
       "AZPlan",
       "plan",
+      null
+    ],
+    [
+      "AZBEPolicy",
+      "be_policy",
       null
     ],
     [
@@ -2138,6 +2344,11 @@
     [
       "AZPositionState",
       "positions",
+      ""
+    ],
+    [
+      "AZManualRecord",
+      "manual",
       ""
     ],
     [

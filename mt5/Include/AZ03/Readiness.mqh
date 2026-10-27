@@ -2,6 +2,7 @@
 #define AZ03_READINESS_MQH
 #include "Broker.mqh"
 #include "StateCodec.mqh"
+#include "Numeric.mqh"
 bool AZPlanDigest(const AZPlan &plan,string &digest)
 {
    AZPlan p=plan; CAZBinaryIO io;
@@ -19,7 +20,7 @@ bool AZReadinessDeny(string &reasons[],const string reason)
 { int n=ArraySize(reasons); ArrayResize(reasons,n+1); reasons[n]=reason; return false; }
 bool AZExecutionStateDigest(const AZState &state,string &digest)
 { AZState copy=state; CAZBinaryIO io; uchar bytes[]; return AZStateCodeAZState(io,copy) && io.Bytes(bytes) && AZBinaryDigest(bytes,digest); }
-bool AZReadinessComponents(const AZAccountSnapshot &snapshot,const AZState &state,const AZReadiness &r,string &reasons[],const string send_token="",const string send_digest="",const long send_sequence=0,const long send_generation=0)
+bool AZReadinessComponents(const AZAccountSnapshot &snapshot,const AZState &state,const AZReadiness &r,string &reasons[],const string send_token="",const string send_digest="",const long send_sequence=0,const long send_generation=0,const string manual_token="")
 {
    ArrayResize(reasons,0); AZError error; string state_digest;
    if(!AZSnapshotValid(snapshot,error)) return AZReadinessDeny(reasons,error.code);
@@ -63,6 +64,15 @@ bool AZReadinessComponents(const AZAccountSnapshot &snapshot,const AZState &stat
             return AZReadinessDeny(reasons,"unresolved_intent_or_amendment");
       }
    if(send_token!="" && authorized!=1) return AZReadinessDeny(reasons,"send_token_without_intent");
+   int manual_authorized=0;
+   for(int i=0;i<ArraySize(state.manual);i++) if(state.manual[i].amendment_phase=="unknown")
+   {
+      AZManualRecord record=state.manual[i];
+      if(manual_token=="" || record.amendment_id!=manual_token || record.status!="watching" ||
+         state.journal.sequence!=send_sequence || state.journal.owner_generation!=send_generation || ++manual_authorized!=1)
+         return AZReadinessDeny(reasons,"unresolved_manual_amendment");
+   }
+   if(manual_token!="" && manual_authorized!=1) return AZReadinessDeny(reasons,"manual_token_without_amendment");
    if(!AZBindingSame(r.clock.envelope.binding,r.envelope.binding) || StringLen(r.clock.id)==0 || StringLen(r.clock.map_version)==0 ||
       !r.clock.evidence_id.present || StringLen(r.clock.evidence_id.value)==0)
       return AZReadinessDeny(reasons,"clock_evidence_missing");
@@ -95,12 +105,12 @@ bool AZReadinessComponents(const AZAccountSnapshot &snapshot,const AZState &stat
    }
    return true;
 }
-bool AZPrepareReadiness(const AZAccountSnapshot &snapshot,const AZState &state,AZReadiness &readiness,AZError &error,const string send_token="",const string send_digest="",const long send_sequence=0,const long send_generation=0)
+bool AZPrepareReadiness(const AZAccountSnapshot &snapshot,const AZState &state,AZReadiness &readiness,AZError &error,const string send_token="",const string send_digest="",const long send_sequence=0,const long send_generation=0,const string manual_token="")
 {
    readiness.id=""; readiness.snapshot_id=snapshot.id; readiness.snapshot_digest=snapshot.content_digest;
    if(!AZExecutionStateDigest(state,readiness.state_digest)) return AZFail(error,"readiness_state","cannot bind complete reconciled execution state");
    readiness.evaluated_msc=((long)GetTickCount64()); string reasons[];
-   if(!AZReadinessComponents(snapshot,state,readiness,reasons,send_token,send_digest,send_sequence,send_generation)) return AZFail(error,reasons[0],"independent component evidence incomplete");
+   if(!AZReadinessComponents(snapshot,state,readiness,reasons,send_token,send_digest,send_sequence,send_generation,manual_token)) return AZFail(error,reasons[0],"independent component evidence incomplete");
    readiness.id="readiness-"+snapshot.content_digest+"-"+readiness.state_digest; error.code=""; error.message=""; return true;
 }
 bool AZManagementReady(const AZAccountSnapshot &snapshot,const AZState &state,const AZReadiness &readiness,string &reasons[])
@@ -113,6 +123,8 @@ bool AZStopImprovementReady(const AZAccountSnapshot &snapshot,const AZState &sta
    const AZPositionState &position,const double new_stop,string &reasons[])
 {
    if(!AZManagementReady(snapshot,state,readiness,reasons)) return false;
+   if(position.be_signal_close>0 && (snapshot.server_epoch<position.be_signal_close || snapshot.server_epoch-position.be_signal_close>15))
+      return AZReadinessDeny(reasons,"be_signal_expired");
    if(!AZBindingSame(position.envelope.binding,readiness.envelope.binding) || !AZPositive(position.original_atr) || !AZPositive(position.lots) ||
       !AZPositive(position.entry) || !AZPositive(position.initial_stop) || !AZPositive(position.current_stop) || !position.be_armed ||
       !position.prior_above_one || position.original_atr!=position.setup.atr || !AZPositive(new_stop))
@@ -131,5 +143,47 @@ bool AZStopImprovementReady(const AZAccountSnapshot &snapshot,const AZState &sta
    if(AZOrderType(position.direction)<0 || (buy ? position.initial_stop>=position.entry || new_stop<=p.stop || new_stop>=p.quote.bid :
       position.initial_stop<=position.entry || new_stop>=p.stop || new_stop<=p.quote.ask)) return AZReadinessDeny(reasons,"stop_not_improved_or_not_executable");
    return true;
+}
+// Fresh native adverse price-unit conversion; entry economics/daily expiry is irrelevant.
+bool AZBECostPoints(IAZBroker *broker,const AZBrokerPosition &p,const AZBEPolicy &policy,const AZBinding &binding,double &points,AZError &error)
+{
+   points=0;
+   if(!AZBEPolicyValid(policy,binding)) return AZFail(error,"be_reserve_policy_missing","original configured value, binding and provenance required");
+   if(!p.spec_ready || !p.quote_ready || !AZPositive(p.spec.tick_size) || !AZPositive(p.lots) || !MathIsValidNumber(p.accrued_swap) ||
+      !AZBindingSame(p.spec.envelope.binding,binding) || !AZBindingSame(p.quote.envelope.binding,binding))
+      return AZFail(error,"be_target_conversion_unavailable","fresh target tick/quote/lot required");
+   int sign=p.direction=="long" ? 1 : -1; double loss=0;
+   double probe=p.entry-sign*MathMax(1,p.spec.tick_size),distance=MathAbs(probe-p.entry);
+   if(!AZPositive(probe) || !AZPositive(distance)) return AZFail(error,"be_money_conversion_failed","native price-unit probe unrepresentable");
+   if(!broker.CalcProfit(AZOrderType(p.direction),p.symbol,1,p.entry,probe,loss,error) || !MathIsValidNumber(loss) || loss>=0)
+      return AZFail(error,"be_money_conversion_failed","native target adverse price-unit USD conversion failed");
+   points=(MathMax(0,-p.accrued_swap)/p.lots+policy.reserve_per_lot.value)/(-loss/distance);
+   return AZNonnegative(points) || AZFail(error,"be_money_conversion_failed","invalid native converted BE cost");
+}
+bool AZBECostStop(IAZBroker *broker,const AZBrokerPosition &p,const AZBEPolicy &policy,const AZBinding &binding,double &stop,AZError &error)
+{
+   double points=0; int sign=p.direction=="long" ? 1 : -1;
+   return AZBECostPoints(broker,p,policy,binding,points,error) && AZOutwardChecked(p.entry+sign*points,p.spec.tick_size,sign==1,stop,error);
+}
+bool AZManualStopImprovementReady(const AZAccountSnapshot &a,const AZState &state,const AZReadiness &ready,const AZManualRecord &r,
+   const double sl,string &reasons[],const string token="",const long sequence=0,const long generation=0)
+{
+   if(!AZReadinessComponents(a,state,ready,reasons,"","",sequence,generation,token)) return false;
+   AZManualConsent c=r.consent;
+   if(ready.observe || r.status!="watching" || !r.earned || !c.confirmed || !AZBindingSame(c.envelope.binding,a.envelope.binding) ||
+      c.magic==a.envelope.binding.magic || !AZPositive(c.original_atr) || !AZPositive(c.original_tick_size) || !AZPositive(c.initial_stop) ||
+      !AZBEPolicyValid(c.be_policy,a.envelope.binding) || r.amendment_close<=0 || a.server_epoch<r.amendment_close || a.server_epoch-r.amendment_close>15)
+      return AZReadinessDeny(reasons,"manual_be_evidence_or_mode");
+   for(int i=0;i<ArraySize(a.positions);i++) if(AZManualSelectionSame(r,a.positions[i],r.expected_stop))
+   {
+      AZBrokerPosition p=a.positions[i]; bool buy=c.direction=="long";
+      if(!p.quote_ready || !p.spec_ready || p.symbol!=a.envelope.binding.symbol || !AZQuoteValid(p.quote,p.symbol,a.server_epoch) ||
+         !AZBindingSame(p.quote.envelope.binding,a.envelope.binding) || !AZBindingSame(p.spec.envelope.binding,a.envelope.binding) ||
+         p.spec.tick_size!=c.original_tick_size || !AZPositive(sl) || (buy ? c.initial_stop>=c.entry || sl<=p.stop || sl<c.entry || p.quote.bid-sl<p.spec.tick_size :
+         c.initial_stop<=c.entry || sl>=p.stop || sl>c.entry || sl-p.quote.ask<p.spec.tick_size))
+         return AZReadinessDeny(reasons,"manual_stop_not_executable");
+      return true;
+   }
+   return AZReadinessDeny(reasons,"manual_position_changed");
 }
 #endif

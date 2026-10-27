@@ -305,19 +305,40 @@ struct AZReadiness
    bool observe; long evaluated_msc;
    AZReadiness() { envelope.kind="readiness"; observe=true; evaluated_msc=0; }
 };
+// Explicit configured reserve proof, frozen at original fill/adoption. No default.
+struct AZBEPolicy
+{
+   AZBinding binding; string id,source_id,version; AZOptionalNumber reserve_per_lot;
+};
+struct AZManualConsent
+{
+   AZEnvelope envelope; string id,ticket,identifier,symbol,magic,direction;
+   double lots,entry,current_stop,target,initial_stop,original_atr,original_tick_size;
+   long confirmed_server,expires_server; bool confirmed; AZBEPolicy be_policy;
+   AZManualConsent() { envelope.kind="manual_consent"; lots=0; entry=0; current_stop=0; target=0;
+      initial_stop=0; original_atr=0; original_tick_size=0; confirmed_server=0; expires_server=0; confirmed=false; }
+};
+struct AZManualRecord
+{
+   AZManualConsent consent; string status,reason,amendment_id,amendment_phase;
+   long adopted_server,managed_close,amendment_close; bool earned;
+   double expected_stop,pending_sl;
+   AZManualRecord() { adopted_server=0; managed_close=0; amendment_close=0; earned=false; expected_stop=0; pending_sl=0; }
+};
 struct AZPositionState
 {
    AZEnvelope envelope; string ticket,setup_id,plan_id,direction,identifier,order_id;
    AZSetup setup;
    double entry,initial_stop,current_stop,target,lots,original_atr,filled_lots,closed_lots,price_loss;
    bool prior_above_one,be_armed; AZOptionalText last_bar_id;
+   long management_start,managed_close,be_signal_close; double original_tick_size; AZBEPolicy be_policy;
    AZPositionState() { envelope.kind="position_state"; entry=0; initial_stop=0; current_stop=0;
-      target=0; lots=0; original_atr=0; filled_lots=0; closed_lots=0; price_loss=0; prior_above_one=false; be_armed=false; }
+      target=0; lots=0; original_atr=0; filled_lots=0; closed_lots=0; price_loss=0; management_start=0; managed_close=0; be_signal_close=0; original_tick_size=0; prior_above_one=false; be_armed=false; }
 };
 struct AZIntent
 {
    AZEnvelope envelope; string id,setup_id,action,status,plan_id; AZOptionalText ticket;
-   AZPlan plan; string order_id,position_id; long created_server;
+   AZPlan plan; AZBEPolicy be_policy; string order_id,position_id; long created_server;
    double requested_sl,requested_tp,observed_sl,observed_tp; string snapshot_digest;
    AZIntent() { envelope.kind="intent"; created_server=0; requested_sl=0; requested_tp=0; observed_sl=0; observed_tp=0; }
 };
@@ -395,7 +416,7 @@ struct AZState
 {
    AZEnvelope envelope; string id;
    AZJournalMetadata journal;
-   AZPositionState positions[]; AZConsumedRegion consumed_regions[];
+   AZPositionState positions[]; AZManualRecord manual[]; AZConsumedRegion consumed_regions[];
    AZAttempt attempts[]; AZIntent intents[]; AZOptionalText last_event_id;
    AZFeedCheckpoint feed;
    AZH1Checkpoint h1;
