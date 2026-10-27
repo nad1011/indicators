@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import os
 import time
 import urllib.request
@@ -11,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 from indicators.domain import Candle, SymbolSpec
 
+from .closed_trade import recover_closed_trade_halt
 from .execution import AccountUnavailable, Executor
 from .feed import (
     Archive,
@@ -24,7 +26,13 @@ from .feed import (
 from .guards import entry_guard, news_guard, stamp
 from .management import be_stop
 from .manual_be import ManualBE
-from .readiness import recover_binding_halt, recover_clock_halt, verify
+from .readiness import (
+    recover_binding_halt,
+    recover_clock_halt,
+    recover_feed_halt,
+    recover_volume_halt,
+    verify,
+)
 from .risk import size_order
 from .state import ProcessLock, StateStore, atomic_json
 from .strategy import scan
@@ -91,7 +99,7 @@ def refresh_calendar(home, now):
 def symbol_spec(api):
     s = api.symbol_info("NAS100")
     if not s:
-        raise ValueError("NAS100 unavailable")
+        raise AccountUnavailable("NAS100 symbol unavailable; waiting for reconnect")
     return SymbolSpec(
         symbol="NAS100",
         tick_size=s.trade_tick_size,
@@ -154,6 +162,7 @@ class Runner:
                 entry,
                 s.stop_loss,
                 self.config.get("reserve_per_lot", 0),
+                risk_basis=self.config.get("risk_basis", "total_including_costs"),
             )
             outcome = self.executor.enter(s, plan, current)
             results.append(
@@ -219,8 +228,13 @@ def load_feed(api, archive, store, now, clock=None):
     tick = api.symbol_info_tick("NAS100")
     if tick is None:
         raise AccountUnavailable("NAS100 tick unavailable; waiting for reconnect")
+    symbol = api.symbol_info("NAS100")
+    if symbol is None:
+        raise AccountUnavailable("NAS100 symbol unavailable; waiting for reconnect")
+    if not math.isfinite(symbol.point) or symbol.point <= 0:
+        raise ValueError("invalid NAS100 symbol point")
     observed = clock()
-    offset = infer_offset(tick.time, observed)
+    offset = infer_offset(tick.time, observed, expected_offset=store.data.get("offset"))
     if store.data.get("offset") not in (None, offset):
         raise ValueError("broker offset changed; clock revalidation required")
     store.data["offset"] = offset
@@ -261,7 +275,7 @@ def load_feed(api, archive, store, now, clock=None):
                     float(r["low"]),
                     float(r["close"]),
                     float(r["tick_volume"]),
-                    float(r["spread"]) * api.symbol_info("NAS100").point,
+                    float(r["spread"]) * symbol.point,
                 )
             )
         if existing and incoming and incoming[0].open_time > existing[-1].close_time:
@@ -282,7 +296,7 @@ def load_feed(api, archive, store, now, clock=None):
 
 
 def event_key(report):
-    if report.get("action") == "waiting_for_close":
+    if report.get("action") == "waiting_for_close" and not report.get("feed_warnings"):
         return None
     if report.get("action") == "waiting_for_quote":
         return json.dumps(
@@ -344,17 +358,21 @@ def preflight(api, config, home, now):
     if not terminal or not terminal.connected:
         raise AccountUnavailable("MT5 disconnected; waiting for reconnect")
     calendar = config.get("calendar", {})
-    blockers = entry_guard(config, account, positions, orders, now, 0, 0)
-    blockers += news_guard(calendar, now)
-    if config.get("clock_confirmed") is not True:
-        blockers.append("clock_unverified")
     s = symbol_spec(api)
     tick = api.symbol_info_tick("NAS100")
     if tick is None:
         raise AccountUnavailable("NAS100 tick unavailable; waiting for reconnect")
-    offset = infer_offset(tick.time, datetime.now(UTC))
-    example = size_order(api, "NAS100", "long", tick.ask, tick.ask - 50, config["reserve_per_lot"])
+    offset = infer_offset(
+        tick.time, datetime.now(UTC), expected_offset=config.get("verified_live_offset")
+    )
+    example = size_order(api, "NAS100", "long", tick.ask, tick.ask - 50, config["reserve_per_lot"],
+                         risk_basis=config.get("risk_basis", "total_including_costs"))
     margin = api.order_calc_margin(example["type"], "NAS100", example["volume"], tick.ask)
+    blockers = entry_guard(config, account, positions, orders, now, 0, margin,
+                           trade_risk=example["account_risk_budget"])
+    blockers += news_guard(calendar, now)
+    if config.get("clock_confirmed") is not True:
+        blockers.append("clock_unverified")
     return dict(
         at=now.isoformat(),
         mode=config["mode"],
@@ -370,6 +388,7 @@ def preflight(api, config, home, now):
         example_50_point_stop=example,
         example_margin=margin,
         planned_risk_cap=100,
+        risk_basis=config.get("risk_basis", "total_including_costs"),
         target_r=2.25,
         home=str(home),
     )
@@ -382,7 +401,16 @@ def main(argv=None):
     )
     parser.add_argument("--home", type=Path, default=DEFAULT_HOME)
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--the5ers-remaining", help="Official dashboard remaining daily loss, USD")
+    parser.add_argument("--the5ers-equity", help="Account equity when reading official remaining")
+    parser.add_argument("--the5ers-day", help="Official report server date, YYYY-MM-DD")
     args = parser.parse_args(argv)
+    reported = (args.the5ers_remaining, args.the5ers_equity, args.the5ers_day)
+    official = None
+    if any(v is not None for v in reported):
+        if args.command != "verify" or any(v is None for v in reported):
+            parser.error("all three --the5ers-* arguments are required, for verify only")
+        official = dict(remaining=reported[0], equity=reported[1], native_day=reported[2])
     home = args.home.resolve()
     home.mkdir(parents=True, exist_ok=True)
     if args.command == "stop":
@@ -408,7 +436,20 @@ def main(argv=None):
         config = json.loads((home / "config.json").read_text(encoding="utf-8"))
         if args.command == "verify":
             with ProcessLock(home / "verification.lock"):
-                values, evidence = verify(api, config, Archive(archive_path(config, home)))
+                try:
+                    options = {"official": official} if official is not None else {}
+                    values, evidence = verify(
+                        api, config, Archive(archive_path(config, home)), **options
+                    )
+                except ValueError as exc:
+                    report = dict(
+                        checked_utc=datetime.now(UTC).isoformat(),
+                        verification="failed",
+                        blockers=[str(exc)],
+                    )
+                    atomic_json(home / "preflight.json", report)
+                    print(json.dumps(report, indent=2))
+                    return 1
                 atomic_json(home / "readiness.json", evidence)
                 config.update(values)
                 # Verification does not grant authorization to place financial orders.
@@ -427,9 +468,25 @@ def main(argv=None):
                     report["binding_halt_recovery"] = recover_binding_halt(
                         api, config, home, datetime.now(UTC)
                     )
+                    report["feed_halt_recovery"] = recover_feed_halt(
+                        api, config, home, datetime.now(UTC)
+                    )
+                    report["volume_halt_recovery"] = recover_volume_halt(
+                        api, config, home, datetime.now(UTC), Archive(archive_path(config, home))
+                    )
+                    report["closed_trade_halt_recovery"] = recover_closed_trade_halt(
+                        api, config, home, datetime.now(UTC)
+                    )
                     evidence["clock_halt_recovery"] = report["clock_halt_recovery"]
                     evidence["binding_halt_recovery"] = report["binding_halt_recovery"]
+                    evidence["feed_halt_recovery"] = report["feed_halt_recovery"]
+                    evidence["volume_halt_recovery"] = report["volume_halt_recovery"]
+                    evidence["closed_trade_halt_recovery"] = report["closed_trade_halt_recovery"]
                     atomic_json(home / "readiness.json", evidence)
+            if args.command == "verify":
+                halt = StateStore(home / "state.json").data.get("halt")
+                if halt:
+                    report["blockers"].append("durable_halt: " + halt)
             atomic_json(home / "preflight.json", report)
             print(json.dumps(report, indent=2))
             return 0
@@ -445,7 +502,8 @@ def main(argv=None):
         with ProcessLock(home / "bot.lock"):
             (home / "stop.flag").unlink(missing_ok=True)
             store = StateStore(home / "state.json")
-            archive = Archive(archive_path(config, home))
+            # AZ03 entry, IDs, structure and BE are independent of tick volume.
+            archive = Archive(archive_path(config, home), allow_volume_revisions=True)
             runner = Runner(api, config, store)
             last_event = None
             while not (home / "stop.flag").exists():
@@ -479,6 +537,11 @@ def main(argv=None):
                     report.update(
                         pid=os.getpid(), m5_bars=len(bars), h1_bars=len(h1), halt=store.data["halt"]
                     )
+                    if archive.volume_warnings:
+                        report["feed_warnings"] = archive.volume_warnings
+                        report["feed_notice"] = (
+                            "tick volume revised; original retained; AZ03 decisions unaffected"
+                        )
                 except AccountUnavailable as exc:
                     uncertain = (
                         store.data["intent"] is not None or store.data.get("amendment") is not None

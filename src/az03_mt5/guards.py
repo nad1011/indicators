@@ -30,7 +30,7 @@ def news_guard(calendar, now):
     return []
 
 
-def entry_guard(config, account, positions, orders, now, stop_exposure, margin):
+def entry_guard(config, account, positions, orders, now, stop_exposure, margin, *, trade_risk=100):
     from .readiness import readiness_guard
 
     reasons = []
@@ -61,6 +61,7 @@ def entry_guard(config, account, positions, orders, now, stop_exposure, margin):
             account.margin_free,
             stop_exposure,
             margin,
+            trade_risk,
             config["total_floor"],
             config["daily_baseline"],
             config["daily_loss_limit"],
@@ -68,10 +69,10 @@ def entry_guard(config, account, positions, orders, now, stop_exposure, margin):
         ]
         if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in values):
             raise ValueError("nonfinite account inputs")
-        if stop_exposure < 0 or margin < 0 or config["buffer_usd"] < 0:
+        if stop_exposure < 0 or margin < 0 or config["buffer_usd"] < 0 or trade_risk < 100:
             raise ValueError("negative account inputs")
         available = (
-            min(account.balance, account.equity) - stop_exposure - 100 - config["buffer_usd"]
+            min(account.balance, account.equity) - stop_exposure - trade_risk - config["buffer_usd"]
         )
         if available <= config["total_floor"]:
             reasons.append("total_headroom")
