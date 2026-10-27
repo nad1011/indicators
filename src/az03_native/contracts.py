@@ -1,5 +1,6 @@
 """Offline v1 wire validator. Identity uses Python str, never this JSON encoding."""
 
+import hashlib
 import json
 import math
 import re
@@ -10,6 +11,13 @@ SCHEMA = Path(__file__).parents[2] / "contracts/az03-native-v1.schema.json"
 
 
 def _validate(value, schema, definitions, path):
+    if "not" in schema:
+        try:
+            _validate(value, schema["not"], definitions, path)
+        except ValueError:
+            pass
+        else:
+            raise ValueError(f"{path}: forbidden field combination")
     if "$ref" in schema:
         return _validate(value, definitions[schema["$ref"].split("/")[-1]], definitions, path)
     for constraint in schema.get("allOf", []):
@@ -78,3 +86,21 @@ def validate_record(record: dict, kind: str) -> dict:
         raise ValueError("undeclared record kind")
     _validate(record, definitions[kind], definitions, kind)
     return record
+
+
+def read_committed_snapshot(payload: bytes, marker: dict) -> dict:
+    """Accept one exact body/commit pair; callers separately enforce freshness/binding."""
+    if (type(payload) is not bytes or type(marker) is not dict
+            or marker.get("schema") != 1 or type(marker.get("sequence")) is not int
+            or marker["sequence"] <= 0
+            or hashlib.sha256(payload).hexdigest() != marker.get("sha256")):
+        raise ValueError("snapshot missing or mismatched commit/checksum")
+    try:
+        snapshot = json.loads(payload)
+    except (ValueError, UnicodeError) as error:
+        raise ValueError("incomplete snapshot body") from error
+    if (type(snapshot) is not dict or snapshot.get("schema") != 1
+            or type(snapshot.get("sequence")) is not int
+            or snapshot["sequence"] != marker["sequence"]):
+        raise ValueError("snapshot/commit sequence mismatch")
+    return snapshot

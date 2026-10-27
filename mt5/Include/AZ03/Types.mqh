@@ -302,8 +302,8 @@ struct AZReadiness
    AZEnvelope envelope; string id,snapshot_id,snapshot_digest,state_digest;
    AZClockMap clock; AZInputEvidence inputs; AZCalendarEvidence calendar;
    AZOwnershipEvidence ownership; AZReconciliationEvidence reconciliation; AZDailyLimit daily;
-   bool observe; long evaluated_msc;
-   AZReadiness() { envelope.kind="readiness"; observe=true; evaluated_msc=0; }
+   bool observe; long evaluated_msc,live_clock_expires_server; string live_clock_id;
+   AZReadiness() { envelope.kind="readiness"; observe=true; evaluated_msc=0; live_clock_expires_server=0; }
 };
 // Explicit configured reserve proof, frozen at original fill/adoption. No default.
 struct AZBEPolicy
@@ -340,7 +340,9 @@ struct AZIntent
    AZEnvelope envelope; string id,setup_id,action,status,plan_id; AZOptionalText ticket;
    AZPlan plan; AZBEPolicy be_policy; string order_id,position_id; long created_server;
    double requested_sl,requested_tp,observed_sl,observed_tp; string snapshot_digest;
-   AZIntent() { envelope.kind="intent"; created_server=0; requested_sl=0; requested_tp=0; observed_sl=0; observed_tp=0; }
+   bool result_seen,send_returned; long result_retcode; string result_comment,result_deal_id,result_request_id;
+   AZIntent() { envelope.kind="intent"; created_server=0; requested_sl=0; requested_tp=0; observed_sl=0; observed_tp=0;
+      result_seen=false; send_returned=false; result_retcode=0; }
 };
 struct AZAttempt { string id,setup_id,utc,status; };
 struct AZConsumedRegion
@@ -412,6 +414,56 @@ struct AZStrategyCheckpoint
    AZBar history[]; AZOpeningCheckpoint opening; AZProtectPivot pivots[]; AZSetup selected[];
    AZStrategyCheckpoint() { configured=false; index=-1; segment=0; }
 };
+// Native observation events are durable in the same commit as their transition.
+struct AZEvent
+{
+   string version,kind,id,utc,time_basis,name,ticket;
+   string ticket_basis,order_id,position_id,deal_id,reason; long server_msc;
+   AZBinding binding; double money;
+   string setup_id,source_id,attempt_id,proof_basis,detail_json;
+   AZEvent() { version="az03-native-v1"; kind="event"; time_basis="utc"; money=0; server_msc=0;
+      ticket_basis=""; order_id=""; position_id=""; deal_id=""; reason="";
+      setup_id=""; source_id=""; attempt_id=""; proof_basis=""; detail_json=""; }
+};
+struct AZEventRecord { long sequence,journal_sequence; AZEvent event; AZEventRecord() { sequence=0; journal_sequence=0; } };
+struct AZLocalConfiguration
+{
+   AZBinding binding; string id,version,source_id,build_hash,reference_hash;
+   AZClockMap clock; AZExecutionEconomics economics[]; AZBrokerHistory anchor; AZBEPolicy be_policy;
+   bool confirmed;
+   AZLocalConfiguration() { confirmed=false; }
+};
+struct AZControlState
+{
+   string requested_mode; bool pause_entries; AZLocalConfiguration configuration; AZDailyEvidence baseline;
+   AZControlState() { requested_mode="Observe"; pause_entries=false; }
+};
+struct AZComponentState
+{
+   string name,capability,status,reason,recovery; long first_server,last_server,last_good_server;
+   AZComponentState() { first_server=0; last_server=0; last_good_server=0; }
+};
+// This is evidence from a later release producer, never granted by a button.
+struct AZActivationCapability
+{
+   AZBinding binding; string id,config_id,config_version,build_hash,reference_hash,evidence_id;
+   long owner_generation,expires_server; bool verified;
+   AZActivationCapability() { owner_generation=0; expires_server=0; verified=false; }
+};
+struct AZServiceSnapshot
+{
+   AZBinding binding; string id,clock_status,calendar_status; long sequence,produced_server,expires_server;
+   AZClockMap clock; AZCalendarEvidence calendar;
+   string clock_proof_id,clock_source_id,clock_source_version,config_id,config_version;
+   long clock_observed_server,clock_expires_server;
+   AZServiceSnapshot() { sequence=0; produced_server=0; expires_server=0; clock_observed_server=0; clock_expires_server=0; clock_status="absent"; calendar_status="absent"; }
+};
+struct AZControllerCheckpoint
+{
+   AZBar pending_m5[],pending_h1[]; long startup_server,last_strategy_close;
+   long service_sequence; string service_digest,service_config_id,service_config_version;
+   AZControllerCheckpoint() { startup_server=0; last_strategy_close=0; service_sequence=0; }
+};
 struct AZState
 {
    AZEnvelope envelope; string id;
@@ -422,20 +474,17 @@ struct AZState
    AZH1Checkpoint h1;
    AZLiquidityCheckpoint liquidity; AZIfvgCheckpoint ifvg; AZOBCheckpoint order_block;
    AZStrategyCheckpoint strategy;
-   AZState() { envelope.kind="state"; }
+   AZControlState controls; AZComponentState components[];
+   long event_sequence,published_sequence; AZEventRecord pending_events[];
+   AZControllerCheckpoint controller;
+   AZState() { envelope.kind="state"; event_sequence=0; published_sequence=0; }
 };
 struct AZHealth
 {
    AZEnvelope envelope; string id,reason; bool ready; AZOptionalText last_bar_id;
    AZOptionalText durable_halt;
-   AZHealth() { envelope.kind="health"; ready=false; }
-};
-struct AZEvent
-{
-   string version,kind,id,utc,time_basis,name,ticket;
-   string ticket_basis,order_id,position_id,deal_id,reason; long server_msc;
-   AZBinding binding;
-   double money;
-   AZEvent() { version="az03-native-v1"; kind="event"; time_basis="utc"; money=0; server_msc=0; }
+   AZComponentState components[]; string effective_mode; long server_epoch;
+   double callback_ms,startup_ms; long input_wait_seconds; bool release_ready;
+   AZHealth() { envelope.kind="health"; ready=false; effective_mode="Observe"; server_epoch=0; callback_ms=0; startup_ms=0; input_wait_seconds=0; release_ready=false; }
 };
 #endif

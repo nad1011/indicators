@@ -1,0 +1,465 @@
+#ifndef AZ03_CONTROLLER_MQH
+#define AZ03_CONTROLLER_MQH
+#include "Strategy.mqh"
+#include "ManualBE.mqh"
+#include "Panel.mqh"
+#include "Telemetry.mqh"
+class CAZController
+{
+private:
+   CAZMutableState m_state; CAZOwnership m_owner; CAZJournal m_journal;
+   CAZNativeBroker m_native_broker; IAZBroker *m_broker;
+   CAZFeed m_feed; CAZStrategy m_strategy; CAZRateSource *m_rates;
+   CAZExecutor *m_executor; CAZManagement *m_bot; CAZManualBE *m_manual;
+   CAZServiceInputs m_local_service; CAZServiceInputs *m_services; AZServiceSnapshot m_service;
+   CAZTelemetry m_telemetry; CAZPanel m_panel; AZHealth m_health;
+   AZActivationCapability m_activation; AZReadiness m_ready; AZAccountSnapshot m_account;
+   AZEvent m_status_events[]; string m_root,m_build,m_reference; long m_last_drive,m_last_service;
+   bool m_initialized,m_busy,m_poisoned,m_feed_ready,m_trade_dirty,m_status_changed;
+   bool m_native_configured,m_runtime_ready,m_waiting_account;
+   long m_processed; double m_max_callback;
+   bool Commit(AZState &next,AZError &error)
+   {
+      if(!m_journal.Commit(next,error)) { m_poisoned=true; return false; }
+      m_journal.Stamp(next); m_state.value=next; return true;
+   }
+   bool Bootstrap(AZError &error)
+   {
+      if(m_broker!=GetPointer(m_native_broker)) return true;
+      AZBinding b=m_state.value.envelope.binding; string server=AccountInfoString(ACCOUNT_SERVER),currency=AccountInfoString(ACCOUNT_CURRENCY);
+      long login=AccountInfoInteger(ACCOUNT_LOGIN);
+      if((StringLen(server)>0 && server!=b.server) || (login>0 && (string)login!=b.login) ||
+         (StringLen(currency)>0 && currency!="USD") || (login>0 && StringLen(server)>0 && AccountInfoInteger(ACCOUNT_MARGIN_MODE)!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING))
+         return AZFail(error,"controller_binding_changed","known account identity/currency/mode contradicts explicit binding");
+      if(!TerminalInfoInteger(TERMINAL_CONNECTED)) return AZFail(error,"broker_disconnected","native account proof unavailable while disconnected");
+      if(m_native_configured) return true;
+      AZLocalConfiguration c=m_state.value.controls.configuration;
+      if(!m_native_broker.Configure(b,c.economics,c.anchor,error)) return false;
+      m_native_configured=true; return true;
+   }
+   bool MappedNow(long &utc,AZError &error)
+   { datetime value=0; if(!AZMapTime(m_account.server_epoch,m_state.value.controls.configuration.clock,value,error)) return false; utc=(long)value; return true; }
+   void Event(AZEvent &event,const string name,const string id,const string reason,const string basis="operational")
+   {
+      event.binding=m_state.value.envelope.binding; event.name=name; event.id=id; event.reason=reason;
+      event.ticket=""; event.proof_basis=basis; event.time_basis="broker"; event.utc=""; event.server_msc=m_account.server_epoch*1000;
+      long utc=0; AZError ignored; if(AZServiceClock(m_service,m_state.value.controls.configuration,m_account.server_epoch,ignored) && MappedNow(utc,ignored))
+      { event.time_basis="utc"; AZUTCText(utc,event.utc,ignored); }
+   }
+   void Status(const string name,const string capability,const string status,const string reason,const string recovery)
+   {
+      int i=-1; for(int j=0;j<ArraySize(m_health.components);j++) if(m_health.components[j].name==name) i=j;
+      if(i<0) { i=ArraySize(m_health.components); ArrayResize(m_health.components,i+1); }
+      AZComponentState c=m_health.components[i]; bool changed=c.status!=status || c.reason!=reason;
+      c.name=name; c.capability=capability; c.status=status; c.reason=reason; c.recovery=recovery;
+      if(changed) c.first_server=m_account.server_epoch;
+      c.last_server=m_account.server_epoch; if(status=="ready") c.last_good_server=m_account.server_epoch;
+      m_health.components[i]=c;
+      if(changed)
+      {
+         AZEvent event; string transition=status=="ready" ? "recovered" : status=="waiting" ? "waiting" : "blocked";
+         Event(event,transition,"health-"+name+"-"+IntegerToString(m_state.value.journal.sequence+1)+"-"+IntegerToString(ArraySize(m_status_events)),name+":"+reason);
+         int n=ArraySize(m_status_events); ArrayResize(m_status_events,n+1); m_status_events[n]=event; m_status_changed=true;
+      }
+   }
+   bool FlushStatus(AZError &error,const bool heartbeat=false)
+   {
+      if(!m_status_changed && !heartbeat) return true;
+      AZState next=m_state.value; ArrayResize(next.components,ArraySize(m_health.components));
+      for(int i=0;i<ArraySize(next.components);i++) next.components[i]=m_health.components[i];
+      for(int i=0;i<ArraySize(m_status_events);i++) if(!AZQueueEvent(next,m_status_events[i],error)) return false;
+      if(!Commit(next,error)) return false; ArrayResize(m_status_events,0); m_status_changed=false; return true;
+   }
+   bool PersistManagementBlocks(const AZEvent &events[],AZError &error)
+   {
+      AZState next=m_state.value; bool changed=false;
+      for(int i=0;i<ArraySize(events);i++) if(StringFind(events[i].name,"blocked_")>=0)
+      {
+         AZEvent event; Event(event,"blocked",events[i].id,events[i].name); event.ticket=events[i].ticket;
+         if(!AZQueueEvent(next,event,error)) return false; changed=true;
+      }
+      return !changed || Commit(next,error);
+   }
+   bool ConfigureRuntime(AZError &error)
+   {
+      AZLocalConfiguration c=m_state.value.controls.configuration;
+      if(!c.confirmed) return AZFail(error,"configuration_missing","review and confirm local versioned evidence in MT5");
+      if(!AZBindingSame(c.binding,m_state.value.envelope.binding) || c.build_hash!=m_build || c.reference_hash!=m_reference)
+         return AZFail(error,"configuration_build_or_binding","configuration must identify this exact bound build/reference");
+      if(m_broker==GetPointer(m_native_broker) && !m_native_broker.Configure(c.binding,c.economics,c.anchor,error)) return false;
+      if(!m_feed.Configure(c.binding.symbol,c.clock,m_rates,error)) return false;
+      if(m_state.value.strategy.configured)
+      { if(!m_feed.Restore(m_state.value,error) || !m_strategy.Restore(m_state.value,error)) return false; }
+      else
+      {
+         if(ArraySize(c.economics)==0 || !m_strategy.Init(c.economics[0].spec,c.clock,error)) return false;
+         AZState next=m_state.value; m_feed.Checkpoint(next); if(!m_strategy.Save(next,error) || !Commit(next,error)) return false;
+      }
+      m_executor.SetBEPolicy(c.be_policy); m_runtime_ready=true; return true;
+   }
+   bool EffectiveLive()
+   {
+      AZLocalConfiguration c=m_state.value.controls.configuration;
+      AZError clock; if(!AZServiceClock(m_service,c,m_account.server_epoch,clock)) return false;
+      // There is no production release producer in Task13. This branch is only
+      // dependency injection under the runner's protected custom-symbol Tester.
+      return MQLInfoInteger(MQL_TESTER) && StringFind(m_root,"AZ03-Test/")==0 && m_activation.verified &&
+         StringLen(m_activation.id)>0 && StringLen(m_activation.evidence_id)>0 && AZBindingSame(m_activation.binding,m_state.value.envelope.binding) &&
+         m_activation.config_id==c.id && m_activation.config_version==c.version && m_activation.build_hash==m_build && m_activation.reference_hash==m_reference &&
+         m_activation.owner_generation==m_owner.Generation() && m_account.server_epoch<m_activation.expires_server &&
+         m_state.value.controls.requested_mode=="Live" && c.confirmed && m_runtime_ready && !m_waiting_account && m_account.connected && !m_poisoned;
+   }
+   bool RefreshReadiness(AZError &error)
+   {
+      AZReadiness r; r.envelope.binding=m_state.value.envelope.binding; r.observe=!EffectiveLive();
+      AZError clock; bool live_clock=AZServiceClock(m_service,m_state.value.controls.configuration,m_account.server_epoch,clock);
+      if(live_clock) { r.clock=m_state.value.controls.configuration.clock; r.live_clock_id=m_service.clock_proof_id; r.live_clock_expires_server=m_service.clock_expires_server; }
+      m_telemetry.SetClockEvidence(r.live_clock_id,r.live_clock_expires_server);
+      r.ownership.binding=r.envelope.binding; r.ownership.id=m_owner.Directory(); r.ownership.held=m_owner.Held(); r.ownership.generation=m_owner.Generation();
+      int n=ArraySize(m_state.value.feed.m5);
+      if(n>0 && m_feed_ready && ArraySize(m_state.value.controller.pending_m5)==0)
+      {
+         r.inputs.binding=r.envelope.binding; r.inputs.id="feed-"+m_state.value.feed.m5[n-1].id; r.inputs.last_bar_id=m_state.value.feed.m5[n-1].id;
+         r.inputs.map_id=r.clock.id; r.inputs.map_version=r.clock.map_version; r.inputs.completed_server=m_state.value.feed.m5[n-1].server_close;
+         r.inputs.observed_msc=(long)GetTickCount64(); r.inputs.stable=true; r.inputs.synchronized=true;
+      }
+      if(AZBindingSame(m_service.binding,r.envelope.binding) && m_service.calendar_status=="ready" && m_service.produced_server<=m_account.server_epoch &&
+         m_account.server_epoch<m_service.expires_server) r.calendar=m_service.calendar;
+      AZAccountSnapshot reconciled;
+      if(m_executor.LastReconciled(reconciled,error) && reconciled.content_digest==m_account.content_digest)
+      {
+         r.reconciliation.binding=r.envelope.binding; r.reconciliation.id="native-"+reconciled.content_digest;
+         r.reconciliation.snapshot_digest=reconciled.content_digest; r.reconciliation.owner_generation=m_owner.Generation();
+         r.reconciliation.state_sequence=m_state.value.journal.sequence; ArrayResize(r.reconciliation.position_tickets,ArraySize(reconciled.positions));
+         for(int i=0;i<ArraySize(reconciled.positions);i++) r.reconciliation.position_tickets[i]=reconciled.positions[i].ticket;
+      }
+      AZDailyEvidence evidence=m_state.value.controls.baseline; AZBrokerHistory history; AZError daily_error;
+      if(m_broker.History((datetime)m_state.value.controls.configuration.anchor.from_server,(datetime)m_account.server_epoch,history,daily_error))
+      {
+         if(StringLen(evidence.id)==0 || evidence.day!=m_account.day)
+         {
+            AZLedgerProof proof;
+            if(AZLedgerCoherent(history,m_account,proof,daily_error) && !proof.boundary_exposure)
+            {
+               AZDailyEvidence flat; flat.envelope.binding=r.envelope.binding; flat.id="flat-ledger-"+m_account.day+"-"+StringSubstr(proof.digest,0,16);
+               flat.day=m_account.day; flat.method="flat_ledger"; flat.source_id="native-complete-ledger"; flat.verified=true; flat.official=false;
+               flat.starting_balance=proof.starting_balance; flat.starting_equity=proof.starting_balance; flat.current_ledger_balance=proof.current_balance;
+               flat.boundary_server=AZServerMidnight(m_account.server_epoch); flat.valid_until_server=flat.boundary_server+86400;
+               flat.history_id=history.id; flat.ledger_digest=proof.digest; flat.daily_fraction=0.03; flat.total_floor=90000; flat.operational_buffer=200;
+               AZDailyLimit verified;
+               if(AZDailyBaseline(history,m_account,flat,verified,daily_error))
+               { AZState next=m_state.value; next.controls.baseline=flat; if(!Commit(next,error)) return false; evidence=flat; }
+            }
+         }
+         // Refresh only current ledger binding. Official midnight values are
+         // immutable evidence, never replaced by the latest account snapshot.
+         evidence.history_id=history.id; evidence.ledger_digest=history.ledger_digest; evidence.current_ledger_balance=m_account.balance;
+         if(StringLen(evidence.id)>0) AZDailyBaseline(history,m_account,evidence,r.daily,daily_error);
+      }
+      // Automatic baseline persistence may advance the authoritative sequence.
+      if(StringLen(r.reconciliation.id)>0) r.reconciliation.state_sequence=m_state.value.journal.sequence;
+      m_ready=r; bool ready=AZPrepareReadiness(m_account,m_state.value,m_ready,error);
+      m_executor.SetReadiness(m_ready,m_state.value.controls.configuration.anchor.from_server); m_bot.SetReadiness(m_ready); m_manual.SetReadiness(m_ready);
+      m_health.effective_mode=EffectiveLive() ? "Live" : "Observe"; m_health.release_ready=EffectiveLive();
+      return ready;
+   }
+   bool Reconcile(AZError &error)
+   {
+      // Historical mapping remains usable for read-only broker-event lineage.
+      // Missing current proof forces Observe, including automatic TP correction.
+      AZReadiness readonly=m_ready; readonly.clock=m_state.value.controls.configuration.clock;
+      AZError clock; if(!AZServiceClock(m_service,m_state.value.controls.configuration,m_account.server_epoch,clock)) readonly.observe=true;
+      m_executor.SetReadiness(readonly,m_state.value.controls.configuration.anchor.from_server);
+      AZEvent events[]; bool ok=m_executor.Reconcile((datetime)0,events,error);
+      // Events are already durable even if a later readiness/target check fails.
+      AZError sample; AZAccountSnapshot actual;
+      if(m_executor.LastReconciled(actual,sample)) { m_account=actual; m_telemetry.SetAccount(m_account); }
+      AZError ready_error; RefreshReadiness(ready_error); return ok;
+   }
+   bool CaptureFeed(AZError &error)
+   {
+      if(ArraySize(m_state.value.controller.pending_m5)>0) return true;
+      AZBar five[],hour[]; AZHealth feed_health; bool ok=m_feed.Poll(five,hour,feed_health,error); m_feed_ready=ok && feed_health.ready;
+      Status("inputs","entry_and_management",m_feed_ready ? "ready" : feed_health.durable_halt.present ? "blocked" : "waiting",feed_health.reason,"retry coherent completed observations; preserve original revisions");
+      AZState next=m_state.value; m_feed.Checkpoint(next);
+      ArrayResize(next.controller.pending_m5,ArraySize(five)); for(int i=0;i<ArraySize(five);i++) next.controller.pending_m5[i]=five[i];
+      ArrayResize(next.controller.pending_h1,ArraySize(hour)); for(int i=0;i<ArraySize(hour);i++) next.controller.pending_h1[i]=hour[i];
+      string before,after; if(!AZExecutionStateDigest(next,after) || !AZExecutionStateDigest(m_state.value,before)) return false;
+      if(before!=after && !Commit(next,error)) return false;
+      return ok;
+   }
+   string DecisionDetail(const AZDecision &d)
+   {
+      string detail="{\"stage\":"+AZJsonString(d.stage)+",\"stream\":"+AZJsonString(d.stream)+",\"source_family\":"+AZJsonString(d.source_family)+
+         ",\"parent_id\":"+AZJsonString(d.parent_id)+",\"selected_id\":"+AZJsonString(d.selected_id)+",\"allowed\":"+(d.allowed ? "true" : "false")+
+         ",\"reason\":"+AZJsonString(d.reason)+",\"known_at\":"+IntegerToString(d.known_at)+",\"fresh\":"+(d.fresh ? "true" : "false")+",\"aligned\":"+(d.aligned ? "true" : "false")+",\"evidence\":[";
+      for(int i=0;i<ArraySize(d.evidence);i++)
+      { AZEvidence e=d.evidence[i]; if(i>0) detail+=","; detail+="{\"id\":"+AZJsonString(e.id)+",\"kind\":"+AZJsonString(e.kind)+",\"known_at\":"+AZJsonString(e.known_at)+",\"allowed\":"+(e.allowed ? "true" : "false")+",\"low\":"+(e.low.present ? AZTelemetryNumber(e.low.value) : "null")+",\"high\":"+(e.high.present ? AZTelemetryNumber(e.high.value) : "null")+",\"atr\":"+(e.atr.present ? AZTelemetryNumber(e.atr.value) : "null")+"}"; }
+      return detail+"]}";
+   }
+   bool Step(AZError &error)
+   {
+      AZBar bar=m_state.value.controller.pending_m5[0],hour[]; int consumed=0;
+      for(int i=0;i<ArraySize(m_state.value.controller.pending_h1);i++)
+      { if(m_state.value.controller.pending_h1[i].server_close>bar.server_close) break; int n=ArraySize(hour); ArrayResize(hour,n+1); hour[n]=m_state.value.controller.pending_h1[i]; consumed++; }
+      AZDecision decisions[]; AZSetup setups[]; if(!m_strategy.Step(bar,hour,decisions,setups,error)) return false;
+      AZState next=m_state.value; if(!m_strategy.Save(next,error)) return false;
+      for(int i=1;i<ArraySize(next.controller.pending_m5);i++) next.controller.pending_m5[i-1]=next.controller.pending_m5[i];
+      ArrayResize(next.controller.pending_m5,ArraySize(next.controller.pending_m5)-1);
+      for(int i=consumed;i<ArraySize(next.controller.pending_h1);i++) next.controller.pending_h1[i-consumed]=next.controller.pending_h1[i];
+      ArrayResize(next.controller.pending_h1,ArraySize(next.controller.pending_h1)-consumed); next.controller.last_strategy_close=bar.server_close;
+      for(int i=0;i<ArraySize(decisions);i++)
+      {
+         AZEvent event; Event(event,decisions[i].allowed ? "source_candidate" : "strategy_rejected","decision-"+bar.id+"-"+IntegerToString(i),decisions[i].reason,"decision");
+         event.setup_id=decisions[i].setup_id; event.source_id=decisions[i].id; event.detail_json=DecisionDetail(decisions[i]);
+         if(!AZQueueEvent(next,event,error)) return false;
+      }
+      for(int i=0;i<ArraySize(setups);i++)
+      {
+         AZEvent event; Event(event,"setup_selected","selected-"+setups[i].id,"AZ03 fixed rules","decision"); event.setup_id=setups[i].id;
+         event.detail_json="{\"setup_close_utc\":"+AZJsonString(setups[i].inversion_time)+",\"stop\":"+AZTelemetryNumber(setups[i].stop)+",\"atr\":"+AZTelemetryNumber(setups[i].atr)+",\"target\":"+AZTelemetryNumber(setups[i].target)+"}";
+         if(!AZQueueEvent(next,event,error)) return false;
+      }
+      if(!Commit(next,error)) return false; m_processed++;
+      // Startup/backfill is state recovery only. Executor rechecks the actual
+      // quote/account boundary and the original15second source-close window.
+      long utc=0; bool eligible=bar.server_close>m_state.value.controller.startup_server && MappedNow(utc,error) &&
+         utc>=AZH1Epoch(bar.utc_close.value) && utc-AZH1Epoch(bar.utc_close.value)<=15;
+      if(ArraySize(setups)>0)
+      {
+         AZError rec; Reconcile(rec); AZError ready; RefreshReadiness(ready);
+         bool allowed=eligible && EffectiveLive() && !m_state.value.controls.pause_entries && AZBEPolicyValid(m_state.value.controls.configuration.be_policy,m_state.value.envelope.binding);
+         if(allowed) { AZDecision results[]; m_executor.EnterBatch(setups,(datetime)utc,results,error); }
+         else
+         {
+            AZState blocked=m_state.value;
+            for(int i=0;i<ArraySize(setups);i++)
+            { AZEvent event; Event(event,"entry_blocked","entry-blocked-"+setups[i].id,!eligible ? "startup_backfill_or_expired" : m_state.value.controls.pause_entries ? "entries_paused" : !EffectiveLive() ? "observe_or_release_pending" : "be_policy_missing","decision"); event.setup_id=setups[i].id; if(!AZQueueEvent(blocked,event,error)) return false; }
+            if(!Commit(blocked,error)) return false;
+         }
+      }
+      return true;
+   }
+   bool Drive(AZError &error)
+   {
+      if(!m_initialized || m_poisoned) return AZFail(error,"controller_storage_or_startup","recovery required before capabilities");
+      if(!m_owner.Held()) return AZFail(error,"controller_owner_lost","exclusive local/CommonFiles ownership required");
+      if(!Bootstrap(error))
+      {
+         bool waiting=error.code=="broker_disconnected"; m_waiting_account=true; m_health.ready=false; m_health.effective_mode="Observe";
+         Status("account","entry_and_management",waiting ? "waiting" : "blocked",error.code,waiting ? "reconnect the same explicitly bound USD hedge account" : "explicit binding reconciliation required");
+         if(!waiting) { AZError saved=error; FlushStatus(error); m_poisoned=true; error=saved; return false; }
+         return FlushStatus(error);
+      }
+      AZAccountSnapshot a;
+      if(!m_broker.Snapshot(a,error)) { m_waiting_account=true; m_health.ready=false; m_health.effective_mode="Observe"; Status("account","entry_and_management","waiting",error.code,"retry native inventory/connection"); return FlushStatus(error); }
+      if(!AZBindingSame(a.envelope.binding,m_state.value.envelope.binding))
+      { Status("account","entry_and_management","blocked","controller_binding_changed","explicit account binding reconciliation required"); FlushStatus(error); m_poisoned=true; return AZFail(error,"controller_binding_changed","confirmed binding reconciliation required"); }
+      m_account=a; m_health.server_epoch=a.server_epoch; m_telemetry.SetAccount(a);
+      Status("account","entry_and_management",a.connected ? "ready" : "waiting",a.connected ? "native_inventory" : "disconnected","reconnect native terminal; retain uncertain requests");
+      if(!a.connected) { m_waiting_account=true; m_health.ready=false; m_health.effective_mode="Observe"; return FlushStatus(error); }
+      // A valid reconnect observation establishes the cutoff before config/feed
+      // decisions. A missing initial account epoch can never mean fresh history.
+      if(m_waiting_account || m_state.value.controller.startup_server==0)
+      { AZState next=m_state.value; next.controller.startup_server=a.server_epoch; if(!Commit(next,error)) return false; m_waiting_account=false; }
+      if(!m_state.value.controls.configuration.confirmed) { Status("configuration","entry_and_management","waiting","configuration_missing","review and confirm local evidence in MT5"); return FlushStatus(error); }
+      if(!m_runtime_ready && !ConfigureRuntime(error)) return false;
+      long utc=0; if(!MappedNow(utc,error)) { Status("clock","entry_and_management","blocked",error.code,"supply explicit historical mapping evidence; never infer offset"); return FlushStatus(error); }
+      AZError live_clock; bool clock_ready=AZServiceClock(m_service,m_state.value.controls.configuration,a.server_epoch,live_clock);
+      Status("clock","entry_and_management",clock_ready ? "ready" : "waiting",clock_ready ? m_service.clock_proof_id : live_clock.code,"refresh independent acquisition against exact confirmed map; never infer offset");
+      if(m_state.value.controller.startup_server==0) { AZState next=m_state.value; next.controller.startup_server=a.server_epoch; if(!Commit(next,error)) return false; }
+      CaptureFeed(error); if(m_poisoned) return false;
+      for(int work=0;work<8 && ArraySize(m_state.value.controller.pending_m5)>0;work++) if(!Step(error)) { m_poisoned=true; return false; }
+      AZError reconciled; bool settled=Reconcile(reconciled);
+      Status("reconciliation","entry_and_management",settled ? "ready" : "waiting",settled ? "native_order_deal_proof" : reconciled.code,"retry complete anchored broker history; never resend unknown");
+      AZError readiness; bool ready=RefreshReadiness(readiness);
+      Status("calendar","entry_and_relevant_be",StringLen(m_ready.calendar.id)>0 ? "ready" : "waiting",StringLen(m_ready.calendar.id)>0 ? m_ready.calendar.id : "calendar_absent_or_stale","independent native service must publish fresh committed coverage");
+      Status("baseline","entry",StringLen(m_ready.daily.id)>0 ? "ready" : "waiting",StringLen(m_ready.daily.id)>0 ? m_ready.daily.id : "daily_baseline_missing_or_expired","confirm same-account/day official evidence against complete ledger");
+      Status("release","entry_and_management",EffectiveLive() ? "ready" : "waiting",EffectiveLive() ? m_activation.id : "observe_release_pending","later reviewed cutover/release producer required; native Live request alone grants no permission");
+      if(ready && EffectiveLive() && m_feed_ready && ArraySize(m_state.value.controller.pending_m5)==0 &&
+         ArraySize(m_state.value.feed.m5)>0 && m_state.value.feed.m5[ArraySize(m_state.value.feed.m5)-1].server_close>m_state.value.controller.startup_server)
+      {
+         AZEvent events[]; AZError bot_error; bool bot=m_bot.Process(m_state.value.feed.m5,(datetime)utc,events,bot_error);
+         if(!PersistManagementBlocks(events,error)) return false;
+         Status("bot_be","bot_be",bot ? "ready" : bot_error.code=="management_waits_reconciliation" ? "waiting" : "blocked",bot ? "native_management" : bot_error.code,"reconcile; repair only affected target proof; retain original policy and sent tokens");
+         // A false result may follow a successful send. Always reconcile and
+         // consume the shared root before the independent manual phase.
+         AZError between; Reconcile(between); AZError fresh; RefreshReadiness(fresh);
+         AZError manual_error; bool manual=m_manual.Process(m_state.value.feed.m5,(datetime)utc,events,manual_error);
+         if(!PersistManagementBlocks(events,error)) return false;
+         Status("manual_be","manual_be",manual ? "ready" : manual_error.code=="management_waits_reconciliation" ? "waiting" : "blocked",manual ? "explicit_consent_management" : manual_error.code,"reconcile exact consent tuple; preserve server protection on release");
+         AZError final_reconcile; Reconcile(final_reconcile);
+      }
+      m_health.ready=ready; m_health.reason=ready ? "components_ready" : readiness.code;
+      return FlushStatus(error);
+   }
+public:
+   CAZController() { m_broker=NULL; m_rates=NULL; m_services=NULL; m_executor=NULL; m_bot=NULL; m_manual=NULL;
+      m_initialized=false; m_busy=false; m_poisoned=false; m_feed_ready=false; m_trade_dirty=true; m_status_changed=false; m_native_configured=false; m_runtime_ready=false; m_waiting_account=false; m_last_drive=0; m_last_service=0; m_processed=0; m_max_callback=0; }
+   ~CAZController() { Shutdown(); }
+   bool Init(const string root,const AZBinding &binding,const string build,const string reference,AZError &error,IAZBroker *broker=NULL,CAZRateSource *rates=NULL,CAZServiceInputs *services=NULL,const bool visible=true)
+   {
+      ulong started=GetMicrosecondCount(); m_root=root; m_build=build; m_reference=reference; m_rates=rates;
+      if(m_initialized || StringLen(build)!=64 || StringLen(reference)!=64 || !m_owner.Configure(root,error) || !m_owner.Acquire(binding,error) ||
+         !m_journal.Configure(root,binding,GetPointer(m_owner),error)) return false;
+      string path=m_journal.Path();
+      if(FileIsExist(path,FILE_COMMON)) { if(!m_journal.Load(m_state.value,error)) return false; m_journal.Stamp(m_state.value); }
+      else { m_state.value.envelope.binding=binding; m_state.value.id="native-runtime"; if(!m_journal.Create(m_state.value,error)) return false; }
+      m_broker=broker==NULL ? GetPointer(m_native_broker) : broker;
+      m_native_configured=false; m_runtime_ready=false; m_waiting_account=false;
+      if(!Bootstrap(error)) { if(error.code!="broker_disconnected") return false; m_waiting_account=true; }
+      m_executor=new CAZExecutor(m_broker,GetPointer(m_journal),GetPointer(m_state));
+      m_bot=new CAZManagement(m_broker,GetPointer(m_journal),GetPointer(m_state),m_executor);
+      m_manual=new CAZManualBE(m_broker,GetPointer(m_journal),GetPointer(m_state),m_executor);
+      if(!m_local_service.Configure(m_owner.Directory(),binding,error) || !m_telemetry.Configure(root,binding,GetPointer(m_state),GetPointer(m_owner),build,reference,error)) return false;
+      m_services=services==NULL ? GetPointer(m_local_service) : services;
+      m_panel.Configure(binding,m_owner.Directory(),visible); FolderCreate(m_owner.Directory()+"inputs",FILE_COMMON);
+      ArrayResize(m_health.components,ArraySize(m_state.value.components)); for(int i=0;i<ArraySize(m_health.components);i++) m_health.components[i]=m_state.value.components[i];
+      m_health.envelope.binding=binding; m_health.startup_ms=(GetMicrosecondCount()-started)/1000.0;
+      m_initialized=true; AZError sample;
+      if(m_broker.Snapshot(m_account,sample))
+      { if(!AZBindingSame(m_account.envelope.binding,binding)) return AZFail(error,"controller_binding_changed","known native snapshot contradicts explicit binding");
+         m_waiting_account=!m_account.connected; m_telemetry.SetAccount(m_account); }
+      else m_waiting_account=true;
+      AZState next=m_state.value; next.controller.startup_server=m_account.server_epoch;
+      if(m_waiting_account) next.controller.startup_server=0;
+      if(!Commit(next,error)) return false;
+      if(next.controls.configuration.confirmed && !m_waiting_account && !ConfigureRuntime(error)) { m_health.reason=error.code; m_poisoned=true; return false; }
+      m_health.effective_mode="Observe"; m_health.reason="observe_release_pending"; error.code=""; error.message=""; return true;
+   }
+   bool InstallActivationEvidence(const AZActivationCapability &capability,AZError &error)
+   {
+      if(!MQLInfoInteger(MQL_TESTER) || StringFind(m_root,"AZ03-Test/")!=0)
+         return AZFail(error,"release_producer_unavailable","Task14/15 local release validation is not implemented; effective Observe retained");
+      m_activation=capability; return true;
+   }
+   bool Apply(const AZControlRequest &request,AZError &error)
+   {
+      AZAccountSnapshot current;
+      if(CheckPointer(m_broker)==POINTER_INVALID || !m_broker.Snapshot(current,error) || !AZBindingSame(current.envelope.binding,m_state.value.envelope.binding))
+         return AZFail(error,"control_snapshot_changed","current bound account snapshot required at confirmation");
+      m_account=current;
+      if(!m_initialized || m_poisoned || !m_owner.Held() || !request.confirmed || !AZBindingSame(request.binding,m_state.value.envelope.binding) ||
+         m_account.server_epoch<request.confirmed_server || m_account.server_epoch>request.expires_server || request.expires_server!=request.confirmed_server+60)
+         return AZFail(error,"control_unconfirmed_or_expired","current owned bound native confirmation required");
+      AZState next=m_state.value;
+      if(request.action=="Live" || request.action=="Observe") next.controls.requested_mode=request.action;
+      else if(request.action=="Pause" || request.action=="Resume") next.controls.pause_entries=request.action=="Pause";
+      else if(request.action=="configuration")
+      {
+         AZLocalConfiguration c=request.configuration; datetime mapped=0; string digest;
+         if(!AZBindingSame(c.binding,request.binding) || StringLen(c.id)==0 || StringLen(c.version)==0 || StringLen(c.source_id)==0 ||
+            c.build_hash!=m_build || c.reference_hash!=m_reference || !AZBindingSame(c.clock.envelope.binding,request.binding) ||
+            !AZMapTime(m_account.server_epoch,c.clock,mapped,error) || ArraySize(c.economics)==0 ||
+            !AZBindingSame(c.anchor.envelope.binding,request.binding) || !c.anchor.complete || !c.anchor.synchronized || !c.anchor.flat_at_start ||
+            !AZHistoryDigest(c.anchor,digest) || digest!=c.anchor.ledger_digest || StringLen(c.anchor.coverage_id)==0)
+            return AZFail(error,"configuration_evidence","bound versioned build/clock/economics/complete ledger evidence required");
+         if(!AZManagementExecutionResolved(m_state.value,error)) return false;
+         if(next.strategy.configured && (next.strategy.map.id!=c.clock.id || next.strategy.map.map_version!=c.clock.map_version))
+            return AZFail(error,"configuration_clock_change","consumed native clock lineage requires separate reviewed reconciliation");
+         if(next.strategy.configured)
+         {
+            AZClockMap original=next.strategy.map,proposed=c.clock; CAZBinaryIO one,two; uchar a[],b[]; string x,y;
+            if(!AZStateCodeAZClockMap(one,original) || !AZStateCodeAZClockMap(two,proposed) || !one.Bytes(a) || !two.Bytes(b) ||
+               !AZBinaryDigest(a,x) || !AZBinaryDigest(b,y) || x!=y || c.economics[0].spec.tick_size!=next.strategy.spec.tick_size)
+               return AZFail(error,"configuration_clock_change","same ID/version cannot conceal changed mapping or strategy tick evidence");
+         }
+         // Only native-confirmed configuration identity/version transition can
+         // open a new service sequence scope. Rejected files cannot reset it.
+         if(next.controls.configuration.id!=c.id || next.controls.configuration.version!=c.version)
+         {
+            next.controller.service_sequence=0; next.controller.service_digest="";
+            next.controller.service_config_id=c.id; next.controller.service_config_version=c.version;
+         }
+         c.confirmed=true; next.controls.configuration=c;
+      }
+      else if(request.action=="baseline")
+      {
+         AZDailyEvidence e=request.baseline; AZBrokerHistory h; AZDailyLimit limit;
+         if(!e.official || !e.verified || e.method!="the5ers_official" || e.source_id!="The5ers" || e.daily_fraction!=0.03 || e.total_floor!=90000 || e.operational_buffer!=200 ||
+            !m_broker.History((datetime)next.controls.configuration.anchor.from_server,(datetime)m_account.server_epoch,h,error) || !AZDailyBaseline(h,m_account,e,limit,error))
+            return AZFail(error,"official_daily_evidence_required","same bound account/server day and complete ledger must validate official evidence");
+         next.controls.baseline=e;
+      }
+      else if(request.action=="adopt")
+      {
+         AZError reconciled; Reconcile(reconciled); AZError ready; RefreshReadiness(ready);
+         AZManualConsent c=request.consent; AZBEPolicy configured=m_state.value.controls.configuration.be_policy;
+         if(c.be_policy.id!=configured.id || c.be_policy.version!=configured.version || c.be_policy.source_id!=configured.source_id ||
+            !c.be_policy.reserve_per_lot.present || !configured.reserve_per_lot.present || c.be_policy.reserve_per_lot.value!=configured.reserve_per_lot.value)
+            return AZFail(error,"manual_policy_confirmation","confirm exact current versioned configured reserve; never infer from entry lots");
+         c.confirmed=true; c.confirmed_server=request.confirmed_server; c.expires_server=request.expires_server;
+         return m_manual.Adopt(c,error);
+      }
+      else if(request.action=="release") return m_manual.Release(request.consent_id,error);
+      else return AZFail(error,"control_action","unsupported local action");
+      AZEvent event; Event(event,"blocked","control-"+request.action+"-"+IntegerToString(next.journal.sequence+1),"native confirmed "+request.action+"; release permission remains independent");
+      if(!AZQueueEvent(next,event,error) || !Commit(next,error)) return false;
+      if(request.action=="configuration" && !ConfigureRuntime(error)) { m_poisoned=true; return false; }
+      AZError ready; RefreshReadiness(ready); return true;
+   }
+   bool Stage(const AZControlRequest &request,AZError &error) { return m_panel.Stage(request,m_account.server_epoch,error); }
+   bool Confirm(AZError &error) { AZControlRequest request; return m_panel.Confirm(m_account.server_epoch,request,error) && Apply(request,error); }
+   bool Tick(AZError &error)
+   {
+      if(m_busy) return AZFail(error,"controller_busy","callback already active"); long now=(long)GetTickCount64();
+      if(m_last_drive>0 && now-m_last_drive<250 && !m_trade_dirty) return true;
+      m_last_drive=now; m_trade_dirty=false; m_busy=true; ulong started=GetMicrosecondCount(); bool ok=Drive(error);
+      m_health.callback_ms=(GetMicrosecondCount()-started)/1000.0; m_max_callback=MathMax(m_max_callback,m_health.callback_ms); m_busy=false; return ok;
+   }
+   bool Timer(AZError &error)
+   {
+      if(!m_initialized || m_busy) return AZFail(error,"controller_unavailable","initialized serialized callback required");
+      long now=(long)GetTickCount64();
+      if(now-m_last_service>=1000)
+      {
+         m_last_service=now; AZServiceSnapshot staged; AZError service;
+         if(m_services.Load(staged,service))
+         {
+            AZControllerCheckpoint accepted=m_state.value.controller; AZLocalConfiguration config=m_state.value.controls.configuration;
+            string digest; bool encoded=AZServiceDigest(staged,digest);
+            bool scope=config.confirmed && accepted.service_config_id==config.id && accepted.service_config_version==config.version;
+            bool reused=staged.sequence==accepted.service_sequence && digest!=accepted.service_digest;
+            if(!scope || !encoded || !AZBindingSame(staged.binding,m_state.value.envelope.binding) || StringLen(staged.id)==0 || staged.sequence<=0 || staged.sequence<accepted.service_sequence || reused || staged.produced_server<=0 || staged.produced_server>m_account.server_epoch || staged.expires_server<=staged.produced_server)
+            { AZServiceSnapshot empty; m_service=empty; Status("service","calendar","blocked","service_binding_sequence_or_time","repair bound committed service evidence"); }
+            else
+            {
+               if(staged.sequence>accepted.service_sequence)
+               { AZState next=m_state.value; next.controller.service_sequence=staged.sequence; next.controller.service_digest=digest; if(!Commit(next,error)) return false; }
+               m_service=staged; Status("service","calendar","ready",staged.id,"independent service refresh");
+            }
+         }
+         else Status("service","calendar","waiting",service.code,"start independent native service; Tick never loads it");
+      }
+      bool ok=Tick(error); AZError heartbeat; if(!m_owner.Heartbeat(heartbeat)) { error=heartbeat; return false; }
+      long through=m_state.value.published_sequence; AZError publication; bool published=m_telemetry.Pump(through,publication);
+      if(through>m_state.value.published_sequence)
+      {
+         AZState next=m_state.value; int removed=(int)(through-next.published_sequence),remaining=ArraySize(next.pending_events)-removed;
+         for(int i=0;i<remaining;i++) next.pending_events[i]=next.pending_events[i+removed]; ArrayResize(next.pending_events,remaining); next.published_sequence=through;
+         if(!Commit(next,error)) return false;
+      }
+      Status("telemetry","monitoring",published ? "ready" : "waiting",published ? "local_committed_prefix" : publication.code,"retry local publication from durable pending prefix; trade proof remains in journal");
+      if(!FlushStatus(error,true) || !m_telemetry.Publish(m_state.value,m_health,error)) return false;
+      m_panel.Render(m_state.value,m_health); return ok;
+   }
+   void TradeChanged() { m_trade_dirty=true; }
+   bool ChartEvent(const int id,const string object,AZError &error)
+   { AZControlRequest request; bool confirmed=false; if(!m_panel.ChartEvent(id,object,m_account.server_epoch,request,confirmed,error)) return false; return !confirmed || Apply(request,error); }
+   void State(AZState &state) { state=m_state.value; }
+   void Health(AZHealth &health) { health=m_health; }
+   bool Readiness(AZReadiness &ready,AZError &error) { bool ok=RefreshReadiness(error); ready=m_ready; return ok; }
+   long Processed() { return m_processed; }
+   double MaxCallbackMs() { return m_max_callback; }
+   string Directory() { return m_owner.Directory(); }
+   long OwnerGeneration() { return m_owner.Generation(); }
+   void Shutdown()
+   {
+      m_panel.Shutdown();
+      if(CheckPointer(m_manual)==POINTER_DYNAMIC) delete m_manual; m_manual=NULL;
+      if(CheckPointer(m_bot)==POINTER_DYNAMIC) delete m_bot; m_bot=NULL;
+      if(CheckPointer(m_executor)==POINTER_DYNAMIC) delete m_executor; m_executor=NULL;
+      m_journal.Close(); AZError ignored; if(m_owner.Held() && !m_poisoned) m_owner.Release(ignored); m_initialized=false;
+   }
+};
+#endif

@@ -4,6 +4,7 @@
 #include "Ownership.mqh"
 #include "Regions.mqh"
 #include "Feed.mqh"
+#include "Wire.mqh"
 // Injectable file boundary: production uses real CommonFiles append/flush. Fault
 // fixtures override only writes/flushes while retaining the actual disk file.
 class CAZJournalFile
@@ -88,6 +89,18 @@ bool AZJournalStateValid(const AZState &state,const AZBinding &binding,AZError &
    for(int i=0;i<ArraySize(state.feed.volume_revisions);i++)
       if(state.feed.volume_revisions[i].sequence!=state.feed.last_acknowledged_revision+i+1)
          return AZFail(error,"journal_feed","corrupt pending revision order");
+   if(state.published_sequence<0 || state.event_sequence<state.published_sequence ||
+      ArraySize(state.pending_events)!=state.event_sequence-state.published_sequence)
+      return AZFail(error,"journal_events","durable publication prefix missing");
+   for(int i=0;i<ArraySize(state.pending_events);i++)
+   {
+      AZEventRecord r=state.pending_events[i]; string json;
+      if(r.sequence!=state.published_sequence+i+1 || r.journal_sequence<=0 || r.journal_sequence>state.journal.sequence+1 ||
+         !AZBindingSame(r.event.binding,binding) || !AZEncodeEvent(r.event,json,error))
+         return AZFail(error,"journal_events","invalid bound committed publication record");
+      for(int j=0;j<i;j++) if(r.event.id==state.pending_events[j].event.id)
+         return AZFail(error,"journal_events","duplicate publication identity");
+   }
    return true;
 }
 class CAZJournal

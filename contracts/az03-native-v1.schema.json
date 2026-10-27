@@ -22,7 +22,8 @@
     "broker_history",
     "daily_limit",
     "readiness",
-    "manual_consent"
+    "manual_consent",
+    "service_snapshot"
   ],
   "oneOf": [
     {
@@ -84,6 +85,9 @@
     },
     {
       "$ref": "#/$defs/manual_consent"
+    },
+    {
+      "$ref": "#/$defs/service_snapshot"
     }
   ],
   "$defs": {
@@ -309,12 +313,23 @@
           "$ref": "#/$defs/binding"
         },
         "utc": {
-          "type": "string",
-          "format": "date-time",
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
         },
         "time_basis": {
-          "const": "utc"
+          "enum": [
+            "utc",
+            "broker"
+          ]
         },
         "id": {
           "type": "string",
@@ -325,7 +340,15 @@
           "minLength": 1
         },
         "ticket": {
-          "type": "string",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "pattern": "^[0-9]+$(?![\\s\\S])"
         },
         "money": {
@@ -356,6 +379,31 @@
         },
         "server_msc": {
           "type": "integer"
+        },
+        "setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attempt_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail_json": {
+          "type": "string",
+          "minLength": 1
+        },
+        "proof_basis": {
+          "enum": [
+            "native_deal",
+            "native_sltp_observed",
+            "operational",
+            "decision",
+            "request"
+          ]
         }
       },
       "required": [
@@ -373,54 +421,166 @@
       "allOf": [
         {
           "if": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {},
-                "required": [
-                  "ticket_basis"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {},
-                "required": [
-                  "order_id"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {},
-                "required": [
-                  "position_id"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {},
-                "required": [
-                  "deal_id"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {},
-                "required": [
-                  "reason"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {},
-                "required": [
-                  "server_msc"
-                ]
+            "type": "object",
+            "properties": {
+              "proof_basis": {
+                "const": "native_sltp_observed"
               }
+            },
+            "required": [
+              "proof_basis"
             ]
           },
           "then": {
             "type": "object",
             "properties": {},
+            "required": [
+              "ticket_basis",
+              "position_id",
+              "reason",
+              "server_msc"
+            ]
+          },
+          "else": {
+            "if": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "ticket_basis"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "order_id"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "position_id"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "deal_id"
+                  ]
+                }
+              ]
+            },
+            "then": {
+              "type": "object",
+              "properties": {},
+              "required": [
+                "ticket_basis",
+                "order_id",
+                "position_id",
+                "deal_id",
+                "reason",
+                "server_msc"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "broker"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              },
+              "proof_basis": {
+                "enum": [
+                  "operational",
+                  "decision",
+                  "request"
+                ]
+              }
+            },
+            "required": [
+              "utc",
+              "proof_basis"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "proof_basis": {
+                "enum": [
+                  "operational",
+                  "decision",
+                  "request"
+                ]
+              }
+            },
+            "required": [
+              "proof_basis"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "ticket": {
+                "type": "string",
+                "pattern": "^[0-9]+$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "ticket"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "proof_basis": {
+                "const": "native_deal"
+              }
+            },
+            "required": [
+              "proof_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
             "required": [
               "ticket_basis",
               "order_id",
@@ -429,6 +589,100 @@
               "reason",
               "server_msc"
             ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "proof_basis": {
+                "const": "native_sltp_observed"
+              }
+            },
+            "required": [
+              "proof_basis"
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ticket_basis": {
+                    "const": "position"
+                  },
+                  "time_basis": {
+                    "const": "utc"
+                  }
+                },
+                "required": [
+                  "ticket_basis",
+                  "position_id",
+                  "reason",
+                  "server_msc"
+                ]
+              },
+              {
+                "not": {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "deal_id"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "proof_basis": {
+                "enum": [
+                  "operational",
+                  "decision",
+                  "request"
+                ]
+              }
+            },
+            "required": [
+              "proof_basis"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "ticket_basis"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "order_id"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "position_id"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "deal_id"
+                  ]
+                }
+              ]
+            }
           }
         }
       ]
@@ -2694,6 +2948,40 @@
         },
         "be_policy": {
           "$ref": "#/$defs/be_policy"
+        },
+        "result_seen": {
+          "type": "boolean"
+        },
+        "send_returned": {
+          "type": "boolean"
+        },
+        "result_retcode": {
+          "type": "integer"
+        },
+        "result_comment": {
+          "type": "string"
+        },
+        "result_deal_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "result_request_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -2893,6 +3181,66 @@
               "snapshot_digest"
             ]
           }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "result_seen"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "send_returned"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "result_retcode"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "result_comment"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "result_deal_id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "result_request_id"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "result_seen",
+              "send_returned",
+              "result_retcode",
+              "result_comment",
+              "result_deal_id",
+              "result_request_id"
+            ]
+          }
         }
       ]
     },
@@ -2991,6 +3339,30 @@
           "items": {
             "$ref": "#/$defs/manual_record"
           }
+        },
+        "controls": {
+          "$ref": "#/$defs/control_state"
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/component_state"
+          }
+        },
+        "event_sequence": {
+          "type": "integer"
+        },
+        "published_sequence": {
+          "type": "integer"
+        },
+        "pending_events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/event_record"
+          }
+        },
+        "controller": {
+          "$ref": "#/$defs/controller_checkpoint"
         }
       },
       "required": [
@@ -3012,7 +3384,13 @@
         "ifvg",
         "order_block",
         "strategy",
-        "manual"
+        "manual",
+        "controls",
+        "components",
+        "event_sequence",
+        "published_sequence",
+        "pending_events",
+        "controller"
       ],
       "additionalProperties": false,
       "allOf": [
@@ -6435,6 +6813,13 @@
         },
         "evaluated_msc": {
           "type": "integer"
+        },
+        "live_clock_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "live_clock_expires_server": {
+          "type": "integer"
         }
       },
       "required": [
@@ -6492,6 +6877,34 @@
             },
             "required": [
               "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "live_clock_id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "live_clock_expires_server"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "live_clock_id",
+              "live_clock_expires_server"
             ]
           }
         }
@@ -6801,6 +7214,361 @@
         "pending_sl"
       ],
       "additionalProperties": false
+    },
+    "local_configuration": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "build_hash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reference_hash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clock": {
+          "$ref": "#/$defs/clock_map"
+        },
+        "economics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/execution_economics"
+          }
+        },
+        "anchor": {
+          "$ref": "#/$defs/broker_history"
+        },
+        "be_policy": {
+          "$ref": "#/$defs/be_policy"
+        },
+        "confirmed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "binding",
+        "id",
+        "version",
+        "source_id",
+        "build_hash",
+        "reference_hash",
+        "clock",
+        "economics",
+        "anchor",
+        "be_policy",
+        "confirmed"
+      ],
+      "additionalProperties": false
+    },
+    "control_state": {
+      "type": "object",
+      "properties": {
+        "requested_mode": {
+          "enum": [
+            "Observe",
+            "Live"
+          ]
+        },
+        "pause_entries": {
+          "type": "boolean"
+        },
+        "configuration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/local_configuration"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "baseline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/daily_evidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "requested_mode",
+        "pause_entries",
+        "configuration",
+        "baseline"
+      ],
+      "additionalProperties": false
+    },
+    "component_state": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "capability": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "recovery": {
+          "type": "string"
+        },
+        "first_server": {
+          "type": "integer"
+        },
+        "last_server": {
+          "type": "integer"
+        },
+        "last_good_server": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "capability",
+        "status",
+        "reason",
+        "recovery",
+        "first_server",
+        "last_server",
+        "last_good_server"
+      ],
+      "additionalProperties": false
+    },
+    "event_record": {
+      "type": "object",
+      "properties": {
+        "sequence": {
+          "type": "integer"
+        },
+        "journal_sequence": {
+          "type": "integer"
+        },
+        "event": {
+          "$ref": "#/$defs/event"
+        }
+      },
+      "required": [
+        "sequence",
+        "journal_sequence",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    "controller_checkpoint": {
+      "type": "object",
+      "properties": {
+        "pending_m5": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bar"
+          }
+        },
+        "pending_h1": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bar"
+          }
+        },
+        "startup_server": {
+          "type": "integer"
+        },
+        "last_strategy_close": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pending_m5",
+        "pending_h1",
+        "startup_server",
+        "last_strategy_close"
+      ],
+      "additionalProperties": false
+    },
+    "service_snapshot": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "service_snapshot"
+        },
+        "schema": {
+          "const": 1
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "produced_server": {
+          "type": "integer"
+        },
+        "expires_server": {
+          "type": "integer"
+        },
+        "clock_status": {
+          "enum": [
+            "ready",
+            "absent",
+            "stale",
+            "blocked"
+          ]
+        },
+        "calendar_status": {
+          "enum": [
+            "ready",
+            "absent",
+            "stale",
+            "blocked"
+          ]
+        },
+        "clock": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/clock_map"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "calendar": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/calendar_evidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "clock_proof_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clock_source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clock_source_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "config_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "config_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clock_observed_server": {
+          "type": "integer"
+        },
+        "clock_expires_server": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "schema",
+        "binding",
+        "id",
+        "sequence",
+        "produced_server",
+        "expires_server",
+        "clock_status",
+        "calendar_status",
+        "clock",
+        "calendar"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "clock_status": {
+                "const": "ready"
+              }
+            },
+            "required": [
+              "clock_status"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "clock": {
+                "$ref": "#/$defs/clock_map"
+              },
+              "clock_source_id": {
+                "const": "cloudflare_trace+google_generate_204"
+              },
+              "clock_source_version": {
+                "const": "az03-clock-v1"
+              }
+            },
+            "required": [
+              "clock",
+              "clock_proof_id",
+              "clock_source_id",
+              "clock_source_version",
+              "config_id",
+              "config_version",
+              "clock_observed_server",
+              "clock_expires_server"
+            ]
+          }
+        }
+      ]
     }
   }
 }

@@ -87,7 +87,8 @@ public:
    bool Process(const AZBar &bars[],datetime now_utc,AZEvent &events[],AZError &error)
    {
       ArrayResize(events,0); if(!Bound(error)) return false; AZAccountSnapshot a; datetime utc=0;
-      if(!m_broker.Snapshot(a,error) || !AZSnapshotValid(a,error) || !AZMapTime(a.server_epoch,m_ready.clock,utc,error) || utc!=now_utc) return false;
+      if(!m_broker.Snapshot(a,error) || !AZSnapshotValid(a,error) || !AZMapTime(a.server_epoch,m_ready.clock,utc,error)) return false;
+      if(utc!=now_utc) return AZFail(error,"manual_clock_mismatch","mapped current server snapshot must match processing time");
       if(!AZBEInputsMatch(m_state.value,bars,error)) return false;
       if(!Ready(a,error)) return false;
       bool all=true; AZError first;

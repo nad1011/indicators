@@ -59,6 +59,7 @@ void AZRiskFixture(CAZFakeBroker &broker,AZState &state,AZSetup &setup,AZCosts &
    ArrayResize(ready.clock.ny_rows,1); ready.clock.ny_rows[0].utc_from=now-86400;
    ready.clock.ny_rows[0].utc_until=now+86400; ready.clock.ny_rows[0].offset_seconds=-18000;
    ready.clock.ny_rows[0].provenance="dated-NY"; ready.clock.ny_rows[0].version="v1";
+   ready.live_clock_id="injected-unit-clock-acquisition"; ready.live_clock_expires_server=now+86400;
    ready.inputs.binding=binding; ready.inputs.id="feed-proof"; ready.inputs.last_bar_id="completed-m5";
    ready.inputs.map_id="clock"; ready.inputs.map_version="v1"; ready.inputs.completed_server=now;
    ready.inputs.observed_msc=a.observed_msc; ready.inputs.stable=true; ready.inputs.synchronized=true;

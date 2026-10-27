@@ -90,7 +90,7 @@ def native_suites(workspace=None):
 
 def native_sources(workspace):
     root = Path(workspace)
-    return {"mt5/Experts/AZ03Harness.mq5", "mt5/Tests/AZ03/suites.json",
+    return {"mt5/Experts/AZ03Harness.mq5", "mt5/Experts/AZ03.mq5", "mt5/Tests/AZ03/suites.json",
             "scripts/test_az03_mql5.ps1", "scripts/StateLockHelper.ps1"} | {
         p.relative_to(root).as_posix() for directory in ("mt5/Include/AZ03", "mt5/Tests/AZ03")
         for p in (root / directory).glob("*.mqh")}
@@ -104,6 +104,39 @@ def _compile_closure(log, compiled_inputs, required):
     needed = {str(Path(compiled_inputs[name]["path"]).resolve()).casefold()
               for name in required}
     return needed <= included <= allowed
+
+
+def validate_ea_compile(evidence, sources):
+    """The harness compilation cannot stand in for compilation of the actual EA."""
+    artifacts, inputs = evidence["artifacts"], evidence["compiled_inputs"]
+    required = {"ea_compile_log", "ea_binary", "ea_build_header", "reference_manifest",
+                "ea_source_closure"}
+    if not required <= artifacts.keys():
+        return False
+    closure = Path(artifacts["ea_source_closure"]["path"]).read_bytes()
+    pairs = [line.split("=", 1) for line in closure.decode().splitlines()]
+    if len(pairs) != len(sources) or dict(pairs) != evidence["source_hashes"]:
+        return False
+    build = hashlib.sha256(closure).hexdigest()
+    reference = artifacts["reference_manifest"]["sha256"]
+    if reference != "84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a":
+        return False
+    if Path(inputs["ea-build-header"]["path"]).read_text() != (
+        f'#define AZ03_BUILD_HASH "{build}"\n'
+        f'#define AZ03_REFERENCE_HASH "{reference}"\n'
+    ) or inputs["ea-build-header"] != artifacts["ea_build_header"]:
+        return False
+    for name in sources:
+        if name.startswith("mt5/Include/AZ03/"):
+            if inputs["ea-include/" + Path(name).name]["sha256"] != evidence["source_hashes"][name]:
+                return False
+    raw = Path(artifacts["ea_compile_log"]["path"]).read_bytes()
+    log = raw.decode("utf-16") if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else raw.decode()
+    if "Result: 0 errors, 0 warnings" not in log:
+        return False
+    ea_inputs = {k: v for k, v in inputs.items() if k.startswith("ea-")}
+    return _compile_closure(log, ea_inputs, {"ea-build-header", "ea-include/Controller.mqh",
+                                           "ea-include/Broker.mqh", "ea-include/Execution.mqh"})
 
 
 def validate_native_summary(summary: dict, nonce: str, *, expected_failures: int = 0,
@@ -171,6 +204,10 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
         permitted = native_inputs | {"RunBinding.mqh"}
         if evidence.get("private_demo"):
             permitted |= {"bootstrap-source", "bootstrap-assert", "bootstrap-binding"}
+        if suite == "controller":
+            permitted |= {"ea-build-header"} | {
+                "ea-include/" + Path(name).name for name in sources
+                if name.startswith("mt5/Include/AZ03/")}
         if set(evidence["compiled_inputs"]) != permitted:
             return {"accepted": False}
         for name in native_inputs:
@@ -202,6 +239,8 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
         if ("#define AZ03_EXECUTION_SUITE" in header.splitlines()) != (suite == "execution"):
             return {"accepted": False}
         if ("#define AZ03_MANAGEMENT_SUITE" in header.splitlines()) != (suite == "management"):
+            return {"accepted": False}
+        if ("#define AZ03_CONTROLLER_SUITE" in header.splitlines()) != (suite == "controller"):
             return {"accepted": False}
         tester_lane = suite == "execution_tester"
         if ("#define AZ03_EXECUTION_TESTER" in header.splitlines()) != tester_lane:
@@ -243,6 +282,9 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
         required |= {name for name in native_inputs if name.endswith(".mqh")}
         if not _compile_closure(compile_text, evidence["compiled_inputs"], required):
             return {"accepted": False}
+        if suite == "controller":
+            if not validate_ea_compile(evidence, sources):
+                return {"accepted": False}
         if evidence.get("input_pack"):
             for item in evidence["input_pack"].values():
                 if hashlib.sha256(Path(item["path"]).read_bytes()).hexdigest() != item["sha256"]:
@@ -267,7 +309,7 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             if (helper["nonce"] != invocation_nonce or helper["helper_refused"] is not True
                     or helper["helper_pid"] != evidence["state_helper_pid"]):
                 return {"accepted": False}
-        if suite in ("execution", "execution_tester", "management"):
+        if suite in ("execution", "execution_tester", "management", "controller"):
             execution_artifacts = evidence["execution_artifacts"]
             if ("native_summary.json" not in execution_artifacts
                     or evidence["protected_before"] != evidence["protected_after"]):

@@ -1,0 +1,94 @@
+#ifndef AZ03_PANEL_MQH
+#define AZ03_PANEL_MQH
+#include "ServiceInputs.mqh"
+struct AZControlRequest
+{
+   AZBinding binding; string action,consent_id; AZLocalConfiguration configuration;
+   AZDailyEvidence baseline; AZManualConsent consent; long confirmed_server,expires_server; bool confirmed;
+   AZControlRequest() { confirmed_server=0; expires_server=0; confirmed=false; }
+};
+// Review then confirm is local to this EA instance. Files can propose evidence;
+// they cannot confirm an action, grant release readiness or trigger a send.
+class CAZPanel
+{
+private:
+   AZBinding m_binding; string m_directory,m_preview; AZControlRequest m_staged; bool m_pending,m_visible;
+   void Button(const string key,const string label,const int x,const int y,const int width)
+   {
+      string name="AZ03."+key; ObjectCreate(0,name,OBJ_BUTTON,0,0,0);
+      ObjectSetInteger(0,name,OBJPROP_XDISTANCE,x); ObjectSetInteger(0,name,OBJPROP_YDISTANCE,y);
+      ObjectSetInteger(0,name,OBJPROP_XSIZE,width); ObjectSetInteger(0,name,OBJPROP_YSIZE,24);
+      ObjectSetString(0,name,OBJPROP_TEXT,label);
+   }
+public:
+   CAZPanel() { m_pending=false; m_visible=false; }
+   void Configure(const AZBinding &binding,const string directory,const bool visible)
+   {
+      m_binding=binding; m_directory=directory; m_visible=visible;
+      if(!visible) return;
+      Button("Observe","Observe",10,45,80); Button("Live","Request Live",95,45,110);
+      Button("Pause","Pause entries",210,45,110); Button("Resume","Resume entries",325,45,115);
+      Button("Review","Review local evidence",10,105,185); Button("Confirm","Confirm reviewed action",200,105,200); Button("Cancel","Cancel",405,105,70);
+      ObjectCreate(0,"AZ03.File",OBJ_EDIT,0,0,0); ObjectSetInteger(0,"AZ03.File",OBJPROP_XDISTANCE,10);
+      ObjectSetInteger(0,"AZ03.File",OBJPROP_YDISTANCE,75); ObjectSetInteger(0,"AZ03.File",OBJPROP_XSIZE,465);
+      ObjectSetInteger(0,"AZ03.File",OBJPROP_YSIZE,24); ObjectSetString(0,"AZ03.File",OBJPROP_TEXT,"");
+   }
+   bool Stage(const AZControlRequest &request,const long server,AZError &error)
+   {
+      if(!AZBindingSame(request.binding,m_binding) || server<=0 ||
+         (request.action!="Observe" && request.action!="Live" && request.action!="Pause" && request.action!="Resume" &&
+          request.action!="configuration" && request.action!="baseline" && request.action!="adopt" && request.action!="release"))
+         return AZFail(error,"panel_request","bound supported local action required");
+      m_staged=request; m_staged.confirmed=false; m_staged.confirmed_server=server; m_staged.expires_server=server+60;
+      m_pending=true; m_preview=request.action;
+      if(request.action=="configuration") m_preview+=" id="+request.configuration.id+" version="+request.configuration.version+" source="+request.configuration.source_id+
+         " clock="+request.configuration.clock.id+"/"+request.configuration.clock.map_version+" reserve="+(request.configuration.be_policy.reserve_per_lot.present ? DoubleToString(request.configuration.be_policy.reserve_per_lot.value,4) : "MISSING");
+      if(request.action=="baseline") m_preview+=" OFFICIAL day="+request.baseline.day+" source="+request.baseline.source_id+" balance="+DoubleToString(request.baseline.starting_balance,2)+" equity="+DoubleToString(request.baseline.starting_equity,2);
+      if(request.action=="adopt") m_preview+=" ticket="+request.consent.ticket+" identifier="+request.consent.identifier+" lots="+DoubleToString(request.consent.lots,4)+" originalSL="+DoubleToString(request.consent.initial_stop,5)+" ATR="+DoubleToString(request.consent.original_atr,5)+" TP="+DoubleToString(request.consent.target,5);
+      if(request.action=="release") m_preview+=" consent="+request.consent_id+"; server SL/TP retained";
+      return true;
+   }
+   bool Confirm(const long server,AZControlRequest &request,AZError &error)
+   {
+      if(!m_pending || server<m_staged.confirmed_server || server>m_staged.expires_server)
+      { m_pending=false; return AZFail(error,"panel_confirmation_expired","review then explicitly confirm within60seconds"); }
+      request=m_staged; request.confirmed=true; request.confirmed_server=server; request.expires_server=server+60;
+      m_pending=false; m_preview=""; return true;
+   }
+   void Cancel() { m_pending=false; m_preview=""; }
+   bool ReviewFile(const string leaf,const long server,AZError &error)
+   {
+      if(StringLen(leaf)==0 || StringFind(leaf,"/")>=0 || StringFind(leaf,"\\")>=0 || StringFind(leaf,":")>=0 || StringFind(leaf,"..")>=0)
+         return AZFail(error,"panel_file","one local input filename required");
+      uchar bytes[]; if(!AZReadCommittedBinary(m_directory+"inputs/"+leaf,"az03-control-v1",bytes,error)) return false;
+      CAZBinaryIO io; io.Decode(bytes); AZControlRequest request;
+      if(!AZStateCodeAZBinding(io,request.binding) || !io.Text(request.action)) return AZFail(error,"panel_file","typed action header required");
+      bool ok=false;
+      if(request.action=="configuration") ok=AZStateCodeAZLocalConfiguration(io,request.configuration);
+      else if(request.action=="baseline") ok=AZStateCodeAZDailyEvidence(io,request.baseline);
+      else if(request.action=="adopt") ok=AZStateCodeAZManualConsent(io,request.consent);
+      else if(request.action=="release") ok=io.Text(request.consent_id);
+      if(!ok || !io.End()) return AZFail(error,"panel_file","typed evidence payload incomplete or unsupported");
+      string digest; AZBinaryDigest(bytes,digest);
+      if(!Stage(request,server,error)) return false; m_preview+=" payloadSHA256="+digest; return true;
+   }
+   bool ChartEvent(const int id,const string object,const long server,AZControlRequest &request,bool &confirmed,AZError &error)
+   {
+      confirmed=false; if(id!=CHARTEVENT_OBJECT_CLICK || StringFind(object,"AZ03.")!=0) return true;
+      ObjectSetInteger(0,object,OBJPROP_STATE,false); string action=StringSubstr(object,5);
+      if(action=="Cancel") { Cancel(); return true; }
+      if(action=="Confirm") { confirmed=Confirm(server,request,error); return confirmed; }
+      if(action=="Review") return ReviewFile(ObjectGetString(0,"AZ03.File",OBJPROP_TEXT),server,error);
+      AZControlRequest staged; staged.binding=m_binding; staged.action=action; return Stage(staged,server,error);
+   }
+   void Render(const AZState &state,const AZHealth &health)
+   {
+      if(!m_visible) return;
+      Comment("AZ03 native | requested ",state.controls.requested_mode," | effective ",health.effective_mode,
+         state.controls.pause_entries ? " | ENTRIES PAUSED; eligible BE continues in effective Live" : "",
+         "\n",health.reason,"\n",m_pending ? "REVIEW: "+m_preview+"\nConfirm within60seconds; release proof remains independent." : "Local input filename: configuration / official baseline / per-ticket consent / release.");
+   }
+   void Shutdown()
+   { if(m_visible) { ObjectsDeleteAll(0,"AZ03."); Comment(""); } m_visible=false; Cancel(); }
+};
+#endif

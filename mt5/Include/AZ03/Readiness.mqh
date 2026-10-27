@@ -20,6 +20,14 @@ bool AZReadinessDeny(string &reasons[],const string reason)
 { int n=ArraySize(reasons); ArrayResize(reasons,n+1); reasons[n]=reason; return false; }
 bool AZExecutionStateDigest(const AZState &state,string &digest)
 { AZState copy=state; CAZBinaryIO io; uchar bytes[]; return AZStateCodeAZState(io,copy) && io.Bytes(bytes) && AZBinaryDigest(bytes,digest); }
+bool AZLiveClockReady(const AZAccountSnapshot &snapshot,const AZReadiness &r,AZError &error)
+{
+   if(StringLen(r.live_clock_id)==0 || r.live_clock_expires_server<=0)
+      return AZFail(error,"clock_live_missing","independent current clock acquisition required");
+   if(snapshot.server_epoch>=r.live_clock_expires_server)
+      return AZFail(error,"clock_live_expired","clock acquisition expires at the actual native sample boundary");
+   return true;
+}
 bool AZReadinessComponents(const AZAccountSnapshot &snapshot,const AZState &state,const AZReadiness &r,string &reasons[],const string send_token="",const string send_digest="",const long send_sequence=0,const long send_generation=0,const string manual_token="")
 {
    ArrayResize(reasons,0); AZError error; string state_digest;
@@ -73,6 +81,7 @@ bool AZReadinessComponents(const AZAccountSnapshot &snapshot,const AZState &stat
          return AZReadinessDeny(reasons,"unresolved_manual_amendment");
    }
    if(manual_token!="" && manual_authorized!=1) return AZReadinessDeny(reasons,"manual_token_without_amendment");
+   if(!AZLiveClockReady(snapshot,r,error)) return AZReadinessDeny(reasons,error.code);
    if(!AZBindingSame(r.clock.envelope.binding,r.envelope.binding) || StringLen(r.clock.id)==0 || StringLen(r.clock.map_version)==0 ||
       !r.clock.evidence_id.present || StringLen(r.clock.evidence_id.value)==0)
       return AZReadinessDeny(reasons,"clock_evidence_missing");

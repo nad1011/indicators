@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester','management')][string]$Suite,
+    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester','management','controller')][string]$Suite,
     [Parameter(Mandatory=$true)][string]$RunRoot,
     [string]$MetaEditor = 'C:\Program Files\Five Percent Online MetaTrader 5\MetaEditor64.exe',
     [string]$Terminal = 'C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe',
@@ -194,7 +194,7 @@ try {
     $sourceHashes=@{}
     $nativeHeaders=@(Get-ChildItem -LiteralPath (Join-Path $workspace 'mt5/Include/AZ03'),
         (Join-Path $workspace 'mt5/Tests/AZ03') -Filter '*.mqh' -File)
-    foreach ($name in @('mt5/Experts/AZ03Harness.mq5','mt5/Tests/AZ03/suites.json','scripts/StateLockHelper.ps1',
+    foreach ($name in @('mt5/Experts/AZ03Harness.mq5','mt5/Experts/AZ03.mq5','mt5/Tests/AZ03/suites.json','scripts/StateLockHelper.ps1',
         'scripts/test_az03_mql5.ps1')) { $sourceHashes[$name]=Hash (Join-Path $workspace $name) }
     foreach ($item in $nativeHeaders) {
         $name=$item.FullName.Substring($workspace.Length+1).Replace('\','/')
@@ -203,6 +203,8 @@ try {
     }
     $source=Join-Path $experts 'AZ03Harness.mq5'
     Copy-Item -LiteralPath (Join-Path $workspace 'mt5\Experts\AZ03Harness.mq5') -Destination $source
+    $eaSource=Join-Path $experts 'AZ03.mq5'
+    Copy-Item -LiteralPath (Join-Path $workspace 'mt5\Experts\AZ03.mq5') -Destination $eaSource
     Copy-Item -LiteralPath (Join-Path $workspace 'mt5\Tests\AZ03\Assert.mqh') -Destination $experts
     $deliberate=if ($Suite -eq 'smoke-red') { 'true' } else { 'false' }
     $testSymbol=if ($ExecutionTestTrading) { 'AZ03-EXEC-'+$nonce.Substring(0,12) } else { 'AZ03-FIXTURE' }
@@ -226,6 +228,7 @@ try {
         $header+="#define AZ03_EXECUTION_MANIFEST_HASH `"$($executionManifest.sha256)`"`r`n"
     }
     if ($Suite -eq 'management') { $header+="#define AZ03_MANAGEMENT_SUITE`r`n" }
+    if ($Suite -eq 'controller') { $header+="#define AZ03_CONTROLLER_SUITE`r`n" }
     if ($Suite -eq 'execution') { $header+="#define AZ03_EXECUTION_SUITE`r`n" }
     if ($Suite -eq 'risk') { $header+="#define AZ03_RISK_SUITE`r`n" }
     if ($Suite -eq 'replay') {
@@ -251,7 +254,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $experts 'RunBinding.mqh'),$header)
     $compileLog=Join-Path $run 'compile.log'
     $compiledInputs=@{}
-    foreach ($pair in @(@('mt5/Experts/AZ03Harness.mq5',$source),
+    foreach ($pair in @(@('mt5/Experts/AZ03Harness.mq5',$source),@('mt5/Experts/AZ03.mq5',$eaSource),
         @('mt5/Tests/AZ03/Assert.mqh',(Join-Path $experts 'Assert.mqh')),
         @('RunBinding.mqh',(Join-Path $experts 'RunBinding.mqh')))) {
         $compiledInputs[$pair[0]]=Artifact $pair[1]
@@ -270,6 +273,32 @@ try {
         }
     }
     Compile $source $compileLog
+    if ($Suite -eq 'controller') {
+        # Actual production EA compile only; never deployed, attached or run.
+        $eaIncludes=Join-Path $build 'MQL5\Include\AZ03'
+        New-Item -ItemType Directory -Path $eaIncludes -Force|Out-Null
+        foreach ($item in @(Get-ChildItem -LiteralPath (Join-Path $workspace 'mt5/Include/AZ03') -Filter '*.mqh' -File)) {
+            $target=Join-Path $eaIncludes $item.Name
+            Copy-Item -LiteralPath $item.FullName -Destination $target
+            $compiledInputs['ea-include/'+$item.Name]=Artifact $target
+        }
+        $closure=($sourceHashes.Keys|Sort-Object|ForEach-Object { $_+'='+$sourceHashes[$_] }) -join "`n"
+        $eaClosure=Join-Path $run 'ea-source-closure.txt'
+        [IO.File]::WriteAllText($eaClosure,$closure,[Text.UTF8Encoding]::new($false))
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try { $eaBuildHash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($closure))).Replace('-','').ToLowerInvariant() }
+        finally { $sha.Dispose() }
+        $referenceManifest=Join-Path $workspace '.tmp/az03-native-reference-final/manifest.json'
+        if ((Hash $referenceManifest) -ne '84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a') { throw 'Approved frozen reference manifest changed' }
+        $referenceSnapshot=Join-Path $run 'reference-manifest.json'
+        Copy-Item -LiteralPath $referenceManifest -Destination $referenceSnapshot
+        $eaBuildHeader=Join-Path $experts 'AZ03Build.mqh'
+        $eaHeader="#define AZ03_BUILD_HASH `"$eaBuildHash`"`r`n#define AZ03_REFERENCE_HASH `"$(Hash $referenceSnapshot)`"`r`n"
+        [IO.File]::WriteAllText($eaBuildHeader,$eaHeader,[Text.UTF8Encoding]::new($false))
+        $compiledInputs['ea-build-header']=Artifact $eaBuildHeader
+        $eaCompileLog=Join-Path $run 'ea-compile.log'
+        Compile $eaSource $eaCompileLog
+    }
     $binary=Join-Path $experts 'AZ03Harness.ex5'
     $expertDestination=Join-Path $portable ('MQL5\Experts\AZ03-Test\'+$nonce)
     New-Item -ItemType Directory -Path $expertDestination -Force|Out-Null
@@ -363,6 +392,7 @@ ShutdownTerminal=1
         }
     }
     if ($Suite -eq 'replay') { Run-Terminal $ini $summaryPath $ReplayTimeoutSeconds }
+    elseif ($Suite -eq 'controller') { Run-Terminal $ini $summaryPath 600 }
     else { Run-Terminal $ini $summaryPath }
     if ($Suite -eq 'state') {
         if (-not $ownedStateHelper.WaitForExit(5000) -or $ownedStateHelper.ExitCode -ne 0) { throw 'State helper protocol failed' }
@@ -379,7 +409,7 @@ ShutdownTerminal=1
     Copy-Item -LiteralPath $journal[0].FullName -Destination $journalSnapshot
     $replayArtifacts=Retain-Replay
     $stateArtifacts=@{}
-    if ($Suite -in @('state','execution','execution_tester','management')) {
+    if ($Suite -in @('state','execution','execution_tester','management','controller')) {
         $stateDirectory=Join-Path $run 'state'
         New-Item -ItemType Directory -Path $stateDirectory|Out-Null
         foreach ($file in @(Get-ChildItem -LiteralPath $common -Recurse -File)) {
@@ -413,6 +443,13 @@ ShutdownTerminal=1
         compile_log=(Artifact $compileLog); binary=(Artifact $binary)}
     $artifacts['terminal_binary']=Artifact $runtimeSnapshot
     $artifacts['compiler_binary']=Artifact (Join-Path $build 'MetaEditor64.exe')
+    if ($Suite -eq 'controller') {
+        $artifacts['ea_compile_log']=Artifact $eaCompileLog
+        $artifacts['ea_binary']=Artifact (Join-Path $experts 'AZ03.ex5')
+        $artifacts['ea_build_header']=Artifact $eaBuildHeader
+        $artifacts['reference_manifest']=Artifact $referenceSnapshot
+        $artifacts['ea_source_closure']=Artifact $eaClosure
+    }
     foreach ($evaluationRoot in $evaluationRoots.Keys) {
         if ((Snapshot $evaluationRoot) -ne $evaluationRoots[$evaluationRoot]) {
             throw 'Evaluation origin-mapped data-root metadata changed during isolated test'
@@ -433,7 +470,7 @@ ShutdownTerminal=1
     $evidence['evaluation_data_roots']=$evaluationRoots
     $evidence['invoked_private_terminal_pids']=$invokedPids
     $evidence['remaining_private_agent_count']=$remainingAgents.Count
-    if ($Suite -in @('execution','execution_tester','management')) { $evidence['execution_artifacts']=$stateArtifacts }
+    if ($Suite -in @('execution','execution_tester','management','controller')) { $evidence['execution_artifacts']=$stateArtifacts }
     if ($ExecutionTestTrading) {
         $evidence['execution_mode']='custom-real-ticks-v1'; $evidence['tick_model']=4; $evidence['custom_symbol']=$testSymbol
         $evidence['execution_manifest']=Artifact (Join-Path $stateDirectory 'execution-capability.txt')

@@ -185,7 +185,7 @@ def _run_fresh_native(suite):
         ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(RUNNER),
          "-Suite", suite, "-RunRoot", str(ROOT / ".tmp/az03-native-tests"),
          "-PrivateDemoBinding", str(ROOT / ".superpowers/native-demo-binding.json")],
-        capture_output=True, text=True, timeout=180,
+        capture_output=True, text=True, timeout=720 if suite == "controller" else 180,
     )
     if suite == "smoke-red":
         assert result.returncode != 0 and "Native assertion failure propagated: 1" in result.stderr

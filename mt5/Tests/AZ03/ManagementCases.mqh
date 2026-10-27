@@ -7,7 +7,7 @@ string az_management_manual_actions="[]",az_management_bot_ids="[]",az_managemen
 class CAZManagementBroker : public CAZExecutionBroker
 {
 public:
-   bool boundary_change,conversion_change; int manual_checks; string protection_tickets[];
+   bool boundary_change,conversion_change,conversion_armed; int manual_checks,conversion_delay; string protection_tickets[];
    int ProtectionSends(const string ticket)
    { int count=0; for(int i=0;i<ArraySize(protection_tickets);i++) if(protection_tickets[i]==ticket) count++; return count; }
    virtual bool Send(const MqlTradeRequest &request,MqlTradeResult &result,AZError &error)
@@ -15,7 +15,24 @@ public:
       if(request.action==TRADE_ACTION_SLTP) { int n=ArraySize(protection_tickets); ArrayResize(protection_tickets,n+1); protection_tickets[n]=(string)request.position; }
       return CAZExecutionBroker::Send(request,result,error);
    }
-   CAZManagementBroker() { boundary_change=false; conversion_change=false; manual_checks=0; }
+   CAZManagementBroker() { boundary_change=false; conversion_change=false; conversion_armed=false; conversion_delay=0; manual_checks=0; }
+   virtual bool Check(const MqlTradeRequest &request,MqlTradeCheckResult &result,AZError &error)
+   {
+      bool ok=CAZExecutionBroker::Check(request,result,error);
+      if(request.action==TRADE_ACTION_SLTP && conversion_delay>0) conversion_armed=true;
+      return ok;
+   }
+   virtual bool CalcProfit(int type,string symbol,double lots,double entry,double stop,double &profit,AZError &error)
+   {
+      bool ok=CAZExecutionBroker::CalcProfit(type,symbol,lots,entry,stop,profit,error);
+      if(conversion_armed)
+      {
+         conversion_armed=false; account.server_epoch+=conversion_delay; account.quote.server_epoch=account.server_epoch;
+         for(int i=0;i<ArraySize(account.positions);i++) account.positions[i].quote.server_epoch=account.server_epoch;
+         account.observed_msc=(long)GetTickCount64(); history.until_server=account.server_epoch; AZRiskSealHistory(history); AZSealSnapshot(account,error);
+      }
+      return ok;
+   }
    bool ManualMatch(const AZManualRecord &record,const MqlTradeRequest &request)
    { for(int i=0;i<ArraySize(account.positions);i++) if(AZManualRequestValid(record,account.envelope.binding,account.positions[i],request)) return true; return false; }
    virtual bool CheckManual(const AZManualRecord &record,const MqlTradeRequest &request,MqlTradeCheckResult &result,AZError &error)
@@ -332,10 +349,10 @@ void AZManagementSerializedPass(const int family,const AZBar &bars[],const datet
 }
 void AZManagementSerializedCases()
 {
-   string families[4]={"bot","manual","bot_manual","manual_bot"},outcomes[3]={"resume","expire","unknown"};
-   for(int family=0;family<4;family++) for(int outcome=0;outcome<3;outcome++)
+   string families[4]={"bot","manual","bot_manual","manual_bot"},outcomes[4]={"resume","expire","unknown","conversion_expire"};
+   for(int family=0;family<4;family++) for(int outcome=0;outcome<4;outcome++)
    {
-      int mode=family*3+outcome; string name=families[family]+"_"+outcomes[outcome];
+      int mode=outcome==3 ? 20+family : family*3+outcome; string name=families[family]+"_"+outcomes[outcome];
       CAZManagementBroker broker; CAZMutableState shared; AZSetup setup; AZCosts costs; AZReadiness ready; AZDailyEvidence evidence; AZError error;
       AZRiskFixture(broker,shared.value,setup,costs,ready,evidence); AZBinding binding=shared.value.envelope.binding; binding.magic=IntegerToString(9900+mode);
       shared.value.envelope.binding=binding; shared.value.journal.sequence=0; broker.account.envelope.binding=binding; broker.account.quote.envelope.binding=binding;
@@ -378,10 +395,21 @@ void AZManagementSerializedCases()
       long before=AZManagementObservedClose(shared.value,second_manual,second_id),close=adopted+2100;
       AZBar bars[]; AZManagementBars(bars,7,close,true); for(int i=0;i<7;i++) { bars[i].open+=90; bars[i].high+=90; bars[i].low+=90; bars[i].close+=90; }
       broker.account.server_epoch=close; broker.account.quote.bid=1108; broker.account.quote.ask=1109;
+      if(outcome==3) { broker.account.server_epoch+=14; broker.conversion_delay=2; }
       AZState next=shared.value; ArrayResize(next.feed.m5,7); for(int i=0;i<7;i++) next.feed.m5[i]=bars[i]; AZManagementCommit(GetPointer(journal),GetPointer(shared),next,error);
       if(outcome==2) { broker.auto_fill=false; broker.unknown=true; }
       AZManagementReady(broker,shared,ready,owner.Generation()); executor.SetReadiness(ready,broker.history.from_server); bot.SetReadiness(ready); manual.SetReadiness(ready);
-      AZManagementSerializedPass(family,bars,(datetime)(close-7200),bot,manual);
+      AZManagementSerializedPass(family,bars,(datetime)(broker.account.server_epoch-7200),bot,manual);
+      if(outcome==3)
+      {
+         bool cancelled=false;
+         if(first_manual) { for(int i=0;i<ArraySize(shared.value.manual);i++) if(shared.value.manual[i].consent.identifier==first_id) cancelled=shared.value.manual[i].amendment_phase=="cancelled"; }
+         else { for(int i=0;i<ArraySize(shared.value.intents);i++) if(shared.value.intents[i].action=="sltp" && shared.value.intents[i].position_id==first_id) cancelled=shared.value.intents[i].status=="cancelled"; }
+         AZAssert(broker.ProtectionSends(first_ticket)==0 && broker.ProtectionSends(second_ticket)==0 && cancelled && broker.account.server_epoch==close+16,
+            "final_conversion_cannot_send_expired_"+name);
+         AZState disk; AZAssert(journal.Load(disk,error) && ArraySize(disk.positions)==bots && ArraySize(disk.manual)==manuals,"conversion_expiry_preserves_original_state_"+name);
+         continue;
+      }
       bool retained=AZManagementObservedClose(shared.value,second_manual,second_id)==before;
       AZAssert(broker.ProtectionSends(first_ticket)==1 && broker.ProtectionSends(second_ticket)==0,"serialized_first_actual_send_second_waits_"+name);
       AZAssert(retained && AZManagementObservedClose(shared.value,first_manual,first_id)==close,"serialized_unsent_close_not_consumed_"+name);

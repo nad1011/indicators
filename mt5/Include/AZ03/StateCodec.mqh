@@ -462,6 +462,12 @@ bool AZStateCodeAZIntent(CAZBinaryIO &io,AZIntent &v)
    if(!io.Double(v.observed_sl)) return false;
    if(!io.Double(v.observed_tp)) return false;
    if(!io.Text(v.snapshot_digest)) return false;
+   if(!io.Bool(v.result_seen)) return false;
+   if(!io.Bool(v.send_returned)) return false;
+   if(!io.Long(v.result_retcode)) return false;
+   if(!io.Text(v.result_comment)) return false;
+   if(!io.Text(v.result_deal_id)) return false;
+   if(!io.Text(v.result_request_id)) return false;
    return io.Good();
 }
 bool AZStateCodeAZVolumeRevision(CAZBinaryIO &io,AZVolumeRevision &v)
@@ -747,6 +753,183 @@ bool AZStateCodeAZStrategyCheckpoint(CAZBinaryIO &io,AZStrategyCheckpoint &v)
    for(int i=0;i<n_selected;i++) if(!AZStateCodeAZSetup(io,v.selected[i])) return false;
    return io.Good();
 }
+bool AZStateCodeAZExecutionEconomics(CAZBinaryIO &io,AZExecutionEconomics &v)
+{
+   if(!io.Text(v.symbol)) return false;
+   if(!io.Text(v.id)) return false;
+   if(!io.Text(v.source_id)) return false;
+   if(!io.Long(v.valid_from)) return false;
+   if(!io.Long(v.valid_until)) return false;
+   if(!AZStateCodeAZSymbolSpec(io,v.spec)) return false;
+   if(!io.Double(v.volume_limit)) return false;
+   if(!io.Double(v.commission_per_lot)) return false;
+   if(!io.Double(v.future_swap_per_lot)) return false;
+   if(!io.Double(v.deviation_per_lot)) return false;
+   return io.Good();
+}
+bool AZStateCodeAZCashDeal(CAZBinaryIO &io,AZCashDeal &v)
+{
+   if(!io.Text(v.id)) return false;
+   if(!io.Text(v.kind)) return false;
+   if(!io.Text(v.position_id)) return false;
+   if(!io.Text(v.direction)) return false;
+   if(!io.Text(v.order_id)) return false;
+   if(!io.Text(v.symbol)) return false;
+   if(!io.Text(v.magic)) return false;
+   if(!io.Text(v.reason)) return false;
+   if(!io.Long(v.server_epoch)) return false;
+   if(!io.Long(v.server_msc)) return false;
+   if(!io.Double(v.cash)) return false;
+   if(!io.Double(v.lots)) return false;
+   if(!io.Double(v.price)) return false;
+   return io.Good();
+}
+bool AZStateCodeAZHistoryOrder(CAZBinaryIO &io,AZHistoryOrder &v)
+{
+   if(!io.Text(v.ticket)) return false;
+   if(!io.Text(v.position_id)) return false;
+   if(!io.Text(v.symbol)) return false;
+   if(!io.Text(v.magic)) return false;
+   if(!io.Text(v.direction)) return false;
+   if(!io.Text(v.comment)) return false;
+   if(!io.Text(v.status)) return false;
+   if(!io.Long(v.created_server)) return false;
+   if(!io.Double(v.initial_lots)) return false;
+   if(!io.Double(v.remaining_lots)) return false;
+   if(!io.Double(v.stop)) return false;
+   if(!io.Double(v.target)) return false;
+   return io.Good();
+}
+bool AZStateCodeAZBrokerHistory(CAZBinaryIO &io,AZBrokerHistory &v)
+{
+   if(!AZStateCodeAZEnvelope(io,v.envelope)) return false;
+   if(!io.Text(v.id)) return false;
+   if(!io.Text(v.coverage_id)) return false;
+   if(!io.Text(v.ledger_digest)) return false;
+   if(!io.Long(v.from_server)) return false;
+   if(!io.Long(v.until_server)) return false;
+   if(!io.Bool(v.synchronized)) return false;
+   if(!io.Bool(v.complete)) return false;
+   if(!io.Bool(v.flat_at_start)) return false;
+   if(!io.Double(v.opening_balance)) return false;
+   int n_deals=ArraySize(v.deals);
+   if(!io.Length(n_deals,72)) return false;
+   if(io.Reading() && ArrayResize(v.deals,n_deals)!=n_deals) return false;
+   for(int i=0;i<n_deals;i++) if(!AZStateCodeAZCashDeal(io,v.deals[i])) return false;
+   int n_orders=ArraySize(v.orders);
+   if(!io.Length(n_orders,68)) return false;
+   if(io.Reading() && ArrayResize(v.orders,n_orders)!=n_orders) return false;
+   for(int i=0;i<n_orders;i++) if(!AZStateCodeAZHistoryOrder(io,v.orders[i])) return false;
+   return io.Good();
+}
+bool AZStateCodeAZLocalConfiguration(CAZBinaryIO &io,AZLocalConfiguration &v)
+{
+   if(!AZStateCodeAZBinding(io,v.binding)) return false;
+   if(!io.Text(v.id)) return false;
+   if(!io.Text(v.version)) return false;
+   if(!io.Text(v.source_id)) return false;
+   if(!io.Text(v.build_hash)) return false;
+   if(!io.Text(v.reference_hash)) return false;
+   if(!AZStateCodeAZClockMap(io,v.clock)) return false;
+   int n_economics=ArraySize(v.economics);
+   if(!io.Length(n_economics,160)) return false;
+   if(io.Reading() && ArrayResize(v.economics,n_economics)!=n_economics) return false;
+   for(int i=0;i<n_economics;i++) if(!AZStateCodeAZExecutionEconomics(io,v.economics[i])) return false;
+   if(!AZStateCodeAZBrokerHistory(io,v.anchor)) return false;
+   if(!AZStateCodeAZBEPolicy(io,v.be_policy)) return false;
+   if(!io.Bool(v.confirmed)) return false;
+   return io.Good();
+}
+bool AZStateCodeAZDailyEvidence(CAZBinaryIO &io,AZDailyEvidence &v)
+{
+   if(!AZStateCodeAZEnvelope(io,v.envelope)) return false;
+   if(!io.Text(v.id)) return false;
+   if(!io.Text(v.day)) return false;
+   if(!io.Text(v.source_id)) return false;
+   if(!io.Double(v.starting_equity)) return false;
+   if(!io.Double(v.daily_fraction)) return false;
+   if(!io.Double(v.operational_buffer)) return false;
+   if(!io.Double(v.total_floor)) return false;
+   if(!io.Bool(v.verified)) return false;
+   if(!io.Text(v.method)) return false;
+   if(!io.Text(v.history_id)) return false;
+   if(!io.Text(v.ledger_digest)) return false;
+   if(!io.Long(v.boundary_server)) return false;
+   if(!io.Long(v.valid_until_server)) return false;
+   if(!io.Double(v.starting_balance)) return false;
+   if(!io.Double(v.current_ledger_balance)) return false;
+   if(!io.Bool(v.official)) return false;
+   return io.Good();
+}
+bool AZStateCodeAZControlState(CAZBinaryIO &io,AZControlState &v)
+{
+   if(!io.Text(v.requested_mode)) return false;
+   if(!io.Bool(v.pause_entries)) return false;
+   if(!AZStateCodeAZLocalConfiguration(io,v.configuration)) return false;
+   if(!AZStateCodeAZDailyEvidence(io,v.baseline)) return false;
+   return io.Good();
+}
+bool AZStateCodeAZComponentState(CAZBinaryIO &io,AZComponentState &v)
+{
+   if(!io.Text(v.name)) return false;
+   if(!io.Text(v.capability)) return false;
+   if(!io.Text(v.status)) return false;
+   if(!io.Text(v.reason)) return false;
+   if(!io.Text(v.recovery)) return false;
+   if(!io.Long(v.first_server)) return false;
+   if(!io.Long(v.last_server)) return false;
+   if(!io.Long(v.last_good_server)) return false;
+   return io.Good();
+}
+bool AZStateCodeAZEvent(CAZBinaryIO &io,AZEvent &v)
+{
+   if(!io.Text(v.version)) return false;
+   if(!io.Text(v.kind)) return false;
+   if(!io.Text(v.id)) return false;
+   if(!io.Text(v.utc)) return false;
+   if(!io.Text(v.time_basis)) return false;
+   if(!io.Text(v.name)) return false;
+   if(!io.Text(v.ticket)) return false;
+   if(!io.Text(v.ticket_basis)) return false;
+   if(!io.Text(v.order_id)) return false;
+   if(!io.Text(v.position_id)) return false;
+   if(!io.Text(v.deal_id)) return false;
+   if(!io.Text(v.reason)) return false;
+   if(!io.Long(v.server_msc)) return false;
+   if(!AZStateCodeAZBinding(io,v.binding)) return false;
+   if(!io.Double(v.money)) return false;
+   if(!io.Text(v.setup_id)) return false;
+   if(!io.Text(v.source_id)) return false;
+   if(!io.Text(v.attempt_id)) return false;
+   if(!io.Text(v.proof_basis)) return false;
+   if(!io.Text(v.detail_json)) return false;
+   return io.Good();
+}
+bool AZStateCodeAZEventRecord(CAZBinaryIO &io,AZEventRecord &v)
+{
+   if(!io.Long(v.sequence)) return false;
+   if(!io.Long(v.journal_sequence)) return false;
+   if(!AZStateCodeAZEvent(io,v.event)) return false;
+   return io.Good();
+}
+bool AZStateCodeAZControllerCheckpoint(CAZBinaryIO &io,AZControllerCheckpoint &v)
+{
+   int n_pending_m5=ArraySize(v.pending_m5);
+   if(!io.Length(n_pending_m5,132)) return false;
+   if(io.Reading() && ArrayResize(v.pending_m5,n_pending_m5)!=n_pending_m5) return false;
+   for(int i=0;i<n_pending_m5;i++) if(!AZStateCodeAZBar(io,v.pending_m5[i])) return false;
+   int n_pending_h1=ArraySize(v.pending_h1);
+   if(!io.Length(n_pending_h1,132)) return false;
+   if(io.Reading() && ArrayResize(v.pending_h1,n_pending_h1)!=n_pending_h1) return false;
+   for(int i=0;i<n_pending_h1;i++) if(!AZStateCodeAZBar(io,v.pending_h1[i])) return false;
+   if(!io.Long(v.startup_server)) return false;
+   if(!io.Long(v.last_strategy_close)) return false;
+   if(!io.Long(v.service_sequence)) return false;
+   if(!io.Text(v.service_digest)) return false;
+   if(!io.Text(v.service_config_id)) return false;
+   if(!io.Text(v.service_config_version)) return false;
+   return io.Good();
+}
 bool AZStateCodeAZState(CAZBinaryIO &io,AZState &v)
 {
    if(!AZStateCodeAZEnvelope(io,v.envelope)) return false;
@@ -769,7 +952,7 @@ bool AZStateCodeAZState(CAZBinaryIO &io,AZState &v)
    if(io.Reading() && ArrayResize(v.attempts,n_attempts)!=n_attempts) return false;
    for(int i=0;i<n_attempts;i++) if(!AZStateCodeAZAttempt(io,v.attempts[i])) return false;
    int n_intents=ArraySize(v.intents);
-   if(!io.Length(n_intents,2936)) return false;
+   if(!io.Length(n_intents,2964)) return false;
    if(io.Reading() && ArrayResize(v.intents,n_intents)!=n_intents) return false;
    for(int i=0;i<n_intents;i++) if(!AZStateCodeAZIntent(io,v.intents[i])) return false;
    if(!AZStateCodeAZOptionalText(io,v.last_event_id)) return false;
@@ -779,6 +962,18 @@ bool AZStateCodeAZState(CAZBinaryIO &io,AZState &v)
    if(!AZStateCodeAZIfvgCheckpoint(io,v.ifvg)) return false;
    if(!AZStateCodeAZOBCheckpoint(io,v.order_block)) return false;
    if(!AZStateCodeAZStrategyCheckpoint(io,v.strategy)) return false;
+   if(!AZStateCodeAZControlState(io,v.controls)) return false;
+   int n_components=ArraySize(v.components);
+   if(!io.Length(n_components,44)) return false;
+   if(io.Reading() && ArrayResize(v.components,n_components)!=n_components) return false;
+   for(int i=0;i<n_components;i++) if(!AZStateCodeAZComponentState(io,v.components[i])) return false;
+   if(!io.Long(v.event_sequence)) return false;
+   if(!io.Long(v.published_sequence)) return false;
+   int n_pending_events=ArraySize(v.pending_events);
+   if(!io.Length(n_pending_events,116)) return false;
+   if(io.Reading() && ArrayResize(v.pending_events,n_pending_events)!=n_pending_events) return false;
+   for(int i=0;i<n_pending_events;i++) if(!AZStateCodeAZEventRecord(io,v.pending_events[i])) return false;
+   if(!AZStateCodeAZControllerCheckpoint(io,v.controller)) return false;
    return io.Good();
 }
 #endif

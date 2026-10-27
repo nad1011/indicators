@@ -1,0 +1,147 @@
+# AZ03 native EA
+
+The Task13 EA is an Observe runtime. A confirmed **Request Live** action is
+persisted, but production stays in effective Observe: this task has no trusted
+cutover/release producer and the production broker adapter remains disarmed.
+Compilation and guarded Tester fixtures do not authorize installation,
+attachment, account requests or live activation.
+
+The EA owns the unchanged native AZ03 strategy, completed-bar feed, durable
+execution state, bot BE and explicitly adopted manual BE. The frozen reference
+manifest is `.tmp/az03-native-reference-final/manifest.json`, SHA256
+`84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a`.
+No dashboard or Python process owns trading. Network/calendar acquisition and
+notification delivery belong to separate companion services, outside Task13.
+
+## Controls and evidence
+
+Controls are local to the MT5 chart. Observe, Request Live, Pause entries and
+Resume entries require a reviewed action followed by explicit confirmation
+within60seconds. Pause preserves eligible management in effective Live.
+Observe suppresses entry and SLTP requests. Removing the EA or disabling
+algorithmic trading leaves existing server protection in place.
+
+The local evidence filename field accepts a single filename below the bound
+`inputs/` directory. Review displays the action, binding-specific evidence,
+version/source and payload SHA256; Confirm applies that exact proposal after
+checking a fresh account snapshot. A file cannot confirm itself. Supported
+typed evidence covers versioned configuration, same-day official baseline,
+per-ticket manual consent and consent release. There is no market-entry,
+close or partial-close control. Manual release preserves server SL/TP.
+
+Configuration identifies the exact account/server/NAS100/magic, build and
+reference, historical clock map, native economics, complete cash/exposure
+anchor and configured BE reserve policy. Missing policy remains explicit;
+entry lots are not evidence of the configured reserve. Existing consumed
+strategy lineage prevents a reused clock ID/version from hiding changed map
+rows or tick size. No broker offset is inferred from `TimeGMT`.
+
+Current clock readiness is a separate typed acquisition from
+`cloudflare_trace+google_generate_204`/`az03-clock-v1`, bound to the exact
+confirmed configuration and complete clock-map bytes. The acquisition expires
+within600seconds; a calendar export cannot renew it. Missing, stale or
+mismatched proof keeps effective Observe and blocks entry/BE. Historical map
+rows remain available for read-only broker-event lineage. No producer or
+network acquisition is implemented in this task.
+
+
+The local input wrapper is binary: declared format, byte count, lowercase hex
+payload, SHA256 and `COMMITTED`, with no trailing bytes. Control and service
+formats are `az03-control-v1` and `az03-service-v1`. Payloads are limited
+to1MiB. The companion producer is not implemented here; partial, missing,
+wrong-binding and checksum-invalid inputs never grant a new capability.
+The last accepted service sequence, exact payload digest and configuration
+scope commit before adoption and survive restart. Equal sequence requires
+identical bytes; lower sequence is rejected. Invalid input cannot reset or
+advance the accepted floor. Only a native-confirmed configuration ID/version
+transition opens a new sequence scope. Replayed clock proof retains its
+original acquisition timestamps and expiry.
+
+## Readiness and recovery
+
+Each component reports its capability, reason, first/last server observation,
+last good observation and recovery condition. Missing baseline blocks entry;
+it does not independently block eligible BE. Calendar coverage, original
+position evidence, fresh quotes/input/time, ownership and reconciliation keep
+their own guards.
+
+A complete native cash/exposure ledger can reconstruct an equal starting
+balance/equity only when it proves no midnight exposure. Exposure across
+midnight requires official same-account/day `The5ers` evidence with method
+`the5ers_official`, even when the EA was online. Nearby samples and current
+equity cannot substitute for official midnight equity. Evidence is checked
+against the current complete ledger before admission; expired evidence is
+not renewed by a flag.
+
+Empty/unsynchronized rates wait and recover without deleting previous
+observations. A stale quote during a closed session and a disconnected
+terminal are separate native readiness failures; neither establishes a new
+clock offset. Unknown sends/amendments retain durable intents and consumed
+tokens while complete native order/deal/position proof is reconciled. A
+timeout response never proves rejection or a fill. Do not resend, erase
+state, clear a ledger or restart a second sender to recover uncertainty.
+
+Corrupt state, price revisions behind consumed decisions, unexplained
+ownership/protection or a missing acknowledged outbox prefix require local
+inspection of the retained evidence. They do not create a fresh empty
+runtime. Restart validates the retained journal chain before capabilities
+are available. Activation capability is never restored from ordinary state.
+
+## Local publication
+
+Production publication is scoped to
+`FILE_COMMON/AZ03-Native/<binding-hash>/`. Tests use a distinct
+`AZ03-Test/<run-nonce>/` namespace and custom symbol. Never copy fixture
+capabilities or fixture journals into production.
+
+- `journal.bin` is the checksummed transaction chain. Intent, reconciled
+  position changes and pending events commit together before publication.
+- `outbox/<20-digit-sequence>.json` and matching `.json.commit` are immutable
+  local event records. Actual native deals retain their exact IDs, reason,
+  cash and milliseconds. SLTP confirmation is explicitly a native protection
+  observation and does not invent an execution deal.
+- `events.jsonl` is a derived committed prefix. A torn final line is archived
+  as `events.uncertain-*.jsonl`; only the proven immutable outbox prefix is
+  rebuilt. Interior corruption fails closed. Publication before journal ack
+  is checked by immutable identity and does not append a duplicate.
+- `snapshot.json` is accepted only with matching `snapshot.commit.json`:
+  schema1, same sequence and SHA256 of exact UTF8 payload bytes. Readers must
+  reject a half-write, mismatched sequence/checksum or stale heartbeat.
+
+Snapshots include string native IDs, binding/build/reference, requested and
+effective mode, component readiness, source-close clocks, processing/startup
+measurements, account inventory, native quotes, floors, aggregate price/cost
+risk and daily/total/margin headroom, pending intents and
+management state. Null UTC retains broker provenance. No ticket0 or verified
+UTC is fabricated for initial operational events.
+
+## Scheduling and measured limits
+
+Tick uses a250ms retry throttle and processes at most8 queued M5 closes per
+pass. Service input is a bounded local file read on Timer, never Tick. Timer
+publishes at most16 pending outbox events per pass. No EA callback uses
+`WebRequest`, Telegram, a network worker wait or a dashboard request.
+
+These limits cap controller work units, not wall-clock latency. Existing
+native inventory/history reconciliation, journal startup validation and
+whole-state serialization have costs proportional to retained history,
+positions and state. Startup/backfill updates strategy state without sending
+entries; original entry and BE source-close windows remain15seconds. A late
+callback cannot extend those windows. A fresh native boundary sample after
+explicit profit/margin/BE conversions cancels definitively unsent requests
+when their original source close or clock proof expires. Task13's report records actual fixture
+measurements and storage sizes. Production release remains blocked pending a
+separate scale/arrival-latency gate and the later cutover producer.
+
+## Verification
+
+The guarded runner compiles the actual EA and harness with MetaEditor and
+records their complete source closure, generated build header, binaries,
+compile logs and frozen reference hash. It does not install the EA into the
+user terminal. Native execution stays in the existing private DEMO/custom-
+symbol Tester lane; only `Broker.mqh` contains production `OrderSend` calls.
+
+Task13 evidence and exact commands are recorded in
+`.superpowers/sdd/2026-10-24-az03-mql5-ea/task-13-report.md`.
+Tester success is simulation evidence, not connected-terminal forward-test,
+broker-timezone certification, strategy promotion or live-release approval.

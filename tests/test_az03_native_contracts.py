@@ -195,6 +195,10 @@ def test_schema_keeps_broker_epochs_and_multiple_position_state():
         value.update(common, kind=kind, utc=common["utc"])
         if kind == "intent":
             value["snapshot_digest"] = "a" * 64
+        if kind == "event":
+            value["ticket"] = "1"  # The generic native-deal sample needs an actual string ID.
+        if kind == "service_snapshot":
+            value["clock_status"] = "absent"  # Null evidence is an unavailable component.
         if kind == "bar":
             value.update(utc_open=common["utc"], utc_close=common["utc"])
         assert validate_record(value, kind) == value
