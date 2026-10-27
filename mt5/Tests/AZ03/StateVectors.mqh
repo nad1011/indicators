@@ -279,71 +279,115 @@ void AZStateFixtureAZPositionState(AZPositionState &v)
    v.setup_id="é/AZPositionState.setup_id";
    v.plan_id=NULL;
    v.direction="";
+   v.identifier="é/AZPositionState.identifier";
+   v.order_id="é/AZPositionState.order_id";
    AZStateFixtureAZSetup(v.setup);
-   v.entry=156.125;
-   v.initial_stop=157.125;
-   v.current_stop=158.125;
-   v.target=159.125;
-   v.lots=160.125;
-   v.original_atr=161.125;
+   v.entry=158.125;
+   v.initial_stop=159.125;
+   v.current_stop=160.125;
+   v.target=161.125;
+   v.lots=162.125;
+   v.original_atr=163.125;
+   v.filled_lots=164.125;
+   v.closed_lots=165.125;
+   v.price_loss=166.125;
    v.prior_above_one=true;
    v.be_armed=true;
    AZStateFixtureAZOptionalText(v.last_bar_id);
 }
 void AZStateFixtureAZConsumedRegion(AZConsumedRegion &v)
 {
-   v.region_id="é/AZConsumedRegion.region_id";
+   v.region_id="";
    v.structure_id="é/AZConsumedRegion.structure_id";
    v.utc="é/AZConsumedRegion.utc";
    v.setup_id="é/AZConsumedRegion.setup_id";
-   v.evidence_id=NULL;
-   v.low=169.125;
-   v.high=170.125;
-   v.entered=9007199254741164;
+   v.evidence_id="é/AZConsumedRegion.evidence_id";
+   v.low=174.125;
+   v.high=175.125;
+   v.entered=9007199254741169;
 }
 void AZStateFixtureAZAttempt(AZAttempt &v)
 {
    v.id="é/AZAttempt.id";
    v.setup_id="é/AZAttempt.setup_id";
    v.utc="é/AZAttempt.utc";
-   v.status=NULL;
+   v.status="é/AZAttempt.status";
+}
+void AZStateFixtureAZCosts(AZCosts &v)
+{
+   AZStateFixtureAZEnvelope(v.envelope);
+   v.spread=181.125;
+   AZStateFixtureAZOptionalNumber(v.commission);
+   AZStateFixtureAZOptionalNumber(v.slippage);
+   AZStateFixtureAZOptionalNumber(v.financing);
+   v.proxy=true;
+   v.economics_id="";
+   v.valid_from=9007199254741177;
+   v.valid_until=9007199254741178;
+}
+void AZStateFixtureAZPlan(AZPlan &v)
+{
+   AZStateFixtureAZEnvelope(v.envelope);
+   v.id="é/AZPlan.id";
+   v.setup_id="é/AZPlan.setup_id";
+   v.quote_id="é/AZPlan.quote_id";
+   v.direction=NULL;
+   v.entry=190.125;
+   v.stop=191.125;
+   v.target=192.125;
+   v.lots=193.125;
+   v.planned_price_loss=194.125;
+   AZStateFixtureAZCosts(v.costs);
+   AZStateFixtureAZSetup(v.setup);
+   v.snapshot_id="é/AZPlan.snapshot_id";
+   v.economics_id=NULL;
+   v.proof_digest="";
+   v.server_epoch=9007199254741191;
+   v.cost_reserve=199.125;
+   v.required_margin=200.125;
 }
 void AZStateFixtureAZIntent(AZIntent &v)
 {
    AZStateFixtureAZEnvelope(v.envelope);
-   v.id="";
+   v.id="é/AZIntent.id";
    v.setup_id="é/AZIntent.setup_id";
-   v.action="é/AZIntent.action";
-   v.status="é/AZIntent.status";
+   v.action=NULL;
+   v.status="";
    v.plan_id="é/AZIntent.plan_id";
    AZStateFixtureAZOptionalText(v.ticket);
+   AZStateFixtureAZPlan(v.plan);
+   v.order_id="é/AZIntent.order_id";
+   v.position_id="é/AZIntent.position_id";
+   v.created_server=9007199254741201;
+   v.requested_sl=209.125;
+   v.requested_tp=210.125;
 }
 void AZStateFixtureAZVolumeRevision(AZVolumeRevision &v)
 {
-   v.sequence=9007199254741174;
-   v.bar_id=NULL;
-   v.original_volume=183.125;
-   v.observed_volume=184.125;
-   v.server_epoch=9007199254741178;
+   v.sequence=9007199254741204;
+   v.bar_id="é/AZVolumeRevision.bar_id";
+   v.original_volume=213.125;
+   v.observed_volume=214.125;
+   v.server_epoch=9007199254741208;
 }
 void AZStateFixtureAZVolumeFingerprint(AZVolumeFingerprint &v)
 {
    v.bar_id="é/AZVolumeFingerprint.bar_id";
-   v.observed_volume=187.125;
+   v.observed_volume=217.125;
 }
 void AZStateFixtureAZFeedIntegrityRevision(AZFeedIntegrityRevision &v)
 {
    v.present=true;
-   v.field=NULL;
+   v.field="é/AZFeedIntegrityRevision.field";
    AZStateFixtureAZBar(v.original);
    AZStateFixtureAZBar(v.observed);
 }
 void AZStateFixtureAZFeedCheckpoint(AZFeedCheckpoint &v)
 {
-   v.map_id="";
+   v.map_id="é/AZFeedCheckpoint.map_id";
    v.map_version="é/AZFeedCheckpoint.map_version";
    v.symbol="é/AZFeedCheckpoint.symbol";
-   v.last_server_epoch=9007199254741186;
+   v.last_server_epoch=9007199254741216;
    AZStateFixtureAZOptionalText(v.blocked_reason);
    ArrayResize(v.m5,1);
    AZStateFixtureAZBar(v.m5[0]);
@@ -354,28 +398,28 @@ void AZStateFixtureAZFeedCheckpoint(AZFeedCheckpoint &v)
    ArrayResize(v.volume_fingerprints,1);
    AZStateFixtureAZVolumeFingerprint(v.volume_fingerprints[0]);
    AZStateFixtureAZFeedIntegrityRevision(v.integrity_revision);
-   v.next_revision_sequence=9007199254741187;
-   v.last_acknowledged_revision=9007199254741188;
+   v.next_revision_sequence=9007199254741217;
+   v.last_acknowledged_revision=9007199254741218;
 }
 void AZStateFixtureAZClosureCount(AZClosureCount &v)
 {
-   v.signature=NULL;
-   v.count=9007199254741190;
+   v.signature="é/AZClosureCount.signature";
+   v.count=9007199254741220;
 }
 void AZStateFixtureAZH1Checkpoint(AZH1Checkpoint &v)
 {
    v.configured=true;
    v.symbol="é/AZH1Checkpoint.symbol";
-   v.tick_size=200.125;
-   v.decimal_places=302;
-   v.segment_hours=303;
-   v.atr_observed_hours=304;
+   v.tick_size=230.125;
+   v.decimal_places=332;
+   v.segment_hours=333;
+   v.atr_observed_hours=334;
    ArrayResize(v.range_places,1);
-   v.range_places[0]=305;
-   v.prior_atr_places=306;
+   v.range_places[0]=335;
+   v.prior_atr_places=336;
    ArrayResize(v.ranges,1);
-   v.ranges[0]=9007199254741199;
-   v.prior_atr_sum=9007199254741200;
+   v.ranges[0]=9007199254741229;
+   v.prior_atr_sum=9007199254741230;
    v.prior_atr_ready=true;
    ArrayResize(v.previous,1);
    AZStateFixtureAZBar(v.previous[0]);
@@ -391,18 +435,18 @@ void AZStateFixtureAZLiquidityCheckpoint(AZLiquidityCheckpoint &v)
    v.ambiguous=true;
    v.symbol="é/AZLiquidityCheckpoint.symbol";
    v.map_id="é/AZLiquidityCheckpoint.map_id";
-   v.map_version="é/AZLiquidityCheckpoint.map_version";
-   v.tick_size=216.125;
-   v.day_low=217.125;
-   v.day_high=218.125;
-   v.index=9007199254741212;
-   v.segment=9007199254741213;
-   v.first_open=9007199254741214;
-   v.day_start=9007199254741215;
-   v.day_end=9007199254741216;
-   v.day_last_close=9007199254741217;
-   v.day_observed=326;
-   v.day_gaps=327;
+   v.map_version=NULL;
+   v.tick_size=246.125;
+   v.day_low=247.125;
+   v.day_high=248.125;
+   v.index=9007199254741242;
+   v.segment=9007199254741243;
+   v.first_open=9007199254741244;
+   v.day_start=9007199254741245;
+   v.day_end=9007199254741246;
+   v.day_last_close=9007199254741247;
+   v.day_observed=356;
+   v.day_gaps=357;
    ArrayResize(v.previous,1);
    AZStateFixtureAZBar(v.previous[0]);
    ArrayResize(v.levels,1);
@@ -418,12 +462,12 @@ void AZStateFixtureAZIfvgCheckpoint(AZIfvgCheckpoint &v)
 {
    v.configured=true;
    v.symbol="é/AZIfvgCheckpoint.symbol";
-   v.tick_size=229.125;
+   v.tick_size=259.125;
    ArrayResize(v.ranges,1);
-   v.ranges[0]=230.125;
-   v.index=9007199254741224;
-   v.segment=9007199254741225;
-   v.context_floor=9007199254741226;
+   v.ranges[0]=260.125;
+   v.index=9007199254741254;
+   v.segment=9007199254741255;
+   v.context_floor=9007199254741256;
    ArrayResize(v.previous,1);
    AZStateFixtureAZBar(v.previous[0]);
    ArrayResize(v.zones,1);
@@ -432,23 +476,23 @@ void AZStateFixtureAZIfvgCheckpoint(AZIfvgCheckpoint &v)
 }
 void AZStateFixtureAZOBUsed(AZOBUsed &v)
 {
-   v.candle_time=9007199254741227;
+   v.candle_time=9007199254741257;
    v.direction="é/AZOBUsed.direction";
 }
 void AZStateFixtureAZOBCheckpoint(AZOBCheckpoint &v)
 {
    v.configured=true;
-   v.symbol="é/AZOBCheckpoint.symbol";
-   v.tick_size=238.125;
-   v.index=9007199254741232;
-   v.segment=9007199254741233;
+   v.symbol="";
+   v.tick_size=268.125;
+   v.index=9007199254741262;
+   v.segment=9007199254741263;
    ArrayResize(v.previous,1);
    AZStateFixtureAZBar(v.previous[0]);
    ArrayResize(v.ranges,1);
-   v.ranges[0]=9007199254741234;
+   v.ranges[0]=9007199254741264;
    ArrayResize(v.range_places,1);
-   v.range_places[0]=343;
-   v.decimal_places=344;
+   v.range_places[0]=373;
+   v.decimal_places=374;
    ArrayResize(v.zones,1);
    AZStateFixtureAZOBEvidence(v.zones[0]);
    ArrayResize(v.sweeps,1);
@@ -460,41 +504,41 @@ void AZStateFixtureAZOBCheckpoint(AZOBCheckpoint &v)
 void AZStateFixtureAZSymbolSpec(AZSymbolSpec &v)
 {
    AZStateFixtureAZEnvelope(v.envelope);
-   v.tick_size=244.125;
-   v.tick_value=245.125;
-   v.point=246.125;
-   v.contract_size=247.125;
-   v.volume_min=248.125;
-   v.volume_max=249.125;
-   v.volume_step=250.125;
-   v.digits=352;
-   v.currency=NULL;
+   v.tick_size=274.125;
+   v.tick_value=275.125;
+   v.point=276.125;
+   v.contract_size=277.125;
+   v.volume_min=278.125;
+   v.volume_max=279.125;
+   v.volume_step=280.125;
+   v.digits=382;
+   v.currency="é/AZSymbolSpec.currency";
 }
 void AZStateFixtureAZClockRow(AZClockRow &v)
 {
-   v.server_from=9007199254741246;
-   v.server_until=9007199254741247;
-   v.utc_from=9007199254741248;
-   v.utc_until=9007199254741249;
-   v.offset_seconds=358;
-   v.provenance="é/AZClockRow.provenance";
-   v.version=NULL;
+   v.server_from=9007199254741276;
+   v.server_until=9007199254741277;
+   v.utc_from=9007199254741278;
+   v.utc_until=9007199254741279;
+   v.offset_seconds=388;
+   v.provenance="";
+   v.version="é/AZClockRow.version";
 }
 void AZStateFixtureAZNYRow(AZNYRow &v)
 {
-   v.utc_from=9007199254741253;
-   v.utc_until=9007199254741254;
-   v.offset_seconds=363;
+   v.utc_from=9007199254741283;
+   v.utc_until=9007199254741284;
+   v.offset_seconds=393;
    v.provenance="é/AZNYRow.provenance";
-   v.version="é/AZNYRow.version";
+   v.version=NULL;
 }
 void AZStateFixtureAZClockMap(AZClockMap &v)
 {
    AZStateFixtureAZEnvelope(v.envelope);
-   v.id="é/AZClockMap.id";
-   v.server_from=9007199254741259;
-   v.server_until=9007199254741260;
-   v.offset_seconds=369;
+   v.id="";
+   v.server_from=9007199254741289;
+   v.server_until=9007199254741290;
+   v.offset_seconds=399;
    v.verified=true;
    AZStateFixtureAZOptionalText(v.evidence_id);
    v.map_version="é/AZClockMap.map_version";
@@ -505,16 +549,16 @@ void AZStateFixtureAZClockMap(AZClockMap &v)
 }
 void AZStateFixtureAZOpeningWindow(AZOpeningWindow &v)
 {
-   v.phase=372;
-   v.count=373;
+   v.phase=402;
+   v.count=403;
    AZStateFixtureAZOpeningRange(v.range);
 }
 void AZStateFixtureAZOpeningCheckpoint(AZOpeningCheckpoint &v)
 {
-   v.day=9007199254741266;
-   v.last_close=9007199254741267;
+   v.day=9007199254741296;
+   v.last_close=9007199254741297;
    ArrayResize(v.ranges,1);
-   v.ranges[0]=275.125;
+   v.ranges[0]=305.125;
    AZStateFixtureAZOpeningWindow(v.windows[0]);
    AZStateFixtureAZOpeningWindow(v.windows[1]);
    AZStateFixtureAZOpeningWindow(v.windows[2]);
@@ -524,8 +568,8 @@ void AZStateFixtureAZStrategyCheckpoint(AZStrategyCheckpoint &v)
    v.configured=true;
    AZStateFixtureAZSymbolSpec(v.spec);
    AZStateFixtureAZClockMap(v.map);
-   v.index=9007199254741270;
-   v.segment=9007199254741271;
+   v.index=9007199254741300;
+   v.segment=9007199254741301;
    ArrayResize(v.history,1);
    AZStateFixtureAZBar(v.history[0]);
    AZStateFixtureAZOpeningCheckpoint(v.opening);
@@ -537,7 +581,7 @@ void AZStateFixtureAZStrategyCheckpoint(AZStrategyCheckpoint &v)
 void AZStateFixtureAZState(AZState &v)
 {
    AZStateFixtureAZEnvelope(v.envelope);
-   v.id="é/AZState.id";
+   v.id="";
    AZStateFixtureAZJournalMetadata(v.journal);
    ArrayResize(v.positions,1);
    AZStateFixtureAZPositionState(v.positions[0]);
@@ -555,6 +599,6 @@ void AZStateFixtureAZState(AZState &v)
    AZStateFixtureAZOBCheckpoint(v.order_block);
    AZStateFixtureAZStrategyCheckpoint(v.strategy);
 }
-#define AZ03_STATE_VECTOR_SHA256 "831f8845ff08ee81e20890d2a9bceb9655f5efa04f62d232acb74b43d720bc82"
-#define AZ03_STATE_VECTOR_SIZE 27680
+#define AZ03_STATE_VECTOR_SHA256 "091ea9bd02ee0ac13a2f8d634578265fdb4ab449ce71ad3bd08bec1747eee8b6"
+#define AZ03_STATE_VECTOR_SIZE 34172
 #endif

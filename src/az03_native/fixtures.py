@@ -199,6 +199,11 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             return {"accepted": False}
         if ("#define AZ03_RISK_SUITE" in header.splitlines()) != (suite == "risk"):
             return {"accepted": False}
+        if ("#define AZ03_EXECUTION_SUITE" in header.splitlines()) != (suite == "execution"):
+            return {"accepted": False}
+        tester_lane = suite == "execution_tester"
+        if ("#define AZ03_EXECUTION_TESTER" in header.splitlines()) != tester_lane:
+            return {"accepted": False}
         artifacts = evidence["artifacts"]
         if (not {"summary", "journal", "compile_log", "binary", "terminal_binary",
                  "compiler_binary"}.issubset(artifacts)
@@ -259,6 +264,57 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
                 "path"]).read_text(encoding="utf-8-sig"))
             if (helper["nonce"] != invocation_nonce or helper["helper_refused"] is not True
                     or helper["helper_pid"] != evidence["state_helper_pid"]):
+                return {"accepted": False}
+        if suite in ("execution", "execution_tester"):
+            execution_artifacts = evidence["execution_artifacts"]
+            if ("native_summary.json" not in execution_artifacts
+                    or evidence["protected_before"] != evidence["protected_after"]):
+                return {"accepted": False}
+            for item in execution_artifacts.values():
+                if hashlib.sha256(Path(item["path"]).read_bytes()).hexdigest() != item["sha256"]:
+                    return {"accepted": False}
+        if suite == "execution":
+            observed = summary["cases"]
+            if (observed["unknown_acceptance_restart"]["send_count"] != 1
+                    or observed["equity_changed_during_save"]["send_count"] != 0
+                    or observed["two_disjoint_fills"]["position_count"] != 2
+                    or observed["execution_guards"]["passed"] is not True):
+                return {"accepted": False}
+        if suite == "execution_tester":
+            ticks = evidence["execution_artifacts"]["execution-ticks.bin"]
+            if not validate_execution_ticks(Path(ticks["path"]).read_bytes()):
+                return {"accepted": False}
+            manifest = evidence["execution_manifest"]
+            raw = Path(manifest["path"]).read_bytes()
+            symbol = "AZ03-EXEC-" + invocation_nonce[:12]
+            expected = (f"{invocation_nonce}|{symbol}|custom-real-ticks-v1|Model=4|4320|17280|"
+                        "2025-12-30|four-ticks-15s-OHLC-v1|direct9401|executor9402|flat-Dec31|trade-Jan1-after00|CFD100|tick.01|vol.01-100-.01|executor-stop2-atr.5|tight-stop.02-margin-denied").encode()
+            native_execution = dict(summary["cases"]["native_execution"])
+            waits = native_execution.pop("history_waits")
+            callbacks = native_execution.pop("executor_reconcile_callbacks")
+            if (not 0 <= waits <= 2 or not 1 <= callbacks <= 4
+                    or not evidence.get("private_demo")
+                    or evidence["execution_mode"] != "custom-real-ticks-v1"
+                    or evidence["tick_model"] != 4 or evidence["custom_symbol"] != symbol
+                    or raw != expected
+                    or hashlib.sha256(raw).hexdigest() != manifest["sha256"]
+                    or f'#define AZ03_TEST_SYMBOL "{symbol}"' not in header.splitlines()
+                    or (f'#define AZ03_EXECUTION_MANIFEST_HASH "{manifest["sha256"]}"'
+                        not in header.splitlines())
+                    or native_execution != {"passed": True, "completed_exits": 2,
+                        "direct_api_calls": 8, "snapshot_probes": 8, "history_probes": 7,
+                        "executor_positions": 1, "hedge_mode": 2, "executor_enter_count": 2,
+                        "executor_margin_denials": 1}):
+                return {"accepted": False}
+            config = evidence["tester_config"]
+            if hashlib.sha256(Path(config["path"]).read_bytes()).hexdigest() != config["sha256"]:
+                return {"accepted": False}
+            text = Path(config["path"]).read_text()
+            if (f"Symbol={symbol}" not in text.splitlines() or "Model=4" not in text.splitlines()
+                    or "FromDate=2025.12.31" not in text.splitlines()
+                    or "ToDate=2026.01.02" not in text.splitlines()
+                    or "Deposit=100000" not in text.splitlines()
+                    or "Currency=USD" not in text.splitlines()):
                 return {"accepted": False}
         if suite == "replay":
             from az03_native.compare import sha256
@@ -330,9 +386,16 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             ):
                 return {"accepted": False}
             bootstrap = json.loads(Path(artifacts["bootstrap"]["path"]).read_text())
+            if tester_lane and bootstrap.get("execution_spec") != {
+                    "volume_min": 0.01, "volume_max": 100, "volume_step": 0.01,
+                    "contract_size": 100, "tick_size": 0.01, "calc_mode": 2,
+                    "volume_setters_verified": True}:
+                return {"accepted": False}
             if (bootstrap["nonce"] != invocation_nonce or bootstrap["trade_mode"] != 0
                     or bootstrap["failed"] != 0 or bootstrap["rates"] != 4320
-                    or bootstrap["ticks"] != 17280 or bootstrap["symbol"] != "AZ03-FIXTURE"):
+                    or bootstrap["ticks"] != 17280
+                    or bootstrap["symbol"] != ("AZ03-EXEC-"+invocation_nonce[:12]
+                                                if tester_lane else "AZ03-FIXTURE")):
                 return {"accepted": False}
         return {"accepted": True}
     except (OSError, KeyError, TypeError, ValueError, StopIteration):
@@ -484,3 +547,22 @@ print(json.dumps(dict(cases=result, loaded=sorted(loaded))))
     lines += ["   return false;", "}", "#endif", ""]
     (output / "H1ExpectedVectors.mqh").write_text("\n".join(lines), encoding="utf-8", newline="\n")
     return result
+
+
+def validate_execution_ticks(data):
+    """Check all runner-provisioned real ticks against declared deterministic OHLC.
+
+    This decoder uses stdlib binary primitives, independently of MQL serializers.
+    """
+    import struct
+    first = int(datetime(2025, 12, 30, tzinfo=UTC).timestamp())
+    if len(data) != 17280 * 40:
+        return False
+    for index, row in enumerate(struct.iter_unpack("<qqddd", data)):
+        minute, phase = divmod(index, 4)
+        opening = 100.0 + (minute % 10) * 0.01
+        bid = (opening, opening + 0.03, opening - 0.03, opening + 0.01)[phase]
+        stamp = first + minute * 60 + phase * 15
+        if row != (stamp, stamp * 1000, bid, bid + 0.02, bid):
+            return False
+    return True

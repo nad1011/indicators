@@ -239,14 +239,20 @@ struct AZPlan
       cost_reserve=0; required_margin=0; server_epoch=0; }
 };
 struct AZCashDeal
-{ string id,kind,position_id,direction; long server_epoch,server_msc; double cash,lots;
-   AZCashDeal() { server_epoch=0; server_msc=0; cash=0; lots=0; } };
+{ string id,kind,position_id,direction,order_id,symbol,magic,reason; long server_epoch,server_msc; double cash,lots,price;
+   AZCashDeal() { server_epoch=0; server_msc=0; cash=0; lots=0; price=0; } };
+struct AZHistoryOrder
+{
+   string ticket,position_id,symbol,magic,direction,comment,status;
+   long created_server; double initial_lots,remaining_lots,stop,target;
+   AZHistoryOrder() { created_server=0; initial_lots=0; remaining_lots=0; stop=0; target=0; }
+};
 struct AZBrokerHistory
 {
    AZEnvelope envelope; string id,coverage_id,ledger_digest; long from_server,until_server;
    // Coverage is an explicit synchronized ledger range, anchored before its first deal.
    bool synchronized,complete,flat_at_start; double opening_balance;
-   AZCashDeal deals[];
+   AZCashDeal deals[]; AZHistoryOrder orders[];
    AZBrokerHistory() { envelope.kind="broker_history"; from_server=0; until_server=0; synchronized=false; complete=false;
       flat_at_start=false; opening_balance=0; }
 };
@@ -262,10 +268,10 @@ struct AZDailyEvidence
 };
 struct AZDailyLimit
 {
-   AZEnvelope envelope; string id,day,snapshot_id,history_id,ledger_digest,method;
+   AZEnvelope envelope; string id,day,snapshot_id,history_id,ledger_digest,method,source_id; bool official;
    long boundary_server,valid_until_server;
    double starting_balance,starting_equity,daily_fraction,total_floor,operational_buffer,loss_floor;
-   AZDailyLimit() { envelope.kind="daily_limit"; boundary_server=0; valid_until_server=0; starting_balance=0; starting_equity=0;
+   AZDailyLimit() { envelope.kind="daily_limit"; official=false; boundary_server=0; valid_until_server=0; starting_balance=0; starting_equity=0;
       daily_fraction=0; total_floor=0; operational_buffer=0; loss_floor=0; }
 };
 struct AZInputEvidence
@@ -301,17 +307,19 @@ struct AZReadiness
 };
 struct AZPositionState
 {
-   AZEnvelope envelope; string ticket,setup_id,plan_id,direction;
+   AZEnvelope envelope; string ticket,setup_id,plan_id,direction,identifier,order_id;
    AZSetup setup;
-   double entry,initial_stop,current_stop,target,lots,original_atr;
+   double entry,initial_stop,current_stop,target,lots,original_atr,filled_lots,closed_lots,price_loss;
    bool prior_above_one,be_armed; AZOptionalText last_bar_id;
    AZPositionState() { envelope.kind="position_state"; entry=0; initial_stop=0; current_stop=0;
-      target=0; lots=0; original_atr=0; prior_above_one=false; be_armed=false; }
+      target=0; lots=0; original_atr=0; filled_lots=0; closed_lots=0; price_loss=0; prior_above_one=false; be_armed=false; }
 };
 struct AZIntent
 {
    AZEnvelope envelope; string id,setup_id,action,status,plan_id; AZOptionalText ticket;
-   AZIntent() { envelope.kind="intent"; }
+   AZPlan plan; string order_id,position_id; long created_server;
+   double requested_sl,requested_tp;
+   AZIntent() { envelope.kind="intent"; created_server=0; requested_sl=0; requested_tp=0; }
 };
 struct AZAttempt { string id,setup_id,utc,status; };
 struct AZConsumedRegion

@@ -1,7 +1,7 @@
 #property strict
 #property version "1.00"
-// Fixture execution only: the production broker cannot configure in Tester.
-// No network, DLL imports or account transactions are performed by this harness.
+// Ordinary fixture lanes stay disarmed. The separately guarded execution_tester
+// uses only its nonce custom symbol inside MQL_TESTER simulation. No account orders.
 #include "RunBinding.mqh"
 #include "Assert.mqh"
 
@@ -21,7 +21,11 @@ void OnStart()
       Print("AZ03 fixture provisioning rejected account/root binding");
       return;
    }
+#ifdef AZ03_EXECUTION_TESTER
+   const string symbol=AZ03_TEST_SYMBOL;
+#else
    const string symbol = "AZ03-FIXTURE";
+#endif
    if(!SymbolInfoInteger(symbol, SYMBOL_EXIST) && !CustomSymbolCreate(symbol,"AZ03-Test"))
       return;
    if(!SymbolInfoInteger(symbol,SYMBOL_CUSTOM)) return;
@@ -31,7 +35,23 @@ void OnStart()
    CustomSymbolSetDouble(symbol,SYMBOL_TRADE_TICK_VALUE,1.0);
    CustomSymbolSetDouble(symbol,SYMBOL_TRADE_CONTRACT_SIZE,100.0);
    CustomSymbolSetInteger(symbol,SYMBOL_TRADE_CALC_MODE,SYMBOL_CALC_MODE_CFD);
+#ifdef AZ03_EXECUTION_TESTER
+   CustomSymbolSetInteger(symbol,SYMBOL_TRADE_MODE,SYMBOL_TRADE_MODE_FULL);
+   CustomSymbolSetInteger(symbol,SYMBOL_FILLING_MODE,SYMBOL_FILLING_FOK);
+   CustomSymbolSetInteger(symbol,SYMBOL_TRADE_EXEMODE,SYMBOL_TRADE_EXECUTION_MARKET);
+   CustomSymbolSetInteger(symbol,SYMBOL_ORDER_MODE,SYMBOL_ORDER_MARKET|SYMBOL_ORDER_SL|SYMBOL_ORDER_TP);
+   CustomSymbolSetInteger(symbol,SYMBOL_TRADE_STOPS_LEVEL,0); CustomSymbolSetInteger(symbol,SYMBOL_TRADE_FREEZE_LEVEL,0);
+   // The new custom symbol starts with max=1e-8; raise it before setting min=.01.
+   ResetLastError(); bool max_set=CustomSymbolSetDouble(symbol,SYMBOL_VOLUME_MAX,100); int max_error=GetLastError();
+   ResetLastError(); bool min_set=CustomSymbolSetDouble(symbol,SYMBOL_VOLUME_MIN,0.01); int min_error=GetLastError();
+   ResetLastError(); bool step_set=CustomSymbolSetDouble(symbol,SYMBOL_VOLUME_STEP,0.01); int step_error=GetLastError();
+   Print("AZ03 bootstrap volume setters min=",min_set,"/",min_error," max=",max_set,"/",max_error," step=",step_set,"/",step_error," actual=",DoubleToString(SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN),8),"/",DoubleToString(SymbolInfoDouble(symbol,SYMBOL_VOLUME_MAX),8),"/",DoubleToString(SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP),8));
+   if(!min_set || !max_set || !step_set || SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN)!=0.01 ||
+      SymbolInfoDouble(symbol,SYMBOL_VOLUME_MAX)!=100 || SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP)!=0.01) return;
+   for(int day=0;day<7;day++) CustomSymbolSetSessionTrade(symbol,(ENUM_DAY_OF_WEEK)day,0,0,86399);
+#else
    CustomSymbolSetInteger(symbol,SYMBOL_TRADE_MODE,SYMBOL_TRADE_MODE_DISABLED);
+#endif
    CustomSymbolSetString(symbol,SYMBOL_CURRENCY_BASE,"USD");
    CustomSymbolSetString(symbol,SYMBOL_CURRENCY_PROFIT,"USD");
    CustomSymbolSetString(symbol,SYMBOL_CURRENCY_MARGIN,"USD");
@@ -39,7 +59,11 @@ void OnStart()
    MqlTick ticks[];
    ArrayResize(rates,4320);
    ArrayResize(ticks,17280);
+#ifdef AZ03_EXECUTION_TESTER
+   const datetime first=D'2025.12.30 00:00:00';
+#else
    const datetime first = D'2025.12.31 00:00:00';
+#endif
    for(int i=0;i<4320;i++)
    {
       rates[i].time=first+i*60;
@@ -64,6 +88,13 @@ void OnStart()
          ticks[k].flags=TICK_FLAG_BID|TICK_FLAG_ASK|TICK_FLAG_LAST|TICK_FLAG_VOLUME;
       }
    }
+#ifdef AZ03_EXECUTION_TESTER
+   int tickfile=FileOpen(binding+"execution-ticks.bin",FILE_WRITE|FILE_BIN|FILE_COMMON);
+   if(tickfile==INVALID_HANDLE) return;
+   for(int i=0;i<ArraySize(ticks);i++)
+   { FileWriteLong(tickfile,(long)ticks[i].time); FileWriteLong(tickfile,ticks[i].time_msc); FileWriteDouble(tickfile,ticks[i].bid); FileWriteDouble(tickfile,ticks[i].ask); FileWriteDouble(tickfile,ticks[i].last); }
+   FileFlush(tickfile); FileClose(tickfile);
+#endif
    int count=CustomRatesReplace(symbol,first,first+4320*60-1,rates);
    int tick_count=CustomTicksReplace(symbol,(long)first*1000,
                                    (long)(first+4320*60)*1000-1,ticks);
@@ -76,11 +107,17 @@ void OnStart()
    int handle=FileOpen(binding+"bootstrap.json",FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON,
                        0,CP_UTF8);
    if(handle==INVALID_HANDLE) return;
+   string extra_spec="";
+#ifdef AZ03_EXECUTION_TESTER
+   extra_spec=StringFormat(",\"execution_spec\":{\"volume_min\":%.8f,\"volume_max\":%.8f,\"volume_step\":%.8f,\"contract_size\":%.8f,\"tick_size\":%.8f,\"calc_mode\":%d,\"volume_setters_verified\":true}",
+      SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN),SymbolInfoDouble(symbol,SYMBOL_VOLUME_MAX),SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP),
+      SymbolInfoDouble(symbol,SYMBOL_TRADE_CONTRACT_SIZE),SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_SIZE),(int)SymbolInfoInteger(symbol,SYMBOL_TRADE_CALC_MODE));
+#endif
    FileWriteString(handle,StringFormat(
       "{\"nonce\":\"%s\",\"failed\":0,\"symbol\":\"%s\",\"rates\":%d,"
-      "\"ticks\":%d,\"trade_mode\":%d,\"login\":\"%s\",\"server\":\"%s\"}",
+      "\"ticks\":%d,\"trade_mode\":%d,\"login\":\"%s\",\"server\":\"%s\"%s}",
       AZ03_RUN_NONCE,symbol,count,tick_count,(int)AccountInfoInteger(ACCOUNT_TRADE_MODE),
-      AZ03_DEMO_LOGIN,AZ03_DEMO_SERVER));
+      AZ03_DEMO_LOGIN,AZ03_DEMO_SERVER,extra_spec));
    FileClose(handle);
    Print("AZ03 FIXTURE READY nonce=",AZ03_RUN_NONCE);
 }
@@ -94,10 +131,15 @@ void OnStart()
 #include "ReplayCases.mqh"
 #include "StateCases.mqh"
 #include "RiskCases.mqh"
+#include "ExecutionCases.mqh"
 int OnInit()
 {
    const string binding = "AZ03-Test/" + AZ03_RUN_NONCE + "/";
+#ifdef AZ03_EXECUTION_TESTER
+   const string fixture_symbol=AZ03_TEST_SYMBOL;
+#else
    const string fixture_symbol = "AZ03-FIXTURE";
+#endif
    if(StringLen(AZ03_RUN_NONCE) != 32 || StringFind(binding,"AZ03-Native") >= 0)
       return INIT_FAILED;
    if(!MQLInfoInteger(MQL_TESTER) || _Symbol != fixture_symbol)
@@ -137,6 +179,12 @@ int OnInit()
 #ifdef AZ03_RISK_SUITE
    extra_cases=","+AZRiskCases();
 #endif
+#ifdef AZ03_EXECUTION_SUITE
+   extra_cases=","+AZExecutionCases();
+#endif
+#ifdef AZ03_EXECUTION_TESTER
+   if(AZExecutionTesterInit()) return INIT_SUCCEEDED;
+#endif
    const string filename = binding + "native_summary.json";
    int handle = FileOpen(filename, FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON, 0, CP_UTF8);
    if(handle == INVALID_HANDLE)
@@ -153,5 +201,12 @@ int OnInit()
    Print("AZ03 NATIVE COMPLETE nonce=", AZ03_RUN_NONCE, " failed=", az_failures);
    return INIT_SUCCEEDED;
 }
-void OnTick() { TesterStop(); }
+void OnTick()
+{
+#ifdef AZ03_EXECUTION_TESTER
+   AZExecutionTesterTick();
+#else
+   TesterStop();
+#endif
+}
 #endif

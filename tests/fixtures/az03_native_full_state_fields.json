@@ -1040,6 +1040,16 @@
       null
     ],
     [
+      "string",
+      "identifier",
+      null
+    ],
+    [
+      "string",
+      "order_id",
+      null
+    ],
+    [
       "AZSetup",
       "setup",
       null
@@ -1072,6 +1082,21 @@
     [
       "double",
       "original_atr",
+      null
+    ],
+    [
+      "double",
+      "filled_lots",
+      null
+    ],
+    [
+      "double",
+      "closed_lots",
+      null
+    ],
+    [
+      "double",
+      "price_loss",
       null
     ],
     [
@@ -1154,6 +1179,145 @@
       null
     ]
   ],
+  "AZCosts": [
+    [
+      "AZEnvelope",
+      "envelope",
+      null
+    ],
+    [
+      "double",
+      "spread",
+      null
+    ],
+    [
+      "AZOptionalNumber",
+      "commission",
+      null
+    ],
+    [
+      "AZOptionalNumber",
+      "slippage",
+      null
+    ],
+    [
+      "AZOptionalNumber",
+      "financing",
+      null
+    ],
+    [
+      "bool",
+      "proxy",
+      null
+    ],
+    [
+      "string",
+      "economics_id",
+      null
+    ],
+    [
+      "long",
+      "valid_from",
+      null
+    ],
+    [
+      "long",
+      "valid_until",
+      null
+    ]
+  ],
+  "AZPlan": [
+    [
+      "AZEnvelope",
+      "envelope",
+      null
+    ],
+    [
+      "string",
+      "id",
+      null
+    ],
+    [
+      "string",
+      "setup_id",
+      null
+    ],
+    [
+      "string",
+      "quote_id",
+      null
+    ],
+    [
+      "string",
+      "direction",
+      null
+    ],
+    [
+      "double",
+      "entry",
+      null
+    ],
+    [
+      "double",
+      "stop",
+      null
+    ],
+    [
+      "double",
+      "target",
+      null
+    ],
+    [
+      "double",
+      "lots",
+      null
+    ],
+    [
+      "double",
+      "planned_price_loss",
+      null
+    ],
+    [
+      "AZCosts",
+      "costs",
+      null
+    ],
+    [
+      "AZSetup",
+      "setup",
+      null
+    ],
+    [
+      "string",
+      "snapshot_id",
+      null
+    ],
+    [
+      "string",
+      "economics_id",
+      null
+    ],
+    [
+      "string",
+      "proof_digest",
+      null
+    ],
+    [
+      "long",
+      "server_epoch",
+      null
+    ],
+    [
+      "double",
+      "cost_reserve",
+      null
+    ],
+    [
+      "double",
+      "required_margin",
+      null
+    ]
+  ],
   "AZIntent": [
     [
       "AZEnvelope",
@@ -1188,6 +1352,36 @@
     [
       "AZOptionalText",
       "ticket",
+      null
+    ],
+    [
+      "AZPlan",
+      "plan",
+      null
+    ],
+    [
+      "string",
+      "order_id",
+      null
+    ],
+    [
+      "string",
+      "position_id",
+      null
+    ],
+    [
+      "long",
+      "created_server",
+      null
+    ],
+    [
+      "double",
+      "requested_sl",
+      null
+    ],
+    [
+      "double",
+      "requested_tp",
       null
     ]
   ],

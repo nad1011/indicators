@@ -2282,6 +2282,25 @@
         },
         "setup": {
           "$ref": "#/$defs/setup"
+        },
+        "identifier": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "minLength": 1
+        },
+        "order_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "minLength": 1
+        },
+        "filled_lots": {
+          "type": "number"
+        },
+        "closed_lots": {
+          "type": "number"
+        },
+        "price_loss": {
+          "type": "number"
         }
       },
       "required": [
@@ -2342,6 +2361,58 @@
             "required": [
               "utc"
             ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "identifier"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "order_id"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "filled_lots"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "closed_lots"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "price_loss"
+                ],
+                "type": "object",
+                "properties": {}
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "identifier",
+              "order_id",
+              "filled_lots",
+              "closed_lots",
+              "price_loss"
+            ],
+            "type": "object",
+            "properties": {}
           }
         }
       ]
@@ -2406,6 +2477,49 @@
         "plan_id": {
           "type": "string",
           "minLength": 1
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/plan"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "order_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "position_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_server": {
+          "type": "integer"
+        },
+        "requested_sl": {
+          "type": "number"
+        },
+        "requested_tp": {
+          "type": "number"
         }
       },
       "required": [
@@ -2458,6 +2572,88 @@
             "required": [
               "utc"
             ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "plan"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "order_id"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "position_id"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "created_server"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "requested_sl"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "requested_tp"
+                ],
+                "type": "object",
+                "properties": {}
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "plan",
+              "order_id",
+              "position_id",
+              "created_server",
+              "requested_sl",
+              "requested_tp"
+            ],
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "entry"
+              }
+            },
+            "required": [
+              "action",
+              "plan"
+            ],
+            "type": "object"
+          },
+          "then": {
+            "properties": {
+              "plan": {
+                "$ref": "#/$defs/plan"
+              }
+            },
+            "type": "object"
           }
         }
       ]
@@ -5319,6 +5515,53 @@
         },
         "lots": {
           "type": "number"
+        },
+        "order_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "magic": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "price": {
+          "type": "number"
         }
       },
       "required": [
@@ -5331,7 +5574,61 @@
         "cash",
         "lots"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "order_id"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "symbol"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "magic"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "reason"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "price"
+                ],
+                "type": "object",
+                "properties": {}
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "order_id",
+              "symbol",
+              "magic",
+              "reason",
+              "price"
+            ],
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ]
     },
     "broker_history": {
       "type": "object",
@@ -5397,6 +5694,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/cash_deal"
+          }
+        },
+        "orders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/history_order"
           }
         }
       },
@@ -5537,6 +5840,13 @@
         },
         "loss_floor": {
           "type": "number"
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "official": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -5596,6 +5906,34 @@
             },
             "required": [
               "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "source_id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "official"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "source_id",
+              "official"
             ]
           }
         }
@@ -5945,6 +6283,68 @@
       "required": [
         "code",
         "message"
+      ],
+      "additionalProperties": false
+    },
+    "history_order": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "minLength": 1
+        },
+        "position_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "minLength": 1
+        },
+        "magic": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "minLength": 1
+        },
+        "symbol": {
+          "type": "string"
+        },
+        "direction": {
+          "type": "string"
+        },
+        "comment": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "created_server": {
+          "type": "integer"
+        },
+        "initial_lots": {
+          "type": "number"
+        },
+        "remaining_lots": {
+          "type": "number"
+        },
+        "stop": {
+          "type": "number"
+        },
+        "target": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ticket",
+        "position_id",
+        "magic",
+        "symbol",
+        "direction",
+        "comment",
+        "status",
+        "created_server",
+        "initial_lots",
+        "remaining_lots",
+        "stop",
+        "target"
       ],
       "additionalProperties": false
     }

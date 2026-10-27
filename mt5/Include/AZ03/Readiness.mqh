@@ -2,11 +2,24 @@
 #define AZ03_READINESS_MQH
 #include "Broker.mqh"
 #include "StateCodec.mqh"
+bool AZPlanDigest(const AZPlan &plan,string &digest)
+{
+   AZPlan p=plan; CAZBinaryIO io;
+   if(!AZEncodeBinding(io,p.envelope.binding) || !io.Text(p.id) || !io.Text(p.setup_id) || !io.Text(p.quote_id) || !io.Text(p.direction) ||
+      !io.Double(p.entry) || !io.Double(p.stop) || !io.Double(p.target) || !io.Double(p.lots) || !io.Double(p.planned_price_loss) ||
+      !io.Text(p.snapshot_id) || !io.Text(p.economics_id) || !io.Long(p.server_epoch) || !io.Double(p.cost_reserve) ||
+      !io.Double(p.required_margin) || !AZStateCodeAZSetup(io,p.setup) || !AZEncodeBinding(io,p.costs.envelope.binding) ||
+      !io.Double(p.costs.spread) || !io.Bool(p.costs.commission.present) || !io.Double(p.costs.commission.value) ||
+      !io.Bool(p.costs.slippage.present) || !io.Double(p.costs.slippage.value) || !io.Bool(p.costs.financing.present) ||
+      !io.Double(p.costs.financing.value) || !io.Bool(p.costs.proxy) || !io.Text(p.costs.economics_id) ||
+      !io.Long(p.costs.valid_from) || !io.Long(p.costs.valid_until)) return false;
+   uchar bytes[]; return io.Bytes(bytes) && AZBinaryDigest(bytes,digest);
+}
 bool AZReadinessDeny(string &reasons[],const string reason)
 { int n=ArraySize(reasons); ArrayResize(reasons,n+1); reasons[n]=reason; return false; }
 bool AZExecutionStateDigest(const AZState &state,string &digest)
 { AZState copy=state; CAZBinaryIO io; uchar bytes[]; return AZStateCodeAZState(io,copy) && io.Bytes(bytes) && AZBinaryDigest(bytes,digest); }
-bool AZReadinessComponents(const AZAccountSnapshot &snapshot,const AZState &state,const AZReadiness &r,string &reasons[])
+bool AZReadinessComponents(const AZAccountSnapshot &snapshot,const AZState &state,const AZReadiness &r,string &reasons[],const string send_token="",const string send_digest="",const long send_sequence=0,const long send_generation=0)
 {
    ArrayResize(reasons,0); AZError error; string state_digest;
    if(!AZSnapshotValid(snapshot,error)) return AZReadinessDeny(reasons,error.code);
@@ -20,7 +33,8 @@ bool AZReadinessComponents(const AZAccountSnapshot &snapshot,const AZState &stat
       return AZReadinessDeny(reasons,"ownership_unproved");
    if(!AZBindingSame(r.reconciliation.binding,r.envelope.binding) || StringLen(r.reconciliation.id)==0 ||
       r.reconciliation.snapshot_digest!=snapshot.content_digest || r.reconciliation.owner_generation!=r.ownership.generation ||
-      r.reconciliation.state_sequence!=state.journal.sequence || ArraySize(r.reconciliation.pending_intents)>0 ||
+      r.reconciliation.state_sequence!=state.journal.sequence ||
+      (ArraySize(r.reconciliation.pending_intents)>0 && (send_token=="" || ArraySize(r.reconciliation.pending_intents)!=1 || r.reconciliation.pending_intents[0]!=send_token)) ||
       ArraySize(r.reconciliation.position_tickets)!=ArraySize(snapshot.positions))
       return AZReadinessDeny(reasons,"execution_unreconciled");
    for(int i=0;i<ArraySize(snapshot.positions);i++)
@@ -38,9 +52,17 @@ bool AZReadinessComponents(const AZAccountSnapshot &snapshot,const AZState &stat
       int matches=0; for(int j=0;j<ArraySize(snapshot.positions);j++) if(state.positions[i].ticket==snapshot.positions[j].ticket && snapshot.positions[j].magic==r.envelope.binding.magic) matches++;
       if(matches!=1) return AZReadinessDeny(reasons,"state_ticket_without_owned_position");
    }
+   int authorized=0;
    for(int i=0;i<ArraySize(state.intents);i++)
       if(state.intents[i].status!="filled" && state.intents[i].status!="rejected" && state.intents[i].status!="cancelled")
-         return AZReadinessDeny(reasons,"unresolved_intent_or_amendment");
+      {
+         AZIntent intent=state.intents[i]; string digest;
+         if(send_token=="" || intent.id!=send_token || intent.action!="entry" || intent.status!="prepared" ||
+            intent.plan.proof_digest!=send_digest || !AZPlanDigest(intent.plan,digest) || digest!=send_digest ||
+            state.journal.sequence!=send_sequence || state.journal.owner_generation!=send_generation || ++authorized!=1)
+            return AZReadinessDeny(reasons,"unresolved_intent_or_amendment");
+      }
+   if(send_token!="" && authorized!=1) return AZReadinessDeny(reasons,"send_token_without_intent");
    if(!AZBindingSame(r.clock.envelope.binding,r.envelope.binding) || StringLen(r.clock.id)==0 || StringLen(r.clock.map_version)==0 ||
       !r.clock.evidence_id.present || StringLen(r.clock.evidence_id.value)==0)
       return AZReadinessDeny(reasons,"clock_evidence_missing");
@@ -73,12 +95,12 @@ bool AZReadinessComponents(const AZAccountSnapshot &snapshot,const AZState &stat
    }
    return true;
 }
-bool AZPrepareReadiness(const AZAccountSnapshot &snapshot,const AZState &state,AZReadiness &readiness,AZError &error)
+bool AZPrepareReadiness(const AZAccountSnapshot &snapshot,const AZState &state,AZReadiness &readiness,AZError &error,const string send_token="",const string send_digest="",const long send_sequence=0,const long send_generation=0)
 {
    readiness.id=""; readiness.snapshot_id=snapshot.id; readiness.snapshot_digest=snapshot.content_digest;
    if(!AZExecutionStateDigest(state,readiness.state_digest)) return AZFail(error,"readiness_state","cannot bind complete reconciled execution state");
    readiness.evaluated_msc=((long)GetTickCount64()); string reasons[];
-   if(!AZReadinessComponents(snapshot,state,readiness,reasons)) return AZFail(error,reasons[0],"independent component evidence incomplete");
+   if(!AZReadinessComponents(snapshot,state,readiness,reasons,send_token,send_digest,send_sequence,send_generation)) return AZFail(error,reasons[0],"independent component evidence incomplete");
    readiness.id="readiness-"+snapshot.content_digest+"-"+readiness.state_digest; error.code=""; error.message=""; return true;
 }
 bool AZManagementReady(const AZAccountSnapshot &snapshot,const AZState &state,const AZReadiness &readiness,string &reasons[])

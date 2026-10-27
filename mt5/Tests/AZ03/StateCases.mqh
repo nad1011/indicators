@@ -137,6 +137,10 @@ string AZStateCases()
    state.last_event_id.present=true; state.last_event_id.value="event-exact";
    ArrayResize(state.attempts,1); state.attempts[0].id="attempt-original"; state.attempts[0].status="uncertain";
    ArrayResize(state.intents,1); state.intents[0].envelope.binding=binding; state.intents[0].id="intent-original";
+   state.intents[0].plan=sentinel.intents[0].plan; state.intents[0].order_id="9007199254740995"; state.intents[0].position_id="9007199254740997";
+   state.intents[0].created_server=123456789; state.intents[0].requested_sl=99.125; state.intents[0].requested_tp=103.875;
+   for(int i=0;i<ArraySize(state.positions);i++)
+   { state.positions[i].identifier="9007199254740999"; state.positions[i].order_id="9007199254740995"; state.positions[i].filled_lots=2.125; state.positions[i].closed_lots=0.125; state.positions[i].price_loss=100.125; }
    state.intents[0].ticket.present=true; state.intents[0].ticket.value="9007199254740993"; state.intents[0].status="sent-unknown";
    for(int invalid=0;invalid<3;invalid++)
    {
@@ -157,6 +161,10 @@ string AZStateCases()
    CAZJournal reopened; reopened.Configure(AZStateRoot(),binding,GetPointer(owner),error); AZState loaded;
    bool equal=reopened.Load(loaded,error) && AZStateEqual(state,loaded);
    AZAssert(equal,"closed_reopened_full_state_exact");
+   AZAssert(loaded.intents[0].order_id=="9007199254740995" && loaded.intents[0].position_id=="9007199254740997" &&
+      loaded.intents[0].created_server==123456789 && loaded.intents[0].requested_sl==99.125 && loaded.intents[0].requested_tp==103.875 &&
+      loaded.positions[0].identifier=="9007199254740999" && loaded.positions[0].filled_lots==2.125 && loaded.positions[0].closed_lots==0.125 && loaded.positions[0].price_loss==100.125,
+      "fresh_disk_execution_members_independent_literals");
    bool two=ArraySize(loaded.consumed_regions)==2;
    AZAssert(two && loaded.consumed_regions[0].region_id=="campaign-a" && loaded.consumed_regions[1].region_id=="campaign-b","ledger_restart_preserves_two_consumed_regions");
    state.id="state-second"; AZAssert(reopened.Commit(state,error) && reopened.Sequence()==2,"append_next_committed_sequence");

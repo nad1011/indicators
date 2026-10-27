@@ -87,8 +87,11 @@ bool AZSealSnapshot(AZAccountSnapshot &snapshot,AZError &error)
 }
 bool AZSnapshotValid(const AZAccountSnapshot &a,AZError &error)
 {
-   string digest; long now=(long)GetTickCount64();
-   if(!a.complete || !a.connected || !AZBindingValid(a.envelope.binding) || a.envelope.binding.symbol!="NAS100" || a.login!=a.envelope.binding.login ||
+   string digest; long now=(long)GetTickCount64(); bool symbol_allowed=a.envelope.binding.symbol=="NAS100";
+#ifdef AZ03_EXECUTION_TESTER
+   symbol_allowed=symbol_allowed || (MQLInfoInteger(MQL_TESTER) && a.envelope.binding.symbol==AZ03_TEST_SYMBOL);
+#endif
+   if(!a.complete || !a.connected || !AZBindingValid(a.envelope.binding) || !symbol_allowed || a.login!=a.envelope.binding.login ||
       a.currency!="USD" || !a.hedge || a.server_epoch<=0 || a.day!=AZServerDay(a.server_epoch) ||
       a.observed_msc<=0 || a.observed_msc>now || now-a.observed_msc>15000 || !AZPositive(a.balance) || !AZPositive(a.equity) ||
       !AZNonnegative(a.margin) || !MathIsValidNumber(a.free_margin) ||
@@ -124,7 +127,11 @@ bool AZHistoryDigest(const AZBrokerHistory &history,string &digest)
       !io.Bool(h.synchronized) || !io.Bool(h.complete) || !io.Bool(h.flat_at_start) || !io.Double(h.opening_balance)) return false;
    int n=ArraySize(h.deals); if(!io.Int(n)) return false;
    for(int i=0;i<n;i++) { AZCashDeal d=h.deals[i]; if(!io.Text(d.id) || !io.Text(d.kind) || !io.Text(d.position_id) ||
-      !io.Text(d.direction) || !io.Long(d.server_epoch) || !io.Long(d.server_msc) || !io.Double(d.cash) || !io.Double(d.lots)) return false; }
+      !io.Text(d.direction) || !io.Long(d.server_epoch) || !io.Long(d.server_msc) || !io.Double(d.cash) || !io.Double(d.lots) || !io.Text(d.order_id) || !io.Text(d.symbol) || !io.Text(d.magic) || !io.Text(d.reason) || !io.Double(d.price)) return false; }
+   n=ArraySize(h.orders); if(!io.Int(n)) return false;
+   for(int i=0;i<n;i++) { AZHistoryOrder o=h.orders[i]; if(!io.Text(o.ticket) || !io.Text(o.position_id) || !io.Text(o.symbol) ||
+      !io.Text(o.magic) || !io.Text(o.direction) || !io.Text(o.comment) || !io.Text(o.status) || !io.Long(o.created_server) ||
+      !io.Double(o.initial_lots) || !io.Double(o.remaining_lots) || !io.Double(o.stop) || !io.Double(o.target)) return false; }
    uchar bytes[]; return io.Bytes(bytes) && AZBinaryDigest(bytes,digest);
 }
 bool AZHistoryExtension(const AZBrokerHistory &anchor,const AZBrokerHistory &first,const AZBrokerHistory &second,AZBrokerHistory &result,AZError &error)
@@ -140,7 +147,9 @@ bool AZHistoryExtension(const AZBrokerHistory &anchor,const AZBrokerHistory &fir
       !AZHistoryDigest(first,one) || !AZHistoryDigest(second,two) || one!=two)
       return AZFail(error,"history_capture_disagreement","two coherent native interval captures and trusted complete prefix required; wait");
    AZBrokerHistory prefix=first; prefix.id=anchor.id; prefix.until_server=anchor.until_server; prefix.complete=anchor.complete;
-   prefix.flat_at_start=anchor.flat_at_start; ArrayResize(prefix.deals,0); long previous=first.from_server*1000;
+   prefix.flat_at_start=anchor.flat_at_start; ArrayResize(prefix.deals,0); ArrayResize(prefix.orders,0);
+   for(int i=0;i<ArraySize(first.orders);i++) if(first.orders[i].created_server<=anchor.until_server)
+   { int n=ArraySize(prefix.orders); ArrayResize(prefix.orders,n+1); prefix.orders[n]=first.orders[i]; } long previous=first.from_server*1000;
    for(int i=0;i<ArraySize(first.deals);i++)
    {
       AZCashDeal d=first.deals[i];
@@ -159,15 +168,58 @@ bool AZHistoryExtension(const AZBrokerHistory &anchor,const AZBrokerHistory &fir
    result=complete; error.code=""; error.message=""; return true;
 }
 
-// Sole production boundary. Task10 deliberately provides no execution arming API.
-// Tester cannot configure this adapter; fixture cases only use IAZBroker doubles.
+// Sole native trading boundary. Ordinary production/fixture execution stays disarmed.
+// Only the separately compiled, runner-bound execution tester may arm simulation.
 class CAZNativeBroker : public IAZBroker
 {
 private:
    AZBinding m_binding; AZExecutionEconomics m_policies[]; AZBrokerHistory m_anchor;
    bool m_configured,m_execution; AZAccountSnapshot m_snapshot;
+#ifdef AZ03_EXECUTION_TESTER
+   bool m_tester; string m_testroot;
+   bool TesterBound(AZError &error)
+   {
+      if(!MQLInfoInteger(MQL_TESTER) || MQLInfoInteger(MQL_OPTIMIZATION) || StringLen(AZ03_RUN_NONCE)!=32 ||
+         m_testroot!="AZ03-Test/"+AZ03_RUN_NONCE+"/" || _Symbol!=AZ03_TEST_SYMBOL ||
+         StringFind(_Symbol,"AZ03-EXEC-")!=0 || !SymbolInfoInteger(_Symbol,SYMBOL_CUSTOM) ||
+         TerminalInfoString(TERMINAL_PATH)!=AZ03_DEMO_ROOT ||
+         AccountInfoInteger(ACCOUNT_TRADE_MODE)!=ACCOUNT_TRADE_MODE_DEMO || AccountInfoString(ACCOUNT_CURRENCY)!="USD" ||
+         IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))!=AZ03_DEMO_LOGIN || AccountInfoString(ACCOUNT_SERVER)!=AZ03_DEMO_SERVER ||
+         AZ03_DEMO_LOGIN==AZ03_FORBIDDEN_LOGIN || AZ03_DEMO_SERVER==AZ03_FORBIDDEN_SERVER)
+         return AZFail(error,"tester_isolation_binding","explicit isolated tester/custom-symbol/demo/root/nonce binding failed");
+      int handle=FileOpen(m_testroot+"execution-capability.txt",FILE_READ|FILE_BIN|FILE_COMMON|FILE_SHARE_READ);
+      if(handle==INVALID_HANDLE) return AZFail(error,"tester_capability_missing","immutable runner capability required");
+      uchar bytes[]; int size=(int)FileSize(handle); ArrayResize(bytes,size); uint read=FileReadArray(handle,bytes,0,size); FileClose(handle);
+      string digest; if(size<=0 || read!=(uint)size || !AZBinaryDigest(bytes,digest) || digest!=AZ03_EXECUTION_MANIFEST_HASH)
+         return AZFail(error,"tester_capability_changed","runner manifest or deterministic tick provenance changed");
+      return true;
+   }
+#endif
+   bool AllowedSymbol(const string symbol,AZError &error)
+   {
+#ifdef AZ03_EXECUTION_TESTER
+      if(m_tester && symbol!=AZ03_TEST_SYMBOL) return AZFail(error,"tester_symbol_rejected","only the nonce-bound custom symbol is executable");
+#endif
+      return true;
+   }
+   bool ProtectedRequest(const MqlTradeRequest &request,AZError &error)
+   {
+      if(!AllowedSymbol(request.symbol,error) || request.symbol!=m_binding.symbol || (string)request.magic!=m_binding.magic ||
+         !AZPositive(request.sl) || !AZPositive(request.tp) ||
+         (request.action!=TRADE_ACTION_DEAL && request.action!=TRADE_ACTION_SLTP))
+         return AZFail(error,"broker_request_rejected","only bound protected entries and SLTP amendments are supported");
+      if(request.action==TRADE_ACTION_DEAL && (request.position!=0 || request.position_by!=0 ||
+         (request.type!=ORDER_TYPE_BUY && request.type!=ORDER_TYPE_SELL) || request.type_filling!=ORDER_FILLING_FOK || !AZPositive(request.volume)))
+         return AZFail(error,"broker_request_rejected","FOK protected entry only; no close or naked fallback");
+      if(request.action==TRADE_ACTION_SLTP && (request.position==0 || request.position_by!=0 || request.volume!=0))
+         return AZFail(error,"broker_request_rejected","position-targeted protection amendment only");
+      return true;
+   }
    bool Bound(AZError &error)
    {
+#ifdef AZ03_EXECUTION_TESTER
+      if(m_tester) return TesterBound(error);
+#endif
       if(!m_configured || MQLInfoInteger(MQL_TESTER) || !TerminalInfoInteger(TERMINAL_CONNECTED) ||
          AccountInfoString(ACCOUNT_SERVER)!=m_binding.server || IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))!=m_binding.login ||
          AccountInfoString(ACCOUNT_CURRENCY)!="USD" || AccountInfoInteger(ACCOUNT_MARGIN_MODE)!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
@@ -331,7 +383,34 @@ protected:
       snapshot=second; error.code=""; error.message=""; return true;
    }
 public:
-   CAZNativeBroker() { m_configured=false; m_execution=false; }
+   CAZNativeBroker() { m_configured=false; m_execution=false;
+#ifdef AZ03_EXECUTION_TESTER
+      m_tester=false; m_testroot="";
+#endif
+   }
+#ifdef AZ03_EXECUTION_TESTER
+   bool ConfigureExecutionTester(const string root,AZError &error)
+   {
+      m_execution=false; m_configured=false; m_tester=false; m_testroot=root;
+      if(!TesterBound(error)) return false;
+      m_binding.server=AZ03_DEMO_SERVER; m_binding.login=AZ03_DEMO_LOGIN; m_binding.symbol=AZ03_TEST_SYMBOL; m_binding.magic="9401";
+      m_tester=true; m_configured=true; m_execution=true; error.code=""; error.message=""; return true;
+   }
+   bool ConfigureExecutionTesterLedger(const string root,const AZExecutionEconomics &policies[],const AZBrokerHistory &anchor,const bool executor_phase,AZError &error)
+   {
+      if(!ConfigureExecutionTester(root,error)) return false;
+      m_binding.magic=executor_phase ? "9402" : "9401";
+      string digest;
+      if(!AZBindingSame(anchor.envelope.binding,m_binding) || anchor.id!="tester-known-flat-anchor" ||
+         anchor.coverage_id!="immutable-100000-after-deposit-before-any-request" || anchor.from_server!=(long)D'2025.12.31 00:00:01' ||
+         anchor.until_server!=anchor.from_server || !anchor.complete || !anchor.synchronized || !anchor.flat_at_start || anchor.opening_balance!=100000 ||
+         ArraySize(anchor.orders)!=0 || ArraySize(anchor.deals)!=0 || !AZHistoryDigest(anchor,digest) || digest!=anchor.ledger_digest ||
+         ArraySize(policies)!=1 || policies[0].symbol!=AZ03_TEST_SYMBOL || policies[0].id!="tester-zero-cost-policy" ||
+         policies[0].source_id!="immutable-simulated-zero-fees" || policies[0].commission_per_lot!=0 || policies[0].future_swap_per_lot!=0 || policies[0].deviation_per_lot!=0)
+      { m_execution=false; return AZFail(error,"tester_ledger_binding","immutable known-flat deposit fixture, distinct phase magic and explicit cost policy required"); }
+      m_anchor=anchor; ArrayResize(m_policies,1); m_policies[0]=policies[0]; return true;
+   }
+#endif
    bool Configure(const AZBinding &binding,const AZExecutionEconomics &policies[],const AZBrokerHistory &anchor,AZError &error)
    {
       m_configured=false; m_execution=false; AZAccountSnapshot empty; m_snapshot=empty;
@@ -351,15 +430,18 @@ public:
    { AZQuote empty; quote=empty; if(!Bound(error)) return false; return ReadQuote(symbol,quote,error); }
    virtual bool CalcProfit(int type,string symbol,double lots,double entry,double stop,double &profit,AZError &error)
    {
-      profit=0; if(!Bound(error)) return false;
+      profit=0; if(!Bound(error) || !AllowedSymbol(symbol,error)) return false;
       if((type!=ORDER_TYPE_BUY && type!=ORDER_TYPE_SELL) || !AZPositive(lots) || !AZPositive(entry) || !AZPositive(stop)) return AZFail(error,"broker_profit_input","explicit BUY/SELL and positive inputs required");
       double value=0; ResetLastError();
       if(!OrderCalcProfit((ENUM_ORDER_TYPE)type,symbol,lots,entry,stop,value) || !MathIsValidNumber(value)) return AZFail(error,"broker_profit","native USD conversion failed: "+IntegerToString(GetLastError()));
+#ifdef AZ03_EXECUTION_TESTER
+      Print("AZ03 native profit probe type=",type," lots=",DoubleToString(lots,8)," entry=",DoubleToString(entry,8)," stop=",DoubleToString(stop,8)," result=",DoubleToString(value,8));
+#endif
       profit=value; return true;
    }
    virtual bool CalcMargin(int type,string symbol,double lots,double price,double &margin,AZError &error)
    {
-      margin=0; if(!Bound(error)) return false;
+      margin=0; if(!Bound(error) || !AllowedSymbol(symbol,error)) return false;
       if((type!=ORDER_TYPE_BUY && type!=ORDER_TYPE_SELL) || !AZPositive(lots) || !AZPositive(price)) return AZFail(error,"broker_margin_input","explicit BUY/SELL and positive inputs required");
       double value=0; ResetLastError();
       if(!OrderCalcMargin((ENUM_ORDER_TYPE)type,symbol,lots,price,value) || !AZNonnegative(value)) return AZFail(error,"broker_margin","native margin conversion failed: "+IntegerToString(GetLastError()));
@@ -368,13 +450,18 @@ public:
    virtual bool Check(const MqlTradeRequest &request,MqlTradeCheckResult &result,AZError &error)
    {
       ZeroMemory(result); if(!Bound(error)) return false;
-      if(!m_execution) return AZFail(error,"broker_execution_disabled","Task10 adapter has no execution arming capability");
+      if(!m_execution) return AZFail(error,"broker_execution_disabled","native execution has no ordinary production or fixture arming capability");
+      if(!ProtectedRequest(request,error)) return false;
       ResetLastError(); if(!OrderCheck(request,result)) return AZFail(error,"broker_check","native OrderCheck failed"); return true;
    }
    virtual bool Send(const MqlTradeRequest &request,MqlTradeResult &result,AZError &error)
    {
       ZeroMemory(result); if(!Bound(error)) return false;
-      if(!m_execution) return AZFail(error,"broker_execution_disabled","Task10 adapter has no execution arming capability");
+      if(!m_execution) return AZFail(error,"broker_execution_disabled","native execution has no ordinary production or fixture arming capability");
+      if(!ProtectedRequest(request,error)) return false;
+#ifdef AZ03_EXECUTION_TESTER
+      if(m_tester && TimeCurrent()<=D'2026.01.01') return AZFail(error,"tester_no_request_phase","immutable flat fixture phase forbids all sends through midnight");
+#endif
       ResetLastError(); if(!OrderSend(request,result)) return AZFail(error,"broker_send","native OrderSend failed"); return true;
    }
 private:
@@ -406,6 +493,9 @@ private:
             if(entry!=DEAL_ENTRY_IN && entry!=DEAL_ENTRY_OUT) return AZFail(error,"broker_history","unsupported close-by/reversal ledger");
             d.kind=entry==DEAL_ENTRY_IN ? "open" : "close"; d.direction=type==DEAL_TYPE_BUY ? "long" : "short";
             d.position_id=IntegerToString(HistoryDealGetInteger(ticket,DEAL_POSITION_ID)); d.lots=HistoryDealGetDouble(ticket,DEAL_VOLUME);
+            d.order_id=IntegerToString(HistoryDealGetInteger(ticket,DEAL_ORDER)); d.symbol=HistoryDealGetString(ticket,DEAL_SYMBOL);
+            d.magic=IntegerToString(HistoryDealGetInteger(ticket,DEAL_MAGIC)); d.reason=IntegerToString(HistoryDealGetInteger(ticket,DEAL_REASON));
+            d.price=HistoryDealGetDouble(ticket,DEAL_PRICE);
          }
          else if(type==DEAL_TYPE_BALANCE || type==DEAL_TYPE_CREDIT || type==DEAL_TYPE_CHARGE || type==DEAL_TYPE_CORRECTION ||
                  type==DEAL_TYPE_BONUS || type==DEAL_TYPE_COMMISSION || type==DEAL_TYPE_COMMISSION_DAILY || type==DEAL_TYPE_COMMISSION_MONTHLY ||
@@ -414,6 +504,20 @@ private:
          else return AZFail(error,"broker_history","unknown cash/deal type");
          if(GetLastError()!=0) return AZFail(error,"broker_history","native deal property read failed");
          h.deals[i]=d;
+      }
+      int orders=HistoryOrdersTotal(); if(orders<0 || ArrayResize(h.orders,orders)!=orders) return AZFail(error,"broker_history","native order count/allocation failed");
+      for(int i=0;i<orders;i++)
+      {
+         ulong ticket=HistoryOrderGetTicket(i); if(ticket==0) return AZFail(error,"broker_history","native order selection failed");
+         ResetLastError(); AZHistoryOrder o; o.ticket=(string)ticket; o.position_id=IntegerToString(HistoryOrderGetInteger(ticket,ORDER_POSITION_ID));
+         o.symbol=HistoryOrderGetString(ticket,ORDER_SYMBOL); o.magic=IntegerToString(HistoryOrderGetInteger(ticket,ORDER_MAGIC));
+         o.comment=HistoryOrderGetString(ticket,ORDER_COMMENT); o.created_server=HistoryOrderGetInteger(ticket,ORDER_TIME_SETUP);
+         long type=HistoryOrderGetInteger(ticket,ORDER_TYPE),status=HistoryOrderGetInteger(ticket,ORDER_STATE);
+         o.direction=type==ORDER_TYPE_BUY ? "long" : type==ORDER_TYPE_SELL ? "short" : "unsupported";
+         o.status=status==ORDER_STATE_FILLED ? "filled" : status==ORDER_STATE_CANCELED ? "cancelled" : status==ORDER_STATE_REJECTED ? "rejected" : status==ORDER_STATE_EXPIRED ? "cancelled" : "pending";
+         o.initial_lots=HistoryOrderGetDouble(ticket,ORDER_VOLUME_INITIAL); o.remaining_lots=HistoryOrderGetDouble(ticket,ORDER_VOLUME_CURRENT);
+         o.stop=HistoryOrderGetDouble(ticket,ORDER_SL); o.target=HistoryOrderGetDouble(ticket,ORDER_TP);
+         if(GetLastError()!=0) return AZFail(error,"broker_history","native order property read failed"); h.orders[i]=o;
       }
       if(!AZHistoryDigest(h,h.ledger_digest)) return AZFail(error,"broker_history_digest","native history cannot be sealed");
       history=h; return true;

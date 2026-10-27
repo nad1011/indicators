@@ -1,9 +1,15 @@
 #ifndef AZ03_DAILY_LIMITS_MQH
 #define AZ03_DAILY_LIMITS_MQH
 #include "Broker.mqh"
-bool AZDailyBaseline(const AZBrokerHistory &history,const AZAccountSnapshot &snapshot,const AZDailyEvidence &evidence,AZDailyLimit &daily,AZError &error)
+struct AZLedgerProof
 {
-   AZDailyLimit empty; daily=empty; string digest;
+   string digest; double starting_balance,current_balance; bool boundary_exposure;
+   AZLedgerProof() { starting_balance=0; current_balance=0; boundary_exposure=false; }
+};
+// Shared native cash/volume reconciliation. No daily baseline is inferred here.
+bool AZLedgerCoherent(const AZBrokerHistory &history,const AZAccountSnapshot &snapshot,AZLedgerProof &proof,AZError &error)
+{
+   AZLedgerProof empty; proof=empty; string digest;
    long boundary=AZServerMidnight(snapshot.server_epoch);
    if(!AZSnapshotValid(snapshot,error)) return false;
    if(!AZBindingSame(history.envelope.binding,snapshot.envelope.binding) || !history.synchronized || !history.complete || !history.flat_at_start ||
@@ -11,11 +17,6 @@ bool AZDailyBaseline(const AZBrokerHistory &history,const AZAccountSnapshot &sna
       history.until_server!=snapshot.server_epoch || !AZPositive(history.opening_balance) || !AZHistoryDigest(history,digest) ||
       history.ledger_digest!=digest)
       return AZFail(error,"daily_history","complete immutable native cash/exposure interval required");
-   if(!AZBindingSame(evidence.envelope.binding,snapshot.envelope.binding) || !evidence.verified || StringLen(evidence.id)==0 ||
-      StringLen(evidence.source_id)==0 || evidence.day!=snapshot.day || evidence.boundary_server!=boundary ||
-      evidence.valid_until_server!=boundary+86400 || evidence.history_id!=history.id || evidence.ledger_digest!=digest ||
-      evidence.daily_fraction!=0.03 || evidence.total_floor!=90000 || evidence.operational_buffer!=200)
-      return AZFail(error,"daily_evidence","same-account/day/rules and exact ledger-bound daily evidence required");
    string positions[],directions[],ids[]; double volumes[]; double current=history.opening_balance,starting=current;
    bool boundary_exposure=false; long previous=history.from_server;
    long previous_msc=history.from_server*1000;
@@ -76,6 +77,22 @@ bool AZDailyBaseline(const AZBrokerHistory &history,const AZAccountSnapshot &sna
       bool found=false; for(int j=0;j<ArraySize(positions);j++) if(positions[j]==snapshot.positions[i].identifier) found=true;
       if(!found) return AZFail(error,"daily_position_ledger","current position has no complete native ledger");
    }
+   if(MathAbs(current-snapshot.balance)>0.005)
+      return AZFail(error,"daily_cash_mismatch","deposits/withdrawals/fees/swaps do not reconcile");
+   proof.digest=digest; proof.starting_balance=starting; proof.current_balance=current; proof.boundary_exposure=boundary_exposure;
+   error.code=""; error.message=""; return true;
+}
+bool AZDailyBaseline(const AZBrokerHistory &history,const AZAccountSnapshot &snapshot,const AZDailyEvidence &evidence,AZDailyLimit &daily,AZError &error)
+{
+   AZDailyLimit empty; daily=empty; AZLedgerProof proof;
+   if(!AZLedgerCoherent(history,snapshot,proof,error)) return false;
+   string digest=proof.digest; long boundary=AZServerMidnight(snapshot.server_epoch);
+   double current=proof.current_balance,starting=proof.starting_balance; bool boundary_exposure=proof.boundary_exposure;
+   if(!AZBindingSame(evidence.envelope.binding,snapshot.envelope.binding) || !evidence.verified || StringLen(evidence.id)==0 ||
+      StringLen(evidence.source_id)==0 || evidence.day!=snapshot.day || evidence.boundary_server!=boundary ||
+      evidence.valid_until_server!=boundary+86400 || evidence.history_id!=history.id || evidence.ledger_digest!=digest ||
+      evidence.daily_fraction!=0.03 || evidence.total_floor!=90000 || evidence.operational_buffer!=200)
+      return AZFail(error,"daily_evidence","same-account/day/rules and exact ledger-bound daily evidence required");
    if(MathAbs(current-snapshot.balance)>0.005 || MathAbs(evidence.current_ledger_balance-current)>0.005 ||
       MathAbs(evidence.starting_balance-starting)>0.005)
       return AZFail(error,"daily_cash_mismatch","deposits/withdrawals/fees/swaps do not reconcile");
@@ -87,7 +104,7 @@ bool AZDailyBaseline(const AZBrokerHistory &history,const AZAccountSnapshot &sna
    else if(evidence.method!="flat_ledger" || evidence.official || MathAbs(evidence.starting_equity-starting)>0.005)
       return AZFail(error,"daily_flat_proof","flat boundary requires complete native cash/exposure ledger, not flat now");
    AZDailyLimit result; result.envelope.binding=snapshot.envelope.binding; result.id=evidence.id; result.day=snapshot.day;
-   result.snapshot_id=snapshot.id; result.history_id=history.id; result.ledger_digest=digest; result.method=evidence.method;
+   result.snapshot_id=snapshot.id; result.history_id=history.id; result.ledger_digest=digest; result.method=evidence.method; result.source_id=evidence.source_id; result.official=evidence.official;
    result.boundary_server=boundary; result.valid_until_server=boundary+86400; result.starting_balance=starting;
    result.starting_equity=evidence.starting_equity; result.daily_fraction=0.03; result.total_floor=90000; result.operational_buffer=200;
    result.loss_floor=MathMax(result.starting_balance,result.starting_equity)*(1-result.daily_fraction);

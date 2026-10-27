@@ -1,11 +1,12 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk')][string]$Suite,
+    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester')][string]$Suite,
     [Parameter(Mandatory=$true)][string]$RunRoot,
     [string]$MetaEditor = 'C:\Program Files\Five Percent Online MetaTrader 5\MetaEditor64.exe',
     [string]$Terminal = 'C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe',
     [string]$InputPack,
     [string]$PrivateDemoBinding,
+    [switch]$ExecutionTestTrading,
     [ValidateRange(60,3600)][int]$ReplayTimeoutSeconds = 1800
 )
 $ErrorActionPreference = 'Stop'
@@ -122,6 +123,10 @@ if ($PrivateDemoBinding) {
         throw 'Private demo binding is invalid or matches forbidden evaluation binding'
     }
 }
+if (($Suite -eq 'execution_tester' -and (-not $ExecutionTestTrading -or $null -eq $demo)) -or
+    ($ExecutionTestTrading -and $Suite -ne 'execution_tester')) {
+    throw 'ExecutionTestTrading requires execution_tester and private demo binding'
+}
 $packFiles=@{}
 if ($InputPack) {
     $pack=[IO.Path]::GetFullPath($InputPack)
@@ -200,6 +205,14 @@ try {
     Copy-Item -LiteralPath (Join-Path $workspace 'mt5\Experts\AZ03Harness.mq5') -Destination $source
     Copy-Item -LiteralPath (Join-Path $workspace 'mt5\Tests\AZ03\Assert.mqh') -Destination $experts
     $deliberate=if ($Suite -eq 'smoke-red') { 'true' } else { 'false' }
+    $testSymbol=if ($ExecutionTestTrading) { 'AZ03-EXEC-'+$nonce.Substring(0,12) } else { 'AZ03-FIXTURE' }
+    $executionManifest=$null
+    if ($ExecutionTestTrading) {
+        $manifestPath=Join-Path $common 'execution-capability.txt'
+        $manifestText="$nonce|$testSymbol|custom-real-ticks-v1|Model=4|4320|17280|2025-12-30|four-ticks-15s-OHLC-v1|direct9401|executor9402|flat-Dec31|trade-Jan1-after00|CFD100|tick.01|vol.01-100-.01|executor-stop2-atr.5|tight-stop.02-margin-denied"
+        [IO.File]::WriteAllText($manifestPath,$manifestText,[Text.UTF8Encoding]::new($false))
+        $executionManifest=Artifact $manifestPath
+    }
     $header="#define AZ03_RUN_NONCE `"$nonce`"`r`n#define AZ03_DELIBERATE_FAILURE $deliberate`r`n"
     if ($Suite.StartsWith('contracts')) { $header+="#define AZ03_CONTRACT_SUITE`r`n" }
     if ($Suite -eq 'feed') { $header+="#define AZ03_FEED_SUITE`r`n" }
@@ -208,6 +221,11 @@ try {
     if ($Suite -eq 'order_block') { $header+="#define AZ03_ORDER_BLOCK_SUITE`r`n" }
     if ($Suite -eq 'strategy') { $header+="#define AZ03_STRATEGY_SUITE`r`n" }
     if ($Suite -eq 'state') { $header+="#define AZ03_STATE_SUITE`r`n" }
+    if ($ExecutionTestTrading) {
+        $header+="#define AZ03_EXECUTION_TESTER`r`n#define AZ03_TEST_SYMBOL `"$testSymbol`"`r`n"
+        $header+="#define AZ03_EXECUTION_MANIFEST_HASH `"$($executionManifest.sha256)`"`r`n"
+    }
+    if ($Suite -eq 'execution') { $header+="#define AZ03_EXECUTION_SUITE`r`n" }
     if ($Suite -eq 'risk') { $header+="#define AZ03_RISK_SUITE`r`n" }
     if ($Suite -eq 'replay') {
         if (-not $InputPack) { throw 'Replay requires a hash-bound InputPack' }
@@ -261,7 +279,7 @@ try {
     if ($null -ne $demo) {
         # Only the explicitly approved user's private demo root is reusable; auth stays in place.
         foreach ($process in @(Get-Process terminal64 -ErrorAction SilentlyContinue)) {
-            if ($process.Path -eq $demo.terminal_path) { Stop-Owned $process }
+            if ($process.Path -eq $demo.terminal_path) { throw 'Private isolated terminal already running; refusing to stop an unowned PID' }
         }
         $bootstrapDir=Join-Path $build 'MQL5\Scripts'
         New-Item -ItemType Directory -Path $bootstrapDir -Force|Out-Null
@@ -298,8 +316,15 @@ Script=AZ03-Test\$nonce\AZ03FixtureBootstrap
         $boot=Get-Content -LiteralPath (Join-Path $common 'bootstrap.json') -Raw|ConvertFrom-Json
         if ($boot.nonce -ne $nonce -or $boot.trade_mode -ne 0 -or $boot.rates -ne 4320 -or
             $boot.ticks -ne 17280 -or $boot.login -ne $demo.demo_binding.login -or
-            $boot.server -ne $demo.demo_binding.server) { throw 'Native demo fixture binding failed' }
+            $boot.server -ne $demo.demo_binding.server -or $boot.symbol -ne $testSymbol) { throw 'Native demo fixture binding failed' }
+        if ($ExecutionTestTrading -and ($boot.execution_spec.volume_min -ne 0.01 -or
+            $boot.execution_spec.volume_max -ne 100 -or $boot.execution_spec.volume_step -ne 0.01 -or
+            $boot.execution_spec.contract_size -ne 100 -or $boot.execution_spec.tick_size -ne 0.01 -or
+            $boot.execution_spec.calc_mode -ne 2 -or $boot.execution_spec.volume_setters_verified -ne $true)) {
+            throw 'Native custom execution specification differs from declared fixture'
+        }
     }
+    $testerFrom=if ($ExecutionTestTrading) { '2025.12.31' } else { '2026.01.01' }
     $ini=Join-Path $run 'tester.ini'
     [IO.File]::WriteAllText($ini,@"
 [Experts]
@@ -308,12 +333,15 @@ AllowLiveTrading=0
 AllowDllImport=0
 [Tester]
 Expert=AZ03-Test\$nonce\AZ03Harness.ex5
-Symbol=AZ03-FIXTURE
+Symbol=$testSymbol
 Period=M5
 Model=4
-FromDate=2026.01.01
+FromDate=$testerFrom
 ToDate=2026.01.02
 Optimization=0
+Deposit=100000
+Currency=USD
+Leverage=1:100
 UseLocal=1
 UseRemote=0
 UseCloud=0
@@ -350,7 +378,7 @@ ShutdownTerminal=1
     Copy-Item -LiteralPath $journal[0].FullName -Destination $journalSnapshot
     $replayArtifacts=Retain-Replay
     $stateArtifacts=@{}
-    if ($Suite -eq 'state') {
+    if ($Suite -in @('state','execution','execution_tester')) {
         $stateDirectory=Join-Path $run 'state'
         New-Item -ItemType Directory -Path $stateDirectory|Out-Null
         foreach ($file in @(Get-ChildItem -LiteralPath $common -Recurse -File)) {
@@ -404,6 +432,12 @@ ShutdownTerminal=1
     $evidence['evaluation_data_roots']=$evaluationRoots
     $evidence['invoked_private_terminal_pids']=$invokedPids
     $evidence['remaining_private_agent_count']=$remainingAgents.Count
+    if ($Suite -in @('execution','execution_tester')) { $evidence['execution_artifacts']=$stateArtifacts }
+    if ($ExecutionTestTrading) {
+        $evidence['execution_mode']='custom-real-ticks-v1'; $evidence['tick_model']=4; $evidence['custom_symbol']=$testSymbol
+        $evidence['execution_manifest']=Artifact (Join-Path $stateDirectory 'execution-capability.txt')
+        $evidence['tester_config']=Artifact $ini
+    }
     if ($Suite -eq 'state') { $evidence['state_artifacts']=$stateArtifacts; $evidence['state_helper_pid']=$ownedStateHelper.Id }
     if ($Suite -eq 'replay') {
         $evidence['replay_artifacts']=$replayArtifacts
@@ -430,6 +464,15 @@ ShutdownTerminal=1
 } catch {
     $failure=$_.Exception.Message
     Stop-Owned $ownedTerminal
+    if ((Get-Variable run -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $run)) {
+        @{accepted=$false; reason=$failure; nonce=$nonce} | ConvertTo-Json -Depth 4 |
+            Set-Content -LiteralPath (Join-Path $run 'rejected.json') -Encoding UTF8
+        if ((Get-Variable portable -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath (Join-Path $portable 'Tester'))) {
+            $failedJournals=@(Get-ChildItem -LiteralPath (Join-Path $portable 'Tester') -Recurse -File -Filter '*.log' |
+                Where-Object { $_.LastWriteTimeUtc -ge $started })
+            if ($failedJournals.Count -gt 0) { Copy-Item -LiteralPath $failedJournals[0].FullName -Destination (Join-Path $run 'rejected-native-journal.log') -Force }
+        }
+    }
     if ($Suite -eq 'replay' -and (Get-Variable run -ErrorAction SilentlyContinue) -and
         (Test-Path -LiteralPath $run)) {
         $failedArtifacts=Retain-Replay

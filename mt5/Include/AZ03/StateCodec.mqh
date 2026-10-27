@@ -320,6 +320,8 @@ bool AZStateCodeAZPositionState(CAZBinaryIO &io,AZPositionState &v)
    if(!io.Text(v.setup_id)) return false;
    if(!io.Text(v.plan_id)) return false;
    if(!io.Text(v.direction)) return false;
+   if(!io.Text(v.identifier)) return false;
+   if(!io.Text(v.order_id)) return false;
    if(!AZStateCodeAZSetup(io,v.setup)) return false;
    if(!io.Double(v.entry)) return false;
    if(!io.Double(v.initial_stop)) return false;
@@ -327,6 +329,9 @@ bool AZStateCodeAZPositionState(CAZBinaryIO &io,AZPositionState &v)
    if(!io.Double(v.target)) return false;
    if(!io.Double(v.lots)) return false;
    if(!io.Double(v.original_atr)) return false;
+   if(!io.Double(v.filled_lots)) return false;
+   if(!io.Double(v.closed_lots)) return false;
+   if(!io.Double(v.price_loss)) return false;
    if(!io.Bool(v.prior_above_one)) return false;
    if(!io.Bool(v.be_armed)) return false;
    if(!AZStateCodeAZOptionalText(io,v.last_bar_id)) return false;
@@ -352,6 +357,41 @@ bool AZStateCodeAZAttempt(CAZBinaryIO &io,AZAttempt &v)
    if(!io.Text(v.status)) return false;
    return io.Good();
 }
+bool AZStateCodeAZCosts(CAZBinaryIO &io,AZCosts &v)
+{
+   if(!AZStateCodeAZEnvelope(io,v.envelope)) return false;
+   if(!io.Double(v.spread)) return false;
+   if(!AZStateCodeAZOptionalNumber(io,v.commission)) return false;
+   if(!AZStateCodeAZOptionalNumber(io,v.slippage)) return false;
+   if(!AZStateCodeAZOptionalNumber(io,v.financing)) return false;
+   if(!io.Bool(v.proxy)) return false;
+   if(!io.Text(v.economics_id)) return false;
+   if(!io.Long(v.valid_from)) return false;
+   if(!io.Long(v.valid_until)) return false;
+   return io.Good();
+}
+bool AZStateCodeAZPlan(CAZBinaryIO &io,AZPlan &v)
+{
+   if(!AZStateCodeAZEnvelope(io,v.envelope)) return false;
+   if(!io.Text(v.id)) return false;
+   if(!io.Text(v.setup_id)) return false;
+   if(!io.Text(v.quote_id)) return false;
+   if(!io.Text(v.direction)) return false;
+   if(!io.Double(v.entry)) return false;
+   if(!io.Double(v.stop)) return false;
+   if(!io.Double(v.target)) return false;
+   if(!io.Double(v.lots)) return false;
+   if(!io.Double(v.planned_price_loss)) return false;
+   if(!AZStateCodeAZCosts(io,v.costs)) return false;
+   if(!AZStateCodeAZSetup(io,v.setup)) return false;
+   if(!io.Text(v.snapshot_id)) return false;
+   if(!io.Text(v.economics_id)) return false;
+   if(!io.Text(v.proof_digest)) return false;
+   if(!io.Long(v.server_epoch)) return false;
+   if(!io.Double(v.cost_reserve)) return false;
+   if(!io.Double(v.required_margin)) return false;
+   return io.Good();
+}
 bool AZStateCodeAZIntent(CAZBinaryIO &io,AZIntent &v)
 {
    if(!AZStateCodeAZEnvelope(io,v.envelope)) return false;
@@ -361,6 +401,12 @@ bool AZStateCodeAZIntent(CAZBinaryIO &io,AZIntent &v)
    if(!io.Text(v.status)) return false;
    if(!io.Text(v.plan_id)) return false;
    if(!AZStateCodeAZOptionalText(io,v.ticket)) return false;
+   if(!AZStateCodeAZPlan(io,v.plan)) return false;
+   if(!io.Text(v.order_id)) return false;
+   if(!io.Text(v.position_id)) return false;
+   if(!io.Long(v.created_server)) return false;
+   if(!io.Double(v.requested_sl)) return false;
+   if(!io.Double(v.requested_tp)) return false;
    return io.Good();
 }
 bool AZStateCodeAZVolumeRevision(CAZBinaryIO &io,AZVolumeRevision &v)
@@ -652,7 +698,7 @@ bool AZStateCodeAZState(CAZBinaryIO &io,AZState &v)
    if(!io.Text(v.id)) return false;
    if(!AZStateCodeAZJournalMetadata(io,v.journal)) return false;
    int n_positions=ArraySize(v.positions);
-   if(!io.Length(n_positions,2664)) return false;
+   if(!io.Length(n_positions,2696)) return false;
    if(io.Reading() && ArrayResize(v.positions,n_positions)!=n_positions) return false;
    for(int i=0;i<n_positions;i++) if(!AZStateCodeAZPositionState(io,v.positions[i])) return false;
    int n_consumed_regions=ArraySize(v.consumed_regions);
@@ -664,7 +710,7 @@ bool AZStateCodeAZState(CAZBinaryIO &io,AZState &v)
    if(io.Reading() && ArrayResize(v.attempts,n_attempts)!=n_attempts) return false;
    for(int i=0;i<n_attempts;i++) if(!AZStateCodeAZAttempt(io,v.attempts[i])) return false;
    int n_intents=ArraySize(v.intents);
-   if(!io.Length(n_intents,64)) return false;
+   if(!io.Length(n_intents,2876)) return false;
    if(io.Reading() && ArrayResize(v.intents,n_intents)!=n_intents) return false;
    for(int i=0;i<n_intents;i++) if(!AZStateCodeAZIntent(io,v.intents[i])) return false;
    if(!AZStateCodeAZOptionalText(io,v.last_event_id)) return false;

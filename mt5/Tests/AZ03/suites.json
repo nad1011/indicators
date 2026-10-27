@@ -32,7 +32,7 @@
     "expected_failures": 0
   },
   "state": {
-    "case_count": 74,
+    "case_count": 75,
     "expected_failures": 0
   },
   "risk": {
@@ -41,6 +41,14 @@
   },
   "replay": {
     "case_count": 13,
+    "expected_failures": 0
+  },
+  "execution": {
+    "case_count": 139,
+    "expected_failures": 0
+  },
+  "execution_tester": {
+    "case_count": 58,
     "expected_failures": 0
   }
 }

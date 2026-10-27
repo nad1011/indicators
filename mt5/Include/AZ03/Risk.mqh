@@ -3,23 +3,10 @@
 #include "Broker.mqh"
 #include "Readiness.mqh"
 #include "Regions.mqh"
-bool AZPlanDigest(const AZPlan &plan,string &digest)
+bool AZSizeFromSnapshot(const AZSetup &setup,const AZQuote &quote,const AZCosts &costs,const AZAccountSnapshot &account,IAZBroker &broker,AZPlan &plan,AZError &error)
 {
-   AZPlan p=plan; CAZBinaryIO io;
-   if(!AZEncodeBinding(io,p.envelope.binding) || !io.Text(p.id) || !io.Text(p.setup_id) || !io.Text(p.quote_id) || !io.Text(p.direction) ||
-      !io.Double(p.entry) || !io.Double(p.stop) || !io.Double(p.target) || !io.Double(p.lots) || !io.Double(p.planned_price_loss) ||
-      !io.Text(p.snapshot_id) || !io.Text(p.economics_id) || !io.Long(p.server_epoch) || !io.Double(p.cost_reserve) ||
-      !io.Double(p.required_margin) || !AZStateCodeAZSetup(io,p.setup) || !AZEncodeBinding(io,p.costs.envelope.binding) ||
-      !io.Double(p.costs.spread) || !io.Bool(p.costs.commission.present) || !io.Double(p.costs.commission.value) ||
-      !io.Bool(p.costs.slippage.present) || !io.Double(p.costs.slippage.value) || !io.Bool(p.costs.financing.present) ||
-      !io.Double(p.costs.financing.value) || !io.Bool(p.costs.proxy) || !io.Text(p.costs.economics_id) ||
-      !io.Long(p.costs.valid_from) || !io.Long(p.costs.valid_until)) return false;
-   uchar bytes[]; return io.Bytes(bytes) && AZBinaryDigest(bytes,digest);
-}
-bool AZSize(const AZSetup &setup,const AZQuote &quote,const AZCosts &costs,IAZBroker &broker,AZPlan &plan,AZError &error)
-{
-   AZPlan empty; plan=empty; AZAccountSnapshot account;
-   if(!broker.Snapshot(account,error) || !AZEntrySnapshotValid(account,error)) return false;
+   AZPlan empty; plan=empty;
+   if(!AZEntrySnapshotValid(account,error)) return false;
    AZQuote current;
    if(!broker.Quote(setup.envelope.binding.symbol,current,error)) return false;
    if(current.id!=quote.id || current.bid!=quote.bid || current.ask!=quote.ask || current.server_epoch!=quote.server_epoch)
@@ -65,9 +52,14 @@ bool AZSize(const AZSetup &setup,const AZQuote &quote,const AZCosts &costs,IAZBr
    if(!AZPlanDigest(result,result.proof_digest)) return AZFail(error,"size_plan_digest","cannot freeze sized native plan");
    plan=result; error.code=""; error.message=""; return true;
 }
-bool AZAdmission(const AZPlan &plan,const AZAccountSnapshot &snapshot,const AZState &state,const AZReadiness &readiness,string &reasons[])
+bool AZSize(const AZSetup &setup,const AZQuote &quote,const AZCosts &costs,IAZBroker &broker,AZPlan &plan,AZError &error)
 {
-   if(!AZReadinessComponents(snapshot,state,readiness,reasons)) return false;
+   AZPlan empty; plan=empty; AZAccountSnapshot snapshot;
+   return broker.Snapshot(snapshot,error) && AZSizeFromSnapshot(setup,quote,costs,snapshot,broker,plan,error);
+}
+bool AZAdmission(const AZPlan &plan,const AZAccountSnapshot &snapshot,const AZState &state,const AZReadiness &readiness,string &reasons[],const string send_token="",const string send_digest="",const long send_sequence=0,const long send_generation=0)
+{
+   if(!AZReadinessComponents(snapshot,state,readiness,reasons,send_token,send_digest,send_sequence,send_generation)) return false;
    if(readiness.observe) return AZReadinessDeny(reasons,"observe_mode");
    if(StringLen(readiness.id)==0 || readiness.id!="readiness-"+snapshot.content_digest+"-"+readiness.state_digest)
       return AZReadinessDeny(reasons,"readiness_not_prepared");
