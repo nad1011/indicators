@@ -60,6 +60,19 @@ bool AZBEWalk(const AZBar &bars[],AZPositionState &p,const AZBrokerPosition &liv
    }
    return true;
 }
+// Preserve unsent closes until explicit reconciliation resolves every request.
+bool AZManagementExecutionResolved(const AZState &state,AZError &error)
+{
+   for(int i=0;i<ArraySize(state.intents);i++)
+   {
+      string status=state.intents[i].status;
+      if(status!="filled" && status!="rejected" && status!="cancelled")
+         return AZFail(error,"management_waits_reconciliation","retain unsent management close until execution is explicitly reconciled");
+   }
+   for(int i=0;i<ArraySize(state.manual);i++) if(state.manual[i].amendment_phase=="unknown")
+      return AZFail(error,"management_waits_reconciliation","retain unsent management close until manual SLTP is explicitly reconciled");
+   return true;
+}
 bool AZManagementCommit(CAZJournal *journal,CAZMutableState *state,AZState &next,AZError &error)
 {
    if(CheckPointer(journal)==POINTER_INVALID || CheckPointer(state)==POINTER_INVALID) return AZFail(error,"management_unbound","shared holder and journal required");
@@ -122,6 +135,7 @@ public:
 private:
    bool ProcessOne(const int i,const AZBar &bars[],const AZAccountSnapshot &a,const datetime now_utc,AZEvent &events[],AZError &error)
    {
+      if(!AZManagementExecutionResolved(m_state.value,error)) return false;
       AZPositionState p=m_state.value.positions[i]; AZBrokerPosition live; bool found=false;
       for(int j=0;j<ArraySize(a.positions);j++) if(a.positions[j].identifier==p.identifier && a.positions[j].ticket==p.ticket) { live=a.positions[j]; found=true; }
       if(!found || live.magic!=p.envelope.binding.magic || live.entry!=p.entry || live.stop!=p.current_stop || live.target!=p.target || live.lots!=p.lots)

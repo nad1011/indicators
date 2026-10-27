@@ -60,6 +60,15 @@ def test_native_management_observations():
     assert cases["two_position_be"]["amended_position_ids"] == ["901"]
     assert cases["manual_be"]["request_actions"] == ["TRADE_ACTION_SLTP"]
     assert cases["management_guards"]["passed"] is True
+    for family in ("bot", "manual", "bot_manual", "manual_bot"):
+        for outcome in ("resume", "expire", "unknown"):
+            observed = cases["serialized_be"][f"{family}_{outcome}"]
+            assert observed["first_send_count"] == 1
+            assert observed["waiting_second_send_count"] == 0
+            assert observed["second_send_count"] == (0 if outcome == "expire" else 1)
+            assert observed["close_retained"] is True
+            assert observed["unknown_reconcile_waits"] is True
+
 
 
 def test_management_observations_reject_missing_and_wrong_operations():

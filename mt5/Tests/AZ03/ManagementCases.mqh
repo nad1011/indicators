@@ -3,11 +3,18 @@
 #include "ManualBE.mqh"
 #include "ExecutionCases.mqh"
 #include "ManagementExpectedVectors.mqh"
-string az_management_manual_actions="[]",az_management_bot_ids="[]",az_management_no_sweep="[]";
+string az_management_manual_actions="[]",az_management_bot_ids="[]",az_management_no_sweep="[]",az_management_serialized="";
 class CAZManagementBroker : public CAZExecutionBroker
 {
 public:
-   bool boundary_change,conversion_change; int manual_checks;
+   bool boundary_change,conversion_change; int manual_checks; string protection_tickets[];
+   int ProtectionSends(const string ticket)
+   { int count=0; for(int i=0;i<ArraySize(protection_tickets);i++) if(protection_tickets[i]==ticket) count++; return count; }
+   virtual bool Send(const MqlTradeRequest &request,MqlTradeResult &result,AZError &error)
+   {
+      if(request.action==TRADE_ACTION_SLTP) { int n=ArraySize(protection_tickets); ArrayResize(protection_tickets,n+1); protection_tickets[n]=(string)request.position; }
+      return CAZExecutionBroker::Send(request,result,error);
+   }
    CAZManagementBroker() { boundary_change=false; conversion_change=false; manual_checks=0; }
    bool ManualMatch(const AZManualRecord &record,const MqlTradeRequest &request)
    { for(int i=0;i<ArraySize(account.positions);i++) if(AZManualRequestValid(record,account.envelope.binding,account.positions[i],request)) return true; return false; }
@@ -82,7 +89,7 @@ void AZManagementBotCases()
    AZManagementReady(broker,shared,ready,owner.Generation()); executor.SetReadiness(ready,broker.history.from_server);
    CAZManagement manager(GetPointer(broker),GetPointer(journal),GetPointer(shared),GetPointer(executor)); manager.SetReadiness(ready);
    int before=broker.sends; bool managed=manager.Process(bars,(datetime)(close-7200),events,error);
-   AZAssert(managed && broker.sends==before+1 && broker.last.action==TRADE_ACTION_SLTP && broker.last.position==1001 && broker.durable,"only_eligible_bot_ticket_amends");
+   AZAssert(!managed && error.code=="management_waits_reconciliation" && broker.sends==before+1 && broker.last.action==TRADE_ACTION_SLTP && broker.last.position==1001 && broker.durable,"only_eligible_bot_ticket_amends_while_later_waits");
    AZAssert(shared.value.positions[0].prior_above_one && !shared.value.positions[1].prior_above_one && !shared.value.positions[1].be_armed,"one_ticket_never_arms_another");
    AZAssert(broker.last.sl==1010 && broker.last.tp==1112.5 && broker.last.volume==0,"bot_original_cost_aware_be_tp_lots_unchanged");
    if(broker.sends==before+1)
@@ -309,11 +316,112 @@ void AZManagementWalkCases()
    CAZNativeBroker native; AZManualRecord record; MqlTradeRequest request; MqlTradeCheckResult check; MqlTradeResult result; ZeroMemory(request);
    AZAssert(!native.CheckManual(record,request,check,error) && !native.SendManual(record,request,result,error),"ordinary_native_manual_adapter_never_armed");
 }
+long AZManagementObservedClose(const AZState &state,const bool manual,const string identifier)
+{
+   if(manual) { for(int i=0;i<ArraySize(state.manual);i++) if(state.manual[i].consent.identifier==identifier) return state.manual[i].managed_close; }
+   else { for(int i=0;i<ArraySize(state.positions);i++) if(state.positions[i].identifier==identifier) return state.positions[i].managed_close; }
+   return -1;
+}
+void AZManagementSerializedPass(const int family,const AZBar &bars[],const datetime now,CAZManagement &bot,CAZManualBE &manual)
+{
+   AZEvent events[]; AZError error;
+   if(family==0) bot.Process(bars,now,events,error);
+   if(family==1) manual.Process(bars,now,events,error);
+   if(family==2) { bot.Process(bars,now,events,error); manual.Process(bars,now,events,error); }
+   if(family==3) { manual.Process(bars,now,events,error); bot.Process(bars,now,events,error); }
+}
+void AZManagementSerializedCases()
+{
+   string families[4]={"bot","manual","bot_manual","manual_bot"},outcomes[3]={"resume","expire","unknown"};
+   for(int family=0;family<4;family++) for(int outcome=0;outcome<3;outcome++)
+   {
+      int mode=family*3+outcome; string name=families[family]+"_"+outcomes[outcome];
+      CAZManagementBroker broker; CAZMutableState shared; AZSetup setup; AZCosts costs; AZReadiness ready; AZDailyEvidence evidence; AZError error;
+      AZRiskFixture(broker,shared.value,setup,costs,ready,evidence); AZBinding binding=shared.value.envelope.binding; binding.magic=IntegerToString(9900+mode);
+      shared.value.envelope.binding=binding; shared.value.journal.sequence=0; broker.account.envelope.binding=binding; broker.account.quote.envelope.binding=binding;
+      broker.account.economics[0].spec.envelope.binding=binding; broker.history.envelope.binding=binding; setup.envelope.binding=binding;
+      ready.envelope.binding=binding; ready.clock.envelope.binding=binding; ready.inputs.binding=binding; ready.calendar.binding=binding;
+      ready.ownership.binding=binding; ready.reconciliation.binding=binding; ready.daily.envelope.binding=binding;
+      long adopted=broker.account.server_epoch; AZBar history[]; AZManagementBars(history,15,adopted,false);
+      ArrayResize(shared.value.feed.m5,15); for(int i=0;i<15;i++) shared.value.feed.m5[i]=history[i];
+      CAZOwnership owner; owner.Configure(AZStateRoot(),error); AZAssert(owner.Acquire(binding,error),"serialized_owner_"+name);
+      CAZJournal journal; AZAssert(journal.Configure(AZStateRoot(),binding,GetPointer(owner),error) && journal.Create(shared.value,error),"serialized_journal_"+name);
+      broker.shared=GetPointer(shared); broker.journal=GetPointer(journal); broker.auto_fill=true; AZManagementReady(broker,shared,ready,owner.Generation());
+      CAZExecutor executor(GetPointer(broker),GetPointer(journal),GetPointer(shared)); executor.SetReadiness(ready,broker.history.from_server); executor.SetBEPolicy(AZManagementPolicy(binding));
+      int bots=family==0 ? 2 : (family==1 ? 0 : 1),manuals=family==1 ? 2 : (family==0 ? 0 : 1);
+      if(bots>0)
+      {
+         AZSetup setups[]; ArrayResize(setups,bots); setups[0]=setup;
+         if(bots==2) { setups[1]=AZStateSetup("serialized-second",900,901,AZH1Epoch(setup.inversion_time)); setups[1].envelope.binding=binding; setups[1].entry=1000; setups[1].stop=900; setups[1].target=1225; setups[1].atr=4; }
+         AZDecision decisions[]; AZAssert(executor.EnterBatch(setups,(datetime)AZH1Epoch(setup.inversion_time),decisions,error) && ArraySize(shared.value.positions)==bots,"serialized_original_bot_entries_"+name);
+      }
+      for(int i=0;i<manuals;i++)
+      {
+         AZBrokerPosition p; p.ticket=IntegerToString(3000+i); p.identifier=IntegerToString(4000+i); p.magic=i==0 ? "987654321" : "0";
+         p.symbol="NAS100"; p.direction="long"; p.lots=2; p.entry=1000; p.stop=995; p.target=i==0 ? 0 : 1234; p.opened_server=adopted-3600;
+         p.quote=broker.account.quote; p.spec=broker.account.economics[0].spec; p.quote_ready=true; p.spec_ready=true; p.valuation_ready=true;
+         int n=ArraySize(broker.account.positions); ArrayResize(broker.account.positions,n+1); broker.account.positions[n]=p;
+      }
+      AZManagementReady(broker,shared,ready,owner.Generation()); executor.SetReadiness(ready,broker.history.from_server);
+      CAZManagement bot(GetPointer(broker),GetPointer(journal),GetPointer(shared),GetPointer(executor)); bot.SetReadiness(ready);
+      CAZManualBE manual(GetPointer(broker),GetPointer(journal),GetPointer(shared),GetPointer(executor)); manual.SetReadiness(ready);
+      for(int i=0;i<manuals;i++)
+      {
+         AZManualConsent c; c.envelope.binding=binding; c.id="serialized-"+name+"-"+IntegerToString(i); c.ticket=IntegerToString(3000+i); c.identifier=IntegerToString(4000+i);
+         c.magic=i==0 ? "987654321" : "0"; c.symbol="NAS100"; c.direction="long"; c.lots=2; c.entry=1000; c.current_stop=995; c.target=i==0 ? 0 : 1234;
+         c.initial_stop=990; c.original_atr=4; c.original_tick_size=0.01; c.confirmed=true; c.confirmed_server=adopted; c.expires_server=adopted+60; c.be_policy=AZManagementPolicy(binding);
+         AZAssert(manual.Adopt(c,error),"serialized_explicit_manual_consent_"+name+"-"+IntegerToString(i));
+      }
+      bool first_manual=family==1 || family==3,second_manual=family==1 || family==2;
+      string first_ticket=first_manual ? "3000" : "1001",second_ticket=second_manual ? (family==1 ? "3001" : "3000") : (family==0 ? "1002" : "1001");
+      string first_id=first_manual ? "4000" : "901",second_id=second_manual ? (family==1 ? "4001" : "4000") : (family==0 ? "902" : "901");
+      long before=AZManagementObservedClose(shared.value,second_manual,second_id),close=adopted+2100;
+      AZBar bars[]; AZManagementBars(bars,7,close,true); for(int i=0;i<7;i++) { bars[i].open+=90; bars[i].high+=90; bars[i].low+=90; bars[i].close+=90; }
+      broker.account.server_epoch=close; broker.account.quote.bid=1108; broker.account.quote.ask=1109;
+      AZState next=shared.value; ArrayResize(next.feed.m5,7); for(int i=0;i<7;i++) next.feed.m5[i]=bars[i]; AZManagementCommit(GetPointer(journal),GetPointer(shared),next,error);
+      if(outcome==2) { broker.auto_fill=false; broker.unknown=true; }
+      AZManagementReady(broker,shared,ready,owner.Generation()); executor.SetReadiness(ready,broker.history.from_server); bot.SetReadiness(ready); manual.SetReadiness(ready);
+      AZManagementSerializedPass(family,bars,(datetime)(close-7200),bot,manual);
+      bool retained=AZManagementObservedClose(shared.value,second_manual,second_id)==before;
+      AZAssert(broker.ProtectionSends(first_ticket)==1 && broker.ProtectionSends(second_ticket)==0,"serialized_first_actual_send_second_waits_"+name);
+      AZAssert(retained && AZManagementObservedClose(shared.value,first_manual,first_id)==close,"serialized_unsent_close_not_consumed_"+name);
+      AZState disk; AZAssert(journal.Load(disk,error) && AZManagementObservedClose(disk,second_manual,second_id)==before,"serialized_unsent_close_retained_on_disk_"+name);
+      broker.account.server_epoch=close+1; AZManagementReady(broker,shared,ready,owner.Generation()); executor.SetReadiness(ready,broker.history.from_server); bot.SetReadiness(ready); manual.SetReadiness(ready);
+      AZManagementSerializedPass(family,bars,(datetime)(close+1-7200),bot,manual);
+      int waiting=broker.ProtectionSends(second_ticket);
+      AZAssert(waiting==0 && broker.ProtectionSends(first_ticket)==1 && AZManagementObservedClose(shared.value,second_manual,second_id)==before,"serialized_unknown_still_blocks_without_consuming_"+name);
+      AZEvent events[]; bool unknown_waits=true;
+      if(outcome==2)
+      {
+         unknown_waits=!executor.Reconcile((datetime)(close+1-7200),events,error);
+         AZManagementReady(broker,shared,ready,owner.Generation()); executor.SetReadiness(ready,broker.history.from_server); bot.SetReadiness(ready); manual.SetReadiness(ready);
+         AZManagementSerializedPass(family,bars,(datetime)(close+1-7200),bot,manual);
+         unknown_waits=unknown_waits && broker.ProtectionSends(second_ticket)==0 && AZManagementObservedClose(shared.value,second_manual,second_id)==before;
+         AZAssert(unknown_waits,"serialized_unproved_actual_send_never_unlocks_second_"+name);
+         for(int i=0;i<ArraySize(broker.account.positions);i++) if(broker.account.positions[i].ticket==first_ticket) broker.account.positions[i].stop=1010;
+         broker.auto_fill=true; broker.unknown=false;
+      }
+      long resumed=close+(outcome==1 ? 16 : (outcome==2 ? 2 : 1)); broker.account.server_epoch=resumed;
+      AZManagementReady(broker,shared,ready,owner.Generation()); executor.SetReadiness(ready,broker.history.from_server);
+      AZAssert(executor.Reconcile((datetime)(resumed-7200),events,error),"serialized_explicit_first_reconciliation_"+name);
+      AZManagementReady(broker,shared,ready,owner.Generation()); executor.SetReadiness(ready,broker.history.from_server); bot.SetReadiness(ready); manual.SetReadiness(ready);
+      AZManagementSerializedPass(family,bars,(datetime)(resumed-7200),bot,manual);
+      AZAssert(broker.ProtectionSends(second_ticket)==(outcome==1 ? 0 : 1) && broker.ProtectionSends(first_ticket)==1,"serialized_second_resumes_or_expires_original_close_"+name);
+      AZManagementReady(broker,shared,ready,owner.Generation()); executor.SetReadiness(ready,broker.history.from_server);
+      AZAssert(executor.Reconcile((datetime)(resumed-7200),events,error),"serialized_final_reconciliation_"+name);
+      broker.account.server_epoch=resumed+1; AZManagementReady(broker,shared,ready,owner.Generation()); executor.SetReadiness(ready,broker.history.from_server); bot.SetReadiness(ready); manual.SetReadiness(ready);
+      AZManagementSerializedPass(family,bars,(datetime)(resumed+1-7200),bot,manual);
+      AZAssert(broker.ProtectionSends(first_ticket)==1 && broker.ProtectionSends(second_ticket)==(outcome==1 ? 0 : 1),"serialized_no_request_resends_"+name);
+      if(StringLen(az_management_serialized)>0) az_management_serialized+=",";
+      az_management_serialized+=AZJsonString(name)+":{\"first_send_count\":"+IntegerToString(broker.ProtectionSends(first_ticket))+",\"second_send_count\":"+IntegerToString(broker.ProtectionSends(second_ticket))+
+         ",\"waiting_second_send_count\":"+IntegerToString(waiting)+",\"close_retained\":"+(retained ? "true" : "false")+",\"unknown_reconcile_waits\":"+(unknown_waits ? "true" : "false")+"}";
+   }
+}
 string AZManagementCases()
 {
-   int before=az_failures; AZManagementPureVectors(); AZManagementWalkCases(); AZManagementBotCases(); AZManagementIndependentBotCase(); AZManagementPolicyCaptureCases(); AZManagementManualCases();
+   int before=az_failures; AZManagementPureVectors(); AZManagementWalkCases(); AZManagementBotCases(); AZManagementIndependentBotCase(); AZManagementPolicyCaptureCases(); AZManagementManualCases(); AZManagementSerializedCases();
    return "\"one_r_without_sweep\":{\"amendments\":"+az_management_no_sweep+"},\"two_position_be\":{\"amended_position_ids\":"+az_management_bot_ids+
       "},\"manual_be\":{\"request_actions\":"+az_management_manual_actions+
-      "},\"management_guards\":{\"passed\":"+(az_failures==before ? "true" : "false")+"}";
+      "},\"serialized_be\":{"+az_management_serialized+"},\"management_guards\":{\"passed\":"+(az_failures==before ? "true" : "false")+"}";
 }
 #endif

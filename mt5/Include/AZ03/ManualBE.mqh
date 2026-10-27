@@ -109,6 +109,7 @@ private:
    bool ProcessOne(const int i,const AZBar &bars[],const AZAccountSnapshot &a,const datetime now_utc,AZEvent &events[],AZError &error)
    {
       AZManualRecord r=m_state.value.manual[i]; if(r.status=="released" || r.status=="blocked") return true;
+      if(!AZManagementExecutionResolved(m_state.value,error)) return false;
       AZBrokerPosition live; bool found=false;
       for(int j=0;j<ArraySize(a.positions);j++) if(AZManualSelectionSame(r,a.positions[j],r.expected_stop)) { live=a.positions[j]; found=true; }
       if(r.amendment_phase=="unknown" || !found)
