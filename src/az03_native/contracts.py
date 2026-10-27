@@ -88,7 +88,7 @@ def validate_record(record: dict, kind: str) -> dict:
     return record
 
 
-def read_committed_snapshot(payload: bytes, marker: dict) -> dict:
+def read_committed_snapshot(payload: bytes, marker: dict, *, previous: dict | None = None) -> dict:
     """Accept one exact body/commit pair; callers separately enforce freshness/binding."""
     if (type(payload) is not bytes or type(marker) is not dict
             or marker.get("schema") != 1 or type(marker.get("sequence")) is not int
@@ -103,4 +103,21 @@ def read_committed_snapshot(payload: bytes, marker: dict) -> dict:
             or type(snapshot.get("sequence")) is not int
             or snapshot["sequence"] != marker["sequence"]):
         raise ValueError("snapshot/commit sequence mismatch")
+    definitions = json.loads(SCHEMA.read_text())["$defs"]
+    _validate(snapshot, definitions["snapshot_publication"], definitions, "snapshot")
+    _validate(marker, definitions["snapshot_commit"], definitions, "snapshot_commit")
+    for field in ("owner_generation", "publication_sequence"):
+        if (type(snapshot[field]) is not int or snapshot[field] <= 0
+                or snapshot[field] != marker[field]):
+            raise ValueError("snapshot publication identity mismatch")
+    if snapshot["published_uptime_msc"] < 0:
+        raise ValueError("snapshot publication uptime invalid")
+    if previous is not None:
+        prior = previous["owner_generation"], previous["publication_sequence"]
+        current = snapshot["owner_generation"], snapshot["publication_sequence"]
+        if (current <= prior or snapshot["sequence"] < previous["sequence"]
+                or (current[0] == prior[0]
+                    and snapshot["published_uptime_msc"] < previous["published_uptime_msc"])
+                or snapshot.get("binding") != previous.get("binding")):
+            raise ValueError("snapshot publication replay, regression or binding change")
     return snapshot

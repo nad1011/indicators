@@ -30,7 +30,18 @@ public:
    {
       if(!Bound(error)) return false;
       AZAccountSnapshot a;
-      if(!m_broker.Snapshot(a,error) || !AZSnapshotValid(a,error) || !Ready(a,error)) return false;
+      if(!m_broker.Snapshot(a,error) || !AZSnapshotValid(a,error)) return false;
+      return AdoptSample(consent,a,error);
+   }
+   bool AdoptReconciled(const AZManualConsent &consent,const AZAccountSnapshot &sample,AZError &error)
+   {
+      datetime utc=0; if(!Bound(error) || !AZManagementPhaseSnapshot(m_executor,m_state,m_ready,sample,utc,error)) return false;
+      return AdoptSample(consent,sample,error);
+   }
+private:
+   bool AdoptSample(const AZManualConsent &consent,const AZAccountSnapshot &a,AZError &error)
+   {
+      if(!Ready(a,error)) return false;
       AZManualConsent c=consent; int sign=c.direction=="long" ? 1 : -1;
       if(!c.confirmed || !AZBindingSame(c.envelope.binding,a.envelope.binding) || StringLen(c.id)==0 ||
          !AZDecimalID(c.ticket) || !AZDecimalID(c.identifier) || !AZDecimalID(c.magic) || c.magic==a.envelope.binding.magic ||
@@ -73,6 +84,7 @@ public:
       AZState next=m_state.value; n=ArraySize(next.manual); ArrayResize(next.manual,n+1); next.manual[n]=record;
       return AZManagementCommit(m_journal,m_state,next,error);
    }
+public:
    bool Release(string consent_id,AZError &error)
    {
       if(!Bound(error)) return false;
@@ -89,6 +101,17 @@ public:
       ArrayResize(events,0); if(!Bound(error)) return false; AZAccountSnapshot a; datetime utc=0;
       if(!m_broker.Snapshot(a,error) || !AZSnapshotValid(a,error) || !AZMapTime(a.server_epoch,m_ready.clock,utc,error)) return false;
       if(utc!=now_utc) return AZFail(error,"manual_clock_mismatch","mapped current server snapshot must match processing time");
+      return ProcessSample(bars,a,now_utc,events,error);
+   }
+   bool ProcessReconciled(const AZBar &bars[],const AZAccountSnapshot &sample,AZEvent &events[],AZError &error)
+   {
+      ArrayResize(events,0); datetime utc=0;
+      if(!Bound(error) || !AZManagementPhaseSnapshot(m_executor,m_state,m_ready,sample,utc,error)) return false;
+      return ProcessSample(bars,sample,utc,events,error);
+   }
+private:
+   bool ProcessSample(const AZBar &bars[],const AZAccountSnapshot &a,const datetime now_utc,AZEvent &events[],AZError &error)
+   {
       if(!AZBEInputsMatch(m_state.value,bars,error)) return false;
       if(!Ready(a,error)) return false;
       bool all=true; AZError first;

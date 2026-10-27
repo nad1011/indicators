@@ -7396,13 +7396,29 @@
         },
         "last_strategy_close": {
           "type": "integer"
+        },
+        "service_sequence": {
+          "type": "integer"
+        },
+        "service_digest": {
+          "type": "string"
+        },
+        "service_config_id": {
+          "type": "string"
+        },
+        "service_config_version": {
+          "type": "string"
         }
       },
       "required": [
         "pending_m5",
         "pending_h1",
         "startup_server",
-        "last_strategy_close"
+        "last_strategy_close",
+        "service_sequence",
+        "service_digest",
+        "service_config_id",
+        "service_config_version"
       ],
       "additionalProperties": false
     },
@@ -7569,6 +7585,68 @@
           }
         }
       ]
+    },
+    "snapshot_publication": {
+      "description": "Volatile snapshot heartbeat; execution sequence may stay unchanged. Accept only the matching snapshot_commit. Retain the previous accepted identity, reject replay, regression, binding change and journal rollback, and mark more than 10 seconds without identity progress stale using reader-local monotonic receipt time.",
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "owner_generation": {
+          "description": "Positive durable ownership generation; increases on ownership restart.",
+          "type": "integer"
+        },
+        "publication_sequence": {
+          "description": "Positive counter increasing for every publication attempt within an owner session; may reset after a newer owner generation.",
+          "type": "integer"
+        },
+        "published_uptime_msc": {
+          "description": "Nonnegative local monotonic publication uptime in milliseconds, not UTC; must not regress within one owner generation.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema",
+        "sequence",
+        "owner_generation",
+        "publication_sequence",
+        "published_uptime_msc"
+      ],
+      "additionalProperties": true
+    },
+    "snapshot_commit": {
+      "description": "Exact snapshot body identity and SHA256 of UTF8 body bytes. Event/outbox commit markers retain their existing separate contract.",
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "owner_generation": {
+          "type": "integer"
+        },
+        "publication_sequence": {
+          "type": "integer"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "[0-9a-f]{64}"
+        }
+      },
+      "required": [
+        "schema",
+        "sequence",
+        "owner_generation",
+        "publication_sequence",
+        "sha256"
+      ],
+      "additionalProperties": false
     }
   }
 }

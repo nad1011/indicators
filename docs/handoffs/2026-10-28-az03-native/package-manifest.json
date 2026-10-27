@@ -1,0 +1,425 @@
+{
+  "schema": "az03.handoff.package.v1",
+  "files": {
+    ".gitattributes": {
+      "sha256": "6d221638a96969aa644a6ae3073242a2b7132e1b36d39dd116c7de9e9b73add5",
+      "size": 211
+    },
+    "frozen-reference.zip": {
+      "sha256": "ee57ef7f62033238b9afe85b74a7d5d4f880146f2fe637ada8e832f86e7b1811",
+      "size": 346241
+    },
+    "README.md": {
+      "sha256": "19217b32ab5efac3bc1f85fe32b79165e8a2c2c34f27d136c1282cb8ddc01f50",
+      "size": 14347
+    },
+    "sdd/2026-10-24-az03-mql5-ea/controller-resume.md": {
+      "sha256": "07d1fc6357f0ea58e1f3ed43d94b2e32f86b4e84178cfc69ffd5c375856d8651",
+      "size": 15441
+    },
+    "sdd/2026-10-24-az03-mql5-ea/global-constraints.md": {
+      "sha256": "4a07db89a0a8507d07419dfd1de65da30918740526834162580c53e85afc3bb1",
+      "size": 1273
+    },
+    "sdd/2026-10-24-az03-mql5-ea/progress.md": {
+      "sha256": "8fc29524ec1419e31b90d7dec920a8b7d17fb38408988890207e18e6c8defdc2",
+      "size": 131215
+    },
+    "sdd/2026-10-24-az03-mql5-ea/shared-contracts.md": {
+      "sha256": "92926f6d8ef0a3a1e2997437bcc0508f08c25b015033639a65e34c75c85205a1",
+      "size": 8229
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-1-brief.md": {
+      "sha256": "845b0b383251cf004fb4f0f7f1cfa96f26dd4cc6e3382edde3c8d74809f90e61",
+      "size": 3118
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-1-fix1-review.md": {
+      "sha256": "f7f13860474eb20437c9bc82fb08b5431c823850b4a901895ee869b36f0d191f",
+      "size": 5871
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-1-report.md": {
+      "sha256": "b78d610758b7e2f475d4603490a0c9b14a6c8b7305e8a3358b8d6f506d039e04",
+      "size": 23442
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-1-review.md": {
+      "sha256": "47e28bc849471a30f6fa221af3f6ba94510e910cacd4aa85e47d31e445dc89f8",
+      "size": 8793
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-10-brief.md": {
+      "sha256": "78356616b10e3486b30a172504b2d7ac58781ffe8ba1baa282b3ebde9f80476e",
+      "size": 2643
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-10-fix1-review.md": {
+      "sha256": "bdff43cba259df531ad4d9101b70111765dc11c9f05fa1a47a8155044ac7d772",
+      "size": 7997
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-10-fix2-review.md": {
+      "sha256": "3aec25b73ada731a21079106e08be9642038e6f6dc4c91f6de20f9b5c080fe50",
+      "size": 4024
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-10-handoff.md": {
+      "sha256": "0a4ebeb3837761ec92b25717ab1b8548e92f333b2d501f7d9bf502c5b1058eb2",
+      "size": 3810
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-10-report.md": {
+      "sha256": "45b36f7163cb7fa307df6155b539f53eebf97d28de43556cbe0c57caf006feed",
+      "size": 27578
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-10-review.md": {
+      "sha256": "447eae6a80a8a1311c35c05243e023f859eaea30a7676ff3ba4be2dfa16b5dcb",
+      "size": 8979
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-11-brief.md": {
+      "sha256": "dc5d4ddb499bdab64f08692672e83e046895b39e87041d7462bb8ecc3170768d",
+      "size": 2300
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-11-fix1-review-focus.md": {
+      "sha256": "278a3f3cb88ac76680ce35657fdbe56937c20783956e476de319f534f15b0167",
+      "size": 1869
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-11-fix1-review.md": {
+      "sha256": "03db5f6b8f12e54a13f6eabdc161c56f528ccb08ca6542813201746d54abdc7d",
+      "size": 5636
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-11-handoff.md": {
+      "sha256": "b7964a047591fe7d93cd1ffac3281e1c4546be24e518a25b6dfc64ad352c2d25",
+      "size": 4925
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-11-report.md": {
+      "sha256": "203dc71a1cfadab621ea4afbfb82f76d3090a22eee03e31da6900809181108c6",
+      "size": 19162
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-11-review-focus.md": {
+      "sha256": "5cc6a9b7be2afb5925b75d38379ac0b54e21c122119b9444e6892050ccda6ff5",
+      "size": 5268
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-11-review.md": {
+      "sha256": "0062971cb48a6eca22e365bb111e26eb44b79b0daf52e07494d899e977b1259c",
+      "size": 5847
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-12-brief.md": {
+      "sha256": "c67af28dac5493d44a9eddf4ecfdf8b00865f665a0beaab0d8787be1f3b05c32",
+      "size": 1912
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-12-fix1-review.md": {
+      "sha256": "6efdac79f5956fa354145a171fc40c177f9224654ddc9fe6e494fcf919b7ce2c",
+      "size": 10207
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-12-handoff.md": {
+      "sha256": "761fd1dc30046628c8ba713d8e5cea9393959f2ed143db7e0d4d6442dfc6c9b4",
+      "size": 6551
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-12-report.md": {
+      "sha256": "0283337dfa6ba471a91d8a6fc1ac7e9464b929077600005b16d1d077a8cd3d3d",
+      "size": 26154
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-12-review-focus.md": {
+      "sha256": "e522c570f74c4ef47ea88370f0148a76ce617f5f4b1e2bc786d0284bf31dfbfb",
+      "size": 3563
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-12-review.md": {
+      "sha256": "3f3063bd6a824ddcd2c1481d8f496bb37a8283c2d2d91bdb27a460658df3100f",
+      "size": 22793
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-13-brief.md": {
+      "sha256": "18d487782e6cd14a91da0f4e1ff20549d51965d5d95963ae4ac12fc707c548c8",
+      "size": 2264
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-13-fix1-brief.md": {
+      "sha256": "5861e0c2fc5df818ee26b95e294299e529b5dff20c1ac0ababf4ff65293c46d8",
+      "size": 8846
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-13-fix1-rereview-handoff.md": {
+      "sha256": "72a83152dbb326aa74e54c2b02289a74f5a73ec2a510d85a379364f8cc22f64a",
+      "size": 2397
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-13-handoff.md": {
+      "sha256": "6801ead87b6a31c4a5582b4ca9e3164b61be5d785878572e56b4982683f9f00d",
+      "size": 8255
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-13-report.md": {
+      "sha256": "68c529754222aeb479f6dd192bced26af8ffd5bd4fd11fb5a1433827a0a0fe0b",
+      "size": 28814
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-13-review-focus.md": {
+      "sha256": "58eab2c173762173a1b3e571e5aea48d6009b7944b916819f89d1cc224a7edf9",
+      "size": 3169
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-13-review.md": {
+      "sha256": "7a03716f70ee4d563c07a3bd36eacb41437e9996a87f065ac0253993d6da2400",
+      "size": 12546
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-13-reviewer-handoff.md": {
+      "sha256": "9b93b3f1b71e24873d9125a2378d6dc44abb2726f6cba1ebe82cce4815671336",
+      "size": 3561
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-14-brief.md": {
+      "sha256": "4592b5d0d35aa3b87a8bf10cf68489e15f973e2b33af8d777078ae5ae002ca1e",
+      "size": 2993
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-14-handoff.md": {
+      "sha256": "a207e631a4f340ce23cf7b5b79ec6fdac59eecf72daff0ab8cc5e1a48c230263",
+      "size": 3691
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-14-legacy-preflight.md": {
+      "sha256": "3da439870088d8cd81ddc17b2648ddfcb6ef2c1799776223242db3b27f04ab55",
+      "size": 19192
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-14-preflight-proposals.md": {
+      "sha256": "2bb0ea125c45e38e5dd3709818ad7f9d80181a1808ab80b6e5a5840b8ae5e504",
+      "size": 23601
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-15-brief.md": {
+      "sha256": "2ed979d5a99aa1a3600e51aaeaecbd7217ae322c338e480745fc0c553e13c29f",
+      "size": 3520
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-15-handoff.md": {
+      "sha256": "072289602e5c77b3cf8983e0aa85b8c3bbd94d7719b78fd408a5836ee9bacb0f",
+      "size": 3285
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-2-brief.md": {
+      "sha256": "1959511302caa1be4d0bf59182d8686b470bf4b3a23287fc88baacef98129a43",
+      "size": 2181
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-2-fix1-review.md": {
+      "sha256": "aada8e63877ce772eb0e8893cbfda221e46a2980df34ba6605e5eb3c0ad876fa",
+      "size": 4771
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-2-report.md": {
+      "sha256": "0ef88a9594cfe2eb2842b2eff438c956c6f83a26b32834b518af392c72667813",
+      "size": 28449
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-2-review.md": {
+      "sha256": "6aca24144f74f640a4a58b22a995907f29184eb6b3d2f4110437870643d62ba8",
+      "size": 7715
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-3-brief.md": {
+      "sha256": "343166f81a324082883b056df5ec09ad0346087b6ca4d6eadc60840d8a7d929f",
+      "size": 2002
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-3-fix1-review.md": {
+      "sha256": "1f71c6410bb3c293b309fa9bb5adc3770f26ad9ab91962366b26e70c2e12c3f3",
+      "size": 3719
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-3-report.md": {
+      "sha256": "7ed01ef5c5d1d23e52dbef7e9c2044dd90fc57881b7293b902d0b170bf027758",
+      "size": 26879
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-3-review.md": {
+      "sha256": "8be1a208aa502170d20c68a04333ce6a9ea6304b6acae2bcf7d3c1dd45126295",
+      "size": 6407
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-4-brief.md": {
+      "sha256": "06d1a9112e94508f914c8429bd5db9e64b46a34d0691ef19a4723de4235b52a8",
+      "size": 1586
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-4-fix1-review.md": {
+      "sha256": "7164305fbc0ab5897e89b2b54a506c54b73039932101c00ed0fcf2002dc81cee",
+      "size": 3587
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-4-report.md": {
+      "sha256": "44b41751c387ee7d9b7e153a91a8fc85b56d11253a83be1b958342af6d160dd4",
+      "size": 23951
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-4-review.md": {
+      "sha256": "4d820f571922970b55d39ad25d3c814e11fe7392ddb381360436496f3e7baa61",
+      "size": 7501
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-5-brief.md": {
+      "sha256": "340234d912d3e677a2319dcdc309629170e8fa98617c3a1501abff250e52298c",
+      "size": 1518
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-5-fix1-review.md": {
+      "sha256": "7aab92875a6bf17f54290968792f2f8e178c3414d713cb0a8890d86d1cafcb00",
+      "size": 3981
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-5-handoff.md": {
+      "sha256": "93bbfc34fae011878162f5b1f3b7d31dc197b81afa4155a897976a10c27aee27",
+      "size": 3670
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-5-report.md": {
+      "sha256": "6f5aa1ea49adf3e171a89b959726cc5b970d5d84b9c9e5509e87288b6d7a8cfe",
+      "size": 15655
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-5-review.md": {
+      "sha256": "52cd56082bc25aa44d8fa55f75d82ad9917a14c90b0c3f7678e239d4fdaee318",
+      "size": 7785
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-6-brief.md": {
+      "sha256": "0ce1d409879a02aa780c94a4f952107f87517a6dc26564f0f611fe5132361188",
+      "size": 1384
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-6-fix1-review.md": {
+      "sha256": "2a7a2e71a29170f65db4397a8e8f0f6c453314542a1ef91137090a17775ce5a2",
+      "size": 4065
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-6-handoff.md": {
+      "sha256": "1845590bc8e926c04d51913f845b50e7114e48501b6584bcf98eb9b66b0cfceb",
+      "size": 4068
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-6-report.md": {
+      "sha256": "1adda9a443a36ece5266f909ad6967f38c2097d0406a2d8f6821d4d85a5b14ea",
+      "size": 20154
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-6-review.md": {
+      "sha256": "7dd6fed2bdaad7f59546e82a69a660647ee2f80e09384df98ca929c51de21cc6",
+      "size": 7834
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-7-brief.md": {
+      "sha256": "e672a8fcbc176382abed4979053a79fbe2240e31fd2bacc6e3517df7d5156334",
+      "size": 1727
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-7-fix1-review.md": {
+      "sha256": "69de07eb8e215b56abfc25f58c3ad1f5af064d691bde881a340dcf487b192129",
+      "size": 4819
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-7-handoff.md": {
+      "sha256": "2306b76cf2876d8eaf546031f1066781c6d3a05ae81c64f1d40884c9e981b529",
+      "size": 5945
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-7-report.md": {
+      "sha256": "97b880cc131eb81700608b8cca0e14fb02c700ee91f5c8d43f4634da2bf36f7a",
+      "size": 28021
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-7-review.md": {
+      "sha256": "216cfed0453a885f16d107cddc6a4b68460fef8193d58408b65f8e8d6eca72e6",
+      "size": 8833
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-8-brief.md": {
+      "sha256": "8db576a04f8bfcf9c1f4b52a8a5c20ef1178de377159c0412b1a7bb60d74bc48",
+      "size": 1800
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-8-checkpoint-preflight.md": {
+      "sha256": "776563201d20a414d337ef1a91e64c3d9c6946c1f95867b05f5dd546886b522e",
+      "size": 30777
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-8-fix1-review.md": {
+      "sha256": "1c70e6c1c63cf14ddc93d93526ff872c080dbb1245e1d3fc939178997e76724b",
+      "size": 3770
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-8-handoff.md": {
+      "sha256": "5c92a8b8611b3a8511232dcf5e470b2c257e42ce9e56a71aae3fac23cfb44b5d",
+      "size": 8688
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-8-preflight.md": {
+      "sha256": "b769f493750a673fcadcb3d5f98065997ae43e2004310e1f94125c8cd7a36255",
+      "size": 13378
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-8-report.md": {
+      "sha256": "7975f96fa258957ab7aadf599faf82f15db15f7a46a203a0d4f5b7f0e5423205",
+      "size": 26051
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-8-review.md": {
+      "sha256": "6b0684eeed23ac8c6615668cf07a685fed2394383cc530db3ae814aa773f3c83",
+      "size": 11106
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-9-brief.md": {
+      "sha256": "1b606cf6bbd00accedddb599b49c69bf82f696a961177e37100752f3f1e063aa",
+      "size": 1705
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-9-handoff.md": {
+      "sha256": "7b72978c626a4ef37197227b7dc76571fb76ab3f0185b4b8a4c6e57980c27449",
+      "size": 3631
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-9-report.md": {
+      "sha256": "81794409d9dea32457deeeaa77e772307ca9f67091dd388643a3160cae591716",
+      "size": 19244
+    },
+    "sdd/2026-10-24-az03-mql5-ea/task-9-review.md": {
+      "sha256": "b6a07178e87d4642dd6df6dc4e11eba43beb299020ad43ab2da3d30dc7cc5ab3",
+      "size": 6609
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/global-constraints.md": {
+      "sha256": "a9dfc3baeab47ac0af7d438b3272da4f7226fcf529db06f331bc886c99419b1e",
+      "size": 697
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/progress.md": {
+      "sha256": "42935086a157d937b488da364b508fc1163eb15344ae4ac65fdc36a3b2f6dde5",
+      "size": 378
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/shared-contracts.md": {
+      "sha256": "77c4d19d605459f031082c3fa95be2e6aa961b46d20f71ca49cb14cdb2f01da7",
+      "size": 1016
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/task-M1-brief.md": {
+      "sha256": "9eb2d8cbe97ddbd6215621404a10f13a5b8eeb047cd9494ed5c58f08455b7a7d",
+      "size": 1650
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/task-M2-brief.md": {
+      "sha256": "70935592833ce838531a5eceab582a5fc617f633cdee20e10709b4587e173606",
+      "size": 2032
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/task-M3-brief.md": {
+      "sha256": "d69b7c90eb37dbe6242265031665b1b7024fec1ca68b9df6429edc2f682feae1",
+      "size": 1730
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring-plans/progress.md": {
+      "sha256": "b41ea3a12fe398378c86e2ae02125fc900e9d2bdae3bd7bbe72bffb620c0d5b6",
+      "size": 2887
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring-plans/task-M1-brief.md": {
+      "sha256": "9eb2d8cbe97ddbd6215621404a10f13a5b8eeb047cd9494ed5c58f08455b7a7d",
+      "size": 1650
+    },
+    "sdd/2026-10-24-az03-mql5-services/global-constraints.md": {
+      "sha256": "5731c9a1706e340f6ba3b1f541a1fb62eca98b579b46c121cc75e400d9e49473",
+      "size": 687
+    },
+    "sdd/2026-10-24-az03-mql5-services/progress.md": {
+      "sha256": "785335696fc5a6ecef81f75c47af74182873b6a7c143c397e9aa6efb04ee50a5",
+      "size": 376
+    },
+    "sdd/2026-10-24-az03-mql5-services/shared-contracts.md": {
+      "sha256": "53835d52806b493e87f85e78221bca10dd3aa4251ddb4614a20a1eb60baa1170",
+      "size": 1079
+    },
+    "sdd/2026-10-24-az03-mql5-services/task-S1-brief.md": {
+      "sha256": "f37aa11a1275390d346e84786742e22e3529ceba80d30c48b0a090596e604452",
+      "size": 1939
+    },
+    "sdd/2026-10-24-az03-mql5-services/task-S2-brief.md": {
+      "sha256": "2bc393f9c67e8f003a06d965cd84f234d0c60b662ff8191f39ef24cd4b748693",
+      "size": 2127
+    },
+    "sdd/2026-10-24-az03-mql5-services/task-S3-brief.md": {
+      "sha256": "a0bb3c359d041206a07db211130b57327954e8fc35ab6956b05335c50d9102ed",
+      "size": 2659
+    },
+    "sdd/2026-10-24-az03-mql5-services-plans/progress.md": {
+      "sha256": "b76a55b3f312fa4ef5e4f56ba9ed09de271a2910d1e9ddbee1c66c4b313b3ff0",
+      "size": 3655
+    },
+    "sdd/2026-10-24-az03-mql5-services-plans/task-S1-brief.md": {
+      "sha256": "f37aa11a1275390d346e84786742e22e3529ceba80d30c48b0a090596e604452",
+      "size": 1939
+    },
+    "sdd/2026-10-24-az03-mql5-services-plans/task-S1-handoff.md": {
+      "sha256": "00bdd9bf754e88026b8abf2ac5dc14abd418c055763a7c09888cac0d303152dc",
+      "size": 3598
+    },
+    "sdd/2026-10-24-az03-mql5-services-plans/task-S2-brief.md": {
+      "sha256": "2bc393f9c67e8f003a06d965cd84f234d0c60b662ff8191f39ef24cd4b748693",
+      "size": 2127
+    },
+    "sdd/2026-10-24-az03-mql5-services-plans/task-S3-brief.md": {
+      "sha256": "a0bb3c359d041206a07db211130b57327954e8fc35ab6956b05335c50d9102ed",
+      "size": 2659
+    },
+    "verification-summary.json": {
+      "sha256": "6a31312ed5b9002dfe434ec2f47ec8b057593a928fe3e143efb04b5917164707",
+      "size": 10367
+    }
+  },
+  "excludes_self": true,
+  "high_confidence_secret_scan": "no_unexpected_matches",
+  "synthetic_fixture_exceptions": [
+    "frozen-reference.zip:bytes/tests/test_az03_mt5_telegram.py (mock-only TOKEN)"
+  ],
+  "exclusions": [
+    "credentials/private bindings",
+    "live state/account snapshots",
+    "terminal binaries",
+    "raw native run artifacts",
+    "market DB/input packs"
+  ]
+}

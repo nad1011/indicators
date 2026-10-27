@@ -96,6 +96,22 @@ bool AZBEInputsMatch(const AZState &state,const AZBar &bars[],AZError &error)
    }
    return true;
 }
+// A controller phase consumes one exact independently reconciled receipt. Do
+// not sample again here: observation uptime/epoch is part of its exact digest.
+// Executor amendment paths still reconcile and sample the final send boundary.
+bool AZManagementPhaseSnapshot(CAZExecutor *executor,CAZMutableState *state,const AZReadiness &ready,
+   const AZAccountSnapshot &sample,datetime &utc,AZError &error)
+{
+   AZAccountSnapshot reconciled;
+   if(CheckPointer(executor)==POINTER_INVALID || CheckPointer(state)==POINTER_INVALID ||
+      !executor.LastReconciled(reconciled,error) || !AZSnapshotValid(sample,error) ||
+      !AZBindingSame(sample.envelope.binding,state.value.envelope.binding) || reconciled.content_digest!=sample.content_digest ||
+      !AZBindingSame(ready.reconciliation.binding,sample.envelope.binding) || StringLen(ready.reconciliation.id)==0 ||
+      ready.reconciliation.snapshot_digest!=sample.content_digest || ready.reconciliation.state_sequence!=state.value.journal.sequence ||
+      ready.reconciliation.owner_generation!=state.value.journal.owner_generation)
+      return AZFail(error,"management_phase_unreconciled","exact independent executor receipt and current owner/state sequence required");
+   return AZMapTime(sample.server_epoch,ready.clock,utc,error);
+}
 class CAZManagement
 {
 private:
@@ -112,6 +128,17 @@ public:
       AZAccountSnapshot a; datetime utc=0;
       if(!m_broker.Snapshot(a,error) || !AZSnapshotValid(a,error) || !AZBindingSame(a.envelope.binding,m_state.value.envelope.binding) ||
          !AZMapTime(a.server_epoch,m_ready.clock,utc,error) || utc!=now_utc) return AZFail(error,"management_clock_or_snapshot","bound mapped current snapshot required");
+      return ProcessSample(bars,a,now_utc,events,error);
+   }
+   bool ProcessReconciled(const AZBar &bars[],const AZAccountSnapshot &sample,AZEvent &events[],AZError &error)
+   {
+      ArrayResize(events,0); datetime utc=0;
+      if(CheckPointer(m_broker)==POINTER_INVALID || !AZManagementPhaseSnapshot(m_executor,m_state,m_ready,sample,utc,error)) return false;
+      return ProcessSample(bars,sample,utc,events,error);
+   }
+private:
+   bool ProcessSample(const AZBar &bars[],const AZAccountSnapshot &a,const datetime now_utc,AZEvent &events[],AZError &error)
+   {
       if(!AZBEInputsMatch(m_state.value,bars,error)) return false;
       bool all=true; AZError first; string identifiers[];
       ArrayResize(identifiers,ArraySize(m_state.value.positions));

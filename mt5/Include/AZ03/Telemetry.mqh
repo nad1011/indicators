@@ -40,9 +40,12 @@ class CAZTelemetry
 private:
    string m_directory,m_build,m_reference; CAZMutableState *m_state; CAZOwnership *m_owner;
    CAZTelemetryFile m_native; CAZTelemetryFile *m_file; long m_stream_sequence; bool m_stream_ready,m_account_ready;
-   AZAccountSnapshot m_account; string m_clock_proof; long m_clock_expires;
+   AZAccountSnapshot m_account; string m_clock_proof; long m_clock_expires,m_publication_sequence;
    string Marker(const long sequence,const string digest)
    { return "{\"schema\":1,\"sequence\":"+IntegerToString(sequence)+",\"sha256\":"+AZJsonString(digest)+"}"; }
+   string SnapshotMarker(const long sequence,const long generation,const long publication,const string digest)
+   { return "{\"schema\":1,\"sequence\":"+IntegerToString(sequence)+",\"owner_generation\":"+IntegerToString(generation)+
+      ",\"publication_sequence\":"+IntegerToString(publication)+",\"sha256\":"+AZJsonString(digest)+"}"; }
    bool Committed(const string name,const string body,const long sequence,AZError &error)
    {
       string digest,existing; if(!AZTextDigest(body,digest)) return AZFail(error,"telemetry_hash","UTF8 payload hash failed");
@@ -95,12 +98,12 @@ private:
       }
       m_stream_ready=true; return true;
    }
-   string Components(const AZState &state)
+   string Components(const AZHealth &health)
    {
       string result="[";
-      for(int i=0;i<ArraySize(state.components);i++)
+      for(int i=0;i<ArraySize(health.components);i++)
       {
-         AZComponentState c=state.components[i]; if(i>0) result+=",";
+         AZComponentState c=health.components[i]; if(i>0) result+=",";
          result+="{\"name\":"+AZJsonString(c.name)+",\"capability\":"+AZJsonString(c.capability)+",\"status\":"+AZJsonString(c.status)+
             ",\"reason\":"+AZJsonString(c.reason)+",\"recovery\":"+AZJsonString(c.recovery)+",\"first_server\":"+IntegerToString(c.first_server)+
             ",\"last_server\":"+IntegerToString(c.last_server)+",\"last_good_server\":"+IntegerToString(c.last_good_server)+"}";
@@ -146,7 +149,7 @@ private:
          ",\"margin_headroom_usd\":"+(daily ? AZTelemetryNumber(MathMin(m_account.free_margin,conservative-MathMax(m_account.margin,margins))-loss-baseline.operational_buffer) : "null")+"}";
    }
 public:
-   CAZTelemetry() { m_state=NULL; m_owner=NULL; m_file=GetPointer(m_native); m_stream_sequence=0; m_stream_ready=false; m_account_ready=false; m_clock_expires=0; }
+   CAZTelemetry() { m_state=NULL; m_owner=NULL; m_file=GetPointer(m_native); m_stream_sequence=0; m_stream_ready=false; m_account_ready=false; m_clock_expires=0; m_publication_sequence=0; }
    bool Configure(const string root,const AZBinding &binding,CAZMutableState *state,CAZOwnership *owner,const string build,const string reference,AZError &error,CAZTelemetryFile *file=NULL)
    {
       if(!AZStorageDirectory(root,binding,m_directory,error) || CheckPointer(state)==POINTER_INVALID || CheckPointer(owner)==POINTER_INVALID ||
@@ -193,6 +196,7 @@ public:
       if(CheckPointer(m_owner)==POINTER_INVALID || !m_owner.Held() || state.journal.sequence<=0 ||
          !AZBindingSame(state.envelope.binding,m_state.value.envelope.binding) || state.journal.sequence!=m_state.value.journal.sequence)
          return AZFail(error,"telemetry_uncommitted","only authoritative committed state may publish");
+      long generation=m_owner.Generation(),publication=++m_publication_sequence,uptime=(long)GetTickCount64();
       string account="null",manual="[",intents="[",account_positions="[",orders="[";
       if(m_account_ready)
       {
@@ -218,17 +222,18 @@ public:
       if(StringLen(m_clock_proof)>0 && health.server_epoch<m_clock_expires && AZMapTime(health.server_epoch,state.controls.configuration.clock,mapped,ignored))
       { string stamp; if(AZUTCText((long)mapped,stamp,ignored)) utc=AZJsonString(stamp); }
       long m5=ArraySize(state.feed.m5)>0 ? state.feed.m5[ArraySize(state.feed.m5)-1].server_close : 0,h1=ArraySize(state.feed.h1)>0 ? state.feed.h1[ArraySize(state.feed.h1)-1].server_close : 0;
-      string body="{\"schema\":1,\"sequence\":"+IntegerToString(state.journal.sequence)+",\"ea_version\":\"1.00\",\"build_hash\":"+AZJsonString(m_build)+",\"reference_hash\":"+AZJsonString(m_reference)+
+      string body="{\"schema\":1,\"sequence\":"+IntegerToString(state.journal.sequence)+",\"owner_generation\":"+IntegerToString(generation)+
+         ",\"publication_sequence\":"+IntegerToString(publication)+",\"published_uptime_msc\":"+IntegerToString(uptime)+",\"ea_version\":\"1.00\",\"build_hash\":"+AZJsonString(m_build)+",\"reference_hash\":"+AZJsonString(m_reference)+
          ",\"binding\":"+AZTelemetryBinding(state.envelope.binding)+",\"requested_mode\":"+AZJsonString(state.controls.requested_mode)+",\"effective_mode\":"+AZJsonString(health.effective_mode)+
          ",\"pause_entries\":"+(state.controls.pause_entries ? "true" : "false")+",\"release_ready\":"+(health.release_ready ? "true" : "false")+",\"server_epoch\":"+IntegerToString(health.server_epoch)+
          ",\"utc\":"+utc+",\"time_basis\":"+AZJsonString(utc=="null" ? "broker" : "broker_epoch_and_explicit_mapped_utc")+",\"clock_id\":"+AZJsonString(state.controls.configuration.clock.id)+",\"clock_version\":"+AZJsonString(state.controls.configuration.clock.map_version)+
          ",\"latest_m5_server\":"+IntegerToString(m5)+",\"latest_h1_server\":"+IntegerToString(h1)+",\"callback_ms\":"+AZTelemetryNumber(health.callback_ms)+",\"startup_ms\":"+AZTelemetryNumber(health.startup_ms)+
-         ",\"input_wait_seconds\":"+IntegerToString(health.input_wait_seconds)+",\"components\":"+Components(state)+",\"account\":"+account+",\"account_risk\":"+AccountRisk(state)+",\"positions\":"+Positions(state)+",\"manual\":"+manual+"]"+
+         ",\"input_wait_seconds\":"+IntegerToString(health.input_wait_seconds)+",\"components\":"+Components(health)+",\"account\":"+account+",\"account_risk\":"+AccountRisk(state)+",\"positions\":"+Positions(state)+",\"manual\":"+manual+"]"+
          ",\"account_positions\":"+account_positions+"],\"orders\":"+orders+"],\"intents\":"+intents+"],\"event_sequence\":"+IntegerToString(state.event_sequence)+",\"published_sequence\":"+IntegerToString(state.published_sequence)+
          ",\"last_event_id\":"+(state.last_event_id.present ? AZJsonString(state.last_event_id.value) : "null")+",\"daily_baseline_id\":"+AZJsonString(state.controls.baseline.id)+
          ",\"daily_floor_usd\":"+(state.controls.baseline.verified ? AZTelemetryNumber(MathMax(state.controls.baseline.starting_balance,state.controls.baseline.starting_equity)*(1-state.controls.baseline.daily_fraction)) : "null")+
          ",\"total_floor_usd\":"+(state.controls.baseline.verified ? AZTelemetryNumber(state.controls.baseline.total_floor) : "null")+"}";
-      string digest; if(!AZTextDigest(body,digest) || !m_file.Replace(m_directory+"snapshot.json",body) || !m_file.Replace(m_directory+"snapshot.commit.json",Marker(state.journal.sequence,digest)))
+      string digest; if(!AZTextDigest(body,digest) || !m_file.Replace(m_directory+"snapshot.json",body) || !m_file.Replace(m_directory+"snapshot.commit.json",SnapshotMarker(state.journal.sequence,generation,publication,digest)))
          return AZFail(error,"telemetry_snapshot","snapshot body/commit pair incomplete; readers must reject mismatch");
       return true;
    }

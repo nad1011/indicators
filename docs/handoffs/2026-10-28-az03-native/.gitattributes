@@ -1,0 +1,4 @@
+# Preserve recovery artifact hashes across Git newline settings and operating systems.
+* -text
+# Archived extraction/review files retain their original blank EOF lines.
+sdd/** whitespace=cr-at-eol,-blank-at-eof

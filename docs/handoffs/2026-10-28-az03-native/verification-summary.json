@@ -1,0 +1,154 @@
+{
+  "schema": "az03.handoff.verification-summary.v1",
+  "checkpoint_date": "2026-10-28",
+  "timezone": "Asia/Bangkok",
+  "status": "user_stopped_wip_not_release",
+  "native_controller": {
+    "nonce": "8dbb335ddfac434fb60fc71c31a6ab50",
+    "suite": "controller",
+    "started_utc": "2026-10-27T14:49:53.2370579Z",
+    "saved_evidence_validation_at_checkpoint": {
+      "accepted": true
+    },
+    "summary": {
+      "nonce": "8dbb335ddfac434fb60fc71c31a6ab50",
+      "binding": "AZ03-Test/8dbb335ddfac434fb60fc71c31a6ab50/",
+      "failed": 0,
+      "case_count": 165,
+      "execution_context": "tester",
+      "cases": {
+        "actual_native_version": 6283,
+        "startup_schedule": {
+          "tick_calls": 14,
+          "timer_calls": 13,
+          "max_feed_work": 8,
+          "max_publication_work": 16,
+          "max_timer_ms": 8501.457
+        },
+        "startup_backfill": {
+          "send_count": 0
+        },
+        "new_close": {
+          "processed": 1
+        },
+        "daily_baseline_missing": {
+          "entry_allowed": false,
+          "eligible_be_allowed": true
+        },
+        "service_absent": {
+          "ea_http_calls": 0,
+          "tick_service_loads": 0
+        },
+        "empty_rates": {
+          "recovered": true
+        },
+        "transactional_outbox": {
+          "passed": true
+        },
+        "processing_latency": {
+          "max_callback_ms": 9958.288,
+          "restart_load_ms": 2.155
+        },
+        "controller_guards": {
+          "passed": true
+        }
+      }
+    },
+    "compile_errors": 0,
+    "compile_warnings": 0,
+    "source_hashes": {
+      "mt5/Include/AZ03/DailyLimits.mqh": "ca10241110a52e80d52a8cd13d540e53e25abdaf1fb3faab76d857f9ad7d8a87",
+      "mt5/Include/AZ03/Numeric.mqh": "8e2f34079a03059ec74d353e00aef9b0147d15a82f9414ad441b7fba782303b4",
+      "mt5/Include/AZ03/StateCodec.mqh": "b7332b281c44e21ea1499e0cf48012a6879efa586dee5466afd5e7f08646f6ee",
+      "mt5/Tests/AZ03/ReplayIO.mqh": "09b152a23a35ec27284b9a837d4b9d159d6f6a3dedfdd6a318b58da296b4cf0d",
+      "mt5/Include/AZ03/H1Context.mqh": "84feae76bc1ddd7a0b30221e4b88655f46b144bbbe8abf53ef6d7e916cca150d",
+      "mt5/Experts/AZ03Harness.mq5": "d0b1555d1e21e7e8eeedc21a83b78eb2feef06c7d99118a3415e71a256d39328",
+      "mt5/Tests/AZ03/StateCases.mqh": "21f806ce5fee1b688eb7f5baec0c1b5e0dfdf4078d8ae0c8d8ea879c0a42bb9f",
+      "mt5/Tests/AZ03/ManagementExpectedVectors.mqh": "c70868a0c283f5a9c9f9f5b4c82bc29c5ac05ad175be7abc24a406df76fb394d",
+      "mt5/Include/AZ03/Wire.mqh": "27d85732db05780e2997a079507f94e1e9de01be8832972ff1691e6898a15cfb",
+      "mt5/Tests/AZ03/FeedCases.mqh": "ed35357825e977e6f297d18c11214df74176788d3b8c0251ba6953f4c70a914d",
+      "mt5/Tests/AZ03/StrategyExpectedVectors.mqh": "3211cd76cb47f2100973f5bd7b250f5149e82e4ff6de9a9c9744ff5ca4088e18",
+      "mt5/Include/AZ03/Risk.mqh": "e5912ab63dc1b8cb35b4b4177d1c69880896b84a8bf4ee62451857d2dd6eef88",
+      "mt5/Tests/AZ03/OrderBlockCases.mqh": "8807e9e74a279f97d9557d4c8e8cb8564814647a712c07c168befb26f1890d6b",
+      "mt5/Include/AZ03/Ownership.mqh": "418b1bb27ec36235e8e3895caaee081aec39a189cc0723b3ac0b46201675b821",
+      "mt5/Include/AZ03/ServiceInputs.mqh": "eda6b6b3145eab0c36b9a4be580afb7fa671c3f5a6a640554e86cfab1e4fb6c6",
+      "mt5/Include/AZ03/OrderBlock.mqh": "63fa7ef487c5fad8e914f0614a9c84da46cfe8c47ca8fbf4bed2fed6cf10754c",
+      "mt5/Tests/AZ03/StrategyCases.mqh": "d039733fb8a982cd618cc75f622aa79809c6d585e4fe4cee888b61846299bc5e",
+      "mt5/Include/AZ03/Clock.mqh": "027310ef2cf3e15314ed9608667dea458d1ee4c158e16d229acc9eb4c3d6628a",
+      "mt5/Include/AZ03/Types.mqh": "9cc53cc7a088054e8501d4fcbdbfed8bb7d023febcfa796752fe66c420028372",
+      "mt5/Include/AZ03/Controller.mqh": "2fbfb9c816c0b0720669eaa0aca97873ceff3c881cdfedbdfc69447addf80978",
+      "mt5/Tests/AZ03/Assert.mqh": "22e30ebbecc8f64cd9e9e9547fc0b30d0644b0e03fc2f508cc0dbd1974ee0e57",
+      "mt5/Include/AZ03/BinaryIO.mqh": "336cb5c1065bbebdb001e79d6a97444a7328a08b4732f73def91d9e249ed6491",
+      "mt5/Include/AZ03/M5Protection.mqh": "56dff3bfcc75f61d6484a076b562f521330cafde2df0638c801b326be6599d29",
+      "mt5/Tests/AZ03/H1Cases.mqh": "863a7e45599b5b758de9277190da757d30eecc5457a4986b4a5a9619b15deb2d",
+      "mt5/Include/AZ03/Journal.mqh": "c3cfe70bb2696ee67e8d8efc25f18894d39dcc29f06060c0012d23c88182184a",
+      "mt5/Include/AZ03/S04Regions.mqh": "5d93850001ee7ee75a87b92f8b2b27a255cd5617175e189fc8c351fbe696d030",
+      "mt5/Include/AZ03/Broker.mqh": "53bd2bf09f4086b33d8f3fd058ad4de7e7ccc96996d2857b87cb613504db5051",
+      "mt5/Include/AZ03/Readiness.mqh": "a7e94f1f288edb88b1f09ff21ff6b6d0c0b4f09f529e24195a916a963405d287",
+      "mt5/Tests/AZ03/StateVectors.mqh": "ce316394e2ba4deb728f66dd6b85e4d05a4d6dcfff307be8b1b075080d58001c",
+      "mt5/Include/AZ03/Identity.mqh": "b379d5149330e565b41c4bb630d715959d3d4926d50586da09302e1633639509",
+      "mt5/Tests/AZ03/ManagementCases.mqh": "8401f11386875c337e395c65d49df0f5620192db94336aa8f22a577cba271b59",
+      "mt5/Include/AZ03/Trend.mqh": "90daf4248c0b665a514d9b294116cd2e68798f8c2733c86ec0612898c3dfb571",
+      "scripts/StateLockHelper.ps1": "13dafc9aa9657233784b995f12981d86f336efd5e902ccbe81f87baf1b59297c",
+      "mt5/Include/AZ03/Ifvg.mqh": "5c1ecad1b607b3369b974900854a7a2968fa50b1744d2cd63bed586eade5aaf3",
+      "mt5/Tests/AZ03/IfvgExpectedVectors.mqh": "e635722bde9999df10b0db25b40fcb59633a6b66525dd3fefe2377c5da8671fb",
+      "mt5/Include/AZ03/Regions.mqh": "6bd38637954a8172b71594e4659baa4469420d74782ca18c1f21c4052ab27b63",
+      "mt5/Include/AZ03/Strategy.mqh": "7a0d7a3cf10019782bd15475d272034559c959f1397889dfdd4ef9e4023fb16e",
+      "mt5/Include/AZ03/Opening.mqh": "c92e9eb7ecf9b9cb5379422e9822100439d112e6987416b13c6c3a33bc3e57d0",
+      "mt5/Include/AZ03/Telemetry.mqh": "e8ba439e5f354a19b377ed1482f3c001ba79380b1a6bb1b59398274b72948a04",
+      "mt5/Tests/AZ03/ContractCases.mqh": "e52966b92fcf8cee520ff7fa3422301e3f2acead5490c7470a8e5297fab55a55",
+      "mt5/Tests/AZ03/ReplayCases.mqh": "c61da4d9c97e8245a1ee5570126090ed19a70a6b08c6d15dbaab2a2c9cd3ec30",
+      "mt5/Tests/AZ03/H1ExpectedVectors.mqh": "7a489e1123636f080a42825a2fd6447f25aff6fb48b246ec4f1940ec16c72a03",
+      "mt5/Include/AZ03/Management.mqh": "c423fb2343c6f7390b17628bca304d45b12d959008d9fed7a54784cf545772d6",
+      "mt5/Include/AZ03/Feed.mqh": "0bbfab4b9c1873679ef58eee41f337ae4272b7f127bcd7e4c8f2d01924e20ce7",
+      "scripts/test_az03_mql5.ps1": "5e108924c318627adf17377de70063478c7f329ff4db992ed31d1b078f98d472",
+      "mt5/Tests/AZ03/ControllerCases.mqh": "94639928acfcf1d9eba2f3b33cf9a55eb792073d8e3bbbf7fa0289cd7844b719",
+      "mt5/Include/AZ03/Execution.mqh": "322913a9ca1ecefadcd1321bab664893f0141e232be201bca96b05e6805e54e2",
+      "mt5/Tests/AZ03/OrderBlockExpectedVectors.mqh": "bc10791fcbc6d7a6a7bb00a853b39fac51ff7ded16902143442bf243d2be6ff0",
+      "mt5/Include/AZ03/ObservedCalendar.mqh": "373614a0dfd8505f27b4b5e84671077cce012674f248771b8bac591a1a86cc8f",
+      "mt5/Tests/AZ03/ReplayStream.mqh": "5ec4e5f33060801b0070aa340f47bc8e1bfa2b94ca0c4a262698eb88f2893782",
+      "mt5/Tests/AZ03/FakeBroker.mqh": "4c90e93c7683f1f2b3bb22d8cebecea4c740f1da38ab4ada4f75d01c2ae31f47",
+      "mt5/Experts/AZ03.mq5": "6ab11be2d05a51d846a00c4c9aadb7a55edddf19bd664e9ca2819a7ba0ea8b62",
+      "mt5/Include/AZ03/Liquidity.mqh": "14204b4d3461b49197b0b9b496562a2976cb039381b2d82c0b1d3986df2338c3",
+      "mt5/Tests/AZ03/suites.json": "43d9099c31bf0d90096b9ffdd99c5c71729df0d8e9d06c819d6b87716b51b792",
+      "mt5/Tests/AZ03/IfvgCases.mqh": "735125d6ce63051739b691ecefc7d63377511d0954e9c97d32e4a798b81b8d56",
+      "mt5/Tests/AZ03/RiskCases.mqh": "83728bbdae8fabaa7508c655c1c722852bbbe938c96dce4c1de8caa364a32882",
+      "mt5/Tests/AZ03/ReplayCodec.mqh": "711fcd5ea0994cf67af151d5d0b6f9a14ed403ad43ac3cad7538ddc002f54cea",
+      "mt5/Include/AZ03/Panel.mqh": "76e4507930968e8517a3f94b3cdb9ecf5329264f780227efdb182d0581a69b48",
+      "mt5/Include/AZ03/ManualBE.mqh": "67159a7d5b9b4415a313287f88d8a0297c5fc8c7ee301559b4dd663eb8dc0253",
+      "mt5/Tests/AZ03/ExecutionCases.mqh": "5698c7245731805266177d977b42609710b84489be2c9b01ddca272c49802fb0",
+      "mt5/Tests/AZ03/ContractVectors.mqh": "31d4b7c8fc5cd070d957591805b21cd9fa05622dd212b67d0d4a585ef0556eb7"
+    },
+    "local_full_evidence_sha256": "29d838b9a935350c2060ae81e1225eed58d812c8fc6936a6b65b68b51057e48f",
+    "artifact_hashes": {
+      "journal": "3ace5485666f1c53f13ec1449cac08dca4ddf537f2284c4a35a8c9e3ec0db823",
+      "compiler_binary": "cf2750bde55d98a1f3b4e56bcdd4f59300d0cff5caa6760985f7ef2c2cc12229",
+      "summary": "14fd46e112948f6f4a136b12566463d8f413b79d0dd141fd340530f251bbe4a3",
+      "terminal_binary": "d29ac351c88fa15819cd3d8743060c867be5bb3a9db0c636b11310f72d57dff4",
+      "ea_binary": "d501dc8d7dd45990d1ae32f2f6e0f9e3cd50570f8a1130a92a5f2ef6bdf847e6",
+      "binary": "5a9a62a1607845b93c314eba6d57bec24c572753a496f04868e29f68ba37dbbf",
+      "bootstrap_compile_log": "c09d6f7c395d416a2c9211f21876657ce4e7754b19957564ca576654b2c391b8",
+      "ea_compile_log": "074c51f5a0a4485d5bb428743c376603a37be6dbd2ffb804c460d68cf74b3b95",
+      "compile_log": "9cf961c00d8962853a2fc5eac6141ed5a8c0fd51265c7a6a946781edd7bf0aa4",
+      "ea_build_header": "231b7f0b38192f7947152e31bdf93adac16a674772744266d85135ad38095640",
+      "bootstrap": "f46ba805dd7d3ebe12ceb5699f7a5916e87a8cb5f0be3eb8b7b57e4d2015f18a",
+      "bootstrap_binary": "a3d130fff2e7abade0f5620c2d43e49ba7a817229355608372625b8f45b1570e",
+      "ea_source_closure": "7e0df2bb4b58cef24fbcf131a4d4c509f7d63e6e08f8abb4bb77e2dc25910df9",
+      "reference_manifest": "84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a"
+    },
+    "limitation": "Raw binaries/journals/account-bound setup omitted. This summary cannot be passed to the native evidence validator on another device."
+  },
+  "reference_manifest_sha256": "84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a",
+  "reference_files": 121,
+  "pending": [
+    "native execution197 current fix",
+    "native management403 current fix",
+    "final fix report",
+    "independent scoped task13 fix1 re-review",
+    "services S1-S3",
+    "monitoring M1-M3",
+    "core14",
+    "core15 real observation/release"
+  ],
+  "tests_not_run_for_handoff": true
+}

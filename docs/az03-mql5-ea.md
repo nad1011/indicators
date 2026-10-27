@@ -105,8 +105,29 @@ capabilities or fixture journals into production.
   rebuilt. Interior corruption fails closed. Publication before journal ack
   is checked by immutable identity and does not append a duplicate.
 - `snapshot.json` is accepted only with matching `snapshot.commit.json`:
-  schema1, same sequence and SHA256 of exact UTF8 payload bytes. Readers must
-  reject a half-write, mismatched sequence/checksum or stale heartbeat.
+  schema1, the same execution `sequence`, `owner_generation`,
+  `publication_sequence`, and SHA256 of exact UTF8 payload bytes. Each
+  publication attempt increases `publication_sequence`; ownership restart
+  increases `owner_generation` and may reset the publication counter. The
+  body includes `published_uptime_msc`, a local monotonic observation, not
+  certified UTC. Readers retain the last accepted pair and reject a half-write,
+  mixed identity/checksum, publication replay/regression, journal rollback,
+  binding change or same-generation uptime regression. More than 10 seconds
+  without publication identity progress is stale, measured by the reader's
+  monotonic receipt time; repeated reads do not refresh that deadline.
+
+Timer keeps the owner heartbeat and fresh component observation times outside
+the execution journal. Idle publication does not append complete execution
+state. Actual control, feed/bar/revision, management, event and acknowledgement
+transitions still commit before publication; no history is compacted or dropped.
+
+Each bot/manual management phase and confirmed manual adoption consumes its
+exact independently reconciled executor snapshot and derives processing time
+from that receipt. A new observation uptime does not replace that receipt.
+Reconciliation runs again between phases; executor amendment paths retain fresh
+native samples, complete broker proof and the original 15-second rejection and
+clock deadlines at the send boundary. Full consent, selection, policy and
+60-second confirmation checks still apply.
 
 Snapshots include string native IDs, binding/build/reference, requested and
 effective mode, component readiness, source-close clocks, processing/startup

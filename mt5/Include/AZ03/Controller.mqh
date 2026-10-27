@@ -62,9 +62,9 @@ private:
          int n=ArraySize(m_status_events); ArrayResize(m_status_events,n+1); m_status_events[n]=event; m_status_changed=true;
       }
    }
-   bool FlushStatus(AZError &error,const bool heartbeat=false)
+   bool FlushStatus(AZError &error)
    {
-      if(!m_status_changed && !heartbeat) return true;
+      if(!m_status_changed) return true;
       AZState next=m_state.value; ArrayResize(next.components,ArraySize(m_health.components));
       for(int i=0;i<ArraySize(next.components);i++) next.components[i]=m_health.components[i];
       for(int i=0;i<ArraySize(m_status_events);i++) if(!AZQueueEvent(next,m_status_events[i],error)) return false;
@@ -79,6 +79,30 @@ private:
          if(!AZQueueEvent(next,event,error)) return false; changed=true;
       }
       return !changed || Commit(next,error);
+   }
+   bool PreflightConfiguration(AZState &candidate,AZError &error)
+   {
+      AZLocalConfiguration c=candidate.controls.configuration;
+      if(ArraySize(c.economics)==0 || c.economics[0].symbol!=c.binding.symbol)
+         return AZFail(error,"configuration_economics","first policy must identify the exact primary strategy symbol");
+      for(int i=0;i<ArraySize(c.economics);i++)
+      {
+         AZBinding expected=c.binding; expected.symbol=c.economics[i].symbol;
+         if(!AZEconomicsValid(c.economics[i],m_account.server_epoch) || !MathIsValidNumber(c.economics[i].spec.volume_max) ||
+            !AZBindingSame(c.economics[i].spec.envelope.binding,expected))
+            return AZFail(error,"configuration_economics","every policy requires complete current bound economics");
+         for(int j=0;j<i;j++) if(c.economics[j].symbol==c.economics[i].symbol)
+            return AZFail(error,"configuration_economics","duplicate symbol policy is ambiguous");
+      }
+      // Configure only local staged consumers. A rejected proposal cannot reset
+      // the functioning feed, strategy or native adapter.
+      CAZNativeBroker broker; CAZFeed feed; CAZStrategy strategy;
+      if(m_broker==GetPointer(m_native_broker) && !broker.Configure(c.binding,c.economics,c.anchor,error)) return false;
+      if(!feed.Configure(c.binding.symbol,c.clock,m_rates,error) || !strategy.Init(c.economics[0].spec,c.clock,error)) return false;
+      if(candidate.strategy.configured)
+         return feed.Restore(candidate,error) && strategy.Restore(candidate,error);
+      feed.Checkpoint(candidate);
+      return strategy.Save(candidate,error) && feed.Restore(candidate,error) && strategy.Restore(candidate,error);
    }
    bool ConfigureRuntime(AZError &error)
    {
@@ -163,8 +187,9 @@ private:
       m_health.effective_mode=EffectiveLive() ? "Live" : "Observe"; m_health.release_ready=EffectiveLive();
       return ready;
    }
-   bool Reconcile(AZError &error)
+   bool Reconcile(AZError &error,bool &fresh_receipt)
    {
+      fresh_receipt=false; long prior=m_executor.ReconciliationSequence();
       // Historical mapping remains usable for read-only broker-event lineage.
       // Missing current proof forces Observe, including automatic TP correction.
       AZReadiness readonly=m_ready; readonly.clock=m_state.value.controls.configuration.clock;
@@ -173,9 +198,11 @@ private:
       AZEvent events[]; bool ok=m_executor.Reconcile((datetime)0,events,error);
       // Events are already durable even if a later readiness/target check fails.
       AZError sample; AZAccountSnapshot actual;
-      if(m_executor.LastReconciled(actual,sample)) { m_account=actual; m_telemetry.SetAccount(m_account); }
+      if(m_executor.ReconciliationSequence()>prior && m_executor.LastReconciled(actual,sample))
+      { fresh_receipt=true; m_account=actual; m_health.server_epoch=actual.server_epoch; m_telemetry.SetAccount(m_account); }
       AZError ready_error; RefreshReadiness(ready_error); return ok;
    }
+   bool Reconcile(AZError &error) { bool fresh=false; return Reconcile(error,fresh); }
    bool CaptureFeed(AZError &error)
    {
       if(ArraySize(m_state.value.controller.pending_m5)>0) return true;
@@ -184,7 +211,10 @@ private:
       AZState next=m_state.value; m_feed.Checkpoint(next);
       ArrayResize(next.controller.pending_m5,ArraySize(five)); for(int i=0;i<ArraySize(five);i++) next.controller.pending_m5[i]=five[i];
       ArrayResize(next.controller.pending_h1,ArraySize(hour)); for(int i=0;i<ArraySize(hour);i++) next.controller.pending_h1[i]=hour[i];
-      string before,after; if(!AZExecutionStateDigest(next,after) || !AZExecutionStateDigest(m_state.value,before)) return false;
+      // A fresh observation epoch alone is volatile. Compare without that one
+      // timestamp, then commit the complete original checkpoint for real changes.
+      AZState comparison=next; comparison.feed.last_server_epoch=m_state.value.feed.last_server_epoch;
+      string before,after; if(!AZExecutionStateDigest(comparison,after) || !AZExecutionStateDigest(m_state.value,before)) return false;
       if(before!=after && !Commit(next,error)) return false;
       return ok;
    }
@@ -270,22 +300,26 @@ private:
       if(m_state.value.controller.startup_server==0) { AZState next=m_state.value; next.controller.startup_server=a.server_epoch; if(!Commit(next,error)) return false; }
       CaptureFeed(error); if(m_poisoned) return false;
       for(int work=0;work<8 && ArraySize(m_state.value.controller.pending_m5)>0;work++) if(!Step(error)) { m_poisoned=true; return false; }
-      AZError reconciled; bool settled=Reconcile(reconciled);
+      AZError reconciled; bool phase_receipt=false; bool settled=Reconcile(reconciled,phase_receipt);
       Status("reconciliation","entry_and_management",settled ? "ready" : "waiting",settled ? "native_order_deal_proof" : reconciled.code,"retry complete anchored broker history; never resend unknown");
       AZError readiness; bool ready=RefreshReadiness(readiness);
       Status("calendar","entry_and_relevant_be",StringLen(m_ready.calendar.id)>0 ? "ready" : "waiting",StringLen(m_ready.calendar.id)>0 ? m_ready.calendar.id : "calendar_absent_or_stale","independent native service must publish fresh committed coverage");
       Status("baseline","entry",StringLen(m_ready.daily.id)>0 ? "ready" : "waiting",StringLen(m_ready.daily.id)>0 ? m_ready.daily.id : "daily_baseline_missing_or_expired","confirm same-account/day official evidence against complete ledger");
       Status("release","entry_and_management",EffectiveLive() ? "ready" : "waiting",EffectiveLive() ? m_activation.id : "observe_release_pending","later reviewed cutover/release producer required; native Live request alone grants no permission");
-      if(ready && EffectiveLive() && m_feed_ready && ArraySize(m_state.value.controller.pending_m5)==0 &&
+      if(phase_receipt && ready && EffectiveLive() && m_feed_ready && ArraySize(m_state.value.controller.pending_m5)==0 &&
          ArraySize(m_state.value.feed.m5)>0 && m_state.value.feed.m5[ArraySize(m_state.value.feed.m5)-1].server_close>m_state.value.controller.startup_server)
       {
-         AZEvent events[]; AZError bot_error; bool bot=m_bot.Process(m_state.value.feed.m5,(datetime)utc,events,bot_error);
+         AZEvent events[]; AZError bot_error; bool bot=m_bot.ProcessReconciled(m_state.value.feed.m5,m_account,events,bot_error);
          if(!PersistManagementBlocks(events,error)) return false;
          Status("bot_be","bot_be",bot ? "ready" : bot_error.code=="management_waits_reconciliation" ? "waiting" : "blocked",bot ? "native_management" : bot_error.code,"reconcile; repair only affected target proof; retain original policy and sent tokens");
          // A false result may follow a successful send. Always reconcile and
          // consume the shared root before the independent manual phase.
-         AZError between; Reconcile(between); AZError fresh; RefreshReadiness(fresh);
-         AZError manual_error; bool manual=m_manual.Process(m_state.value.feed.m5,(datetime)utc,events,manual_error);
+         AZError between; bool manual_receipt=false; bool between_settled=Reconcile(between,manual_receipt);
+         Status("reconciliation","entry_and_management",between_settled ? "ready" : "waiting",between_settled ? "native_order_deal_proof" : between.code,"retry complete anchored broker history; never resend unknown");
+         AZError fresh; bool manual_ready=RefreshReadiness(fresh) && manual_receipt;
+         AZError manual_error; bool manual=false; ArrayResize(events,0);
+         if(manual_ready) manual=m_manual.ProcessReconciled(m_state.value.feed.m5,m_account,events,manual_error);
+         else if(StringLen(between.code)>0) manual_error=between; else manual_error=fresh;
          if(!PersistManagementBlocks(events,error)) return false;
          Status("manual_be","manual_be",manual ? "ready" : manual_error.code=="management_waits_reconciliation" ? "waiting" : "blocked",manual ? "explicit_consent_management" : manual_error.code,"reconcile exact consent tuple; preserve server protection on release");
          AZError final_reconcile; Reconcile(final_reconcile);
@@ -372,6 +406,7 @@ public:
             next.controller.service_config_id=c.id; next.controller.service_config_version=c.version;
          }
          c.confirmed=true; next.controls.configuration=c;
+         if(!PreflightConfiguration(next,error)) return false;
       }
       else if(request.action=="baseline")
       {
@@ -383,13 +418,20 @@ public:
       }
       else if(request.action=="adopt")
       {
-         AZError reconciled; Reconcile(reconciled); AZError ready; RefreshReadiness(ready);
+         AZError reconciled; bool fresh_receipt=false; bool settled=Reconcile(reconciled,fresh_receipt);
+         if(!fresh_receipt) { error=reconciled; return false; }
+         AZError ready; if(!RefreshReadiness(ready)) { error=ready; return false; }
+         if(!settled)
+         {
+            Status("reconciliation","entry_and_management","waiting",reconciled.code,"current native receipt retained; refresh independent readiness without discarding target errors");
+            if(!FlushStatus(error) || !RefreshReadiness(ready)) { if(StringLen(ready.code)>0) error=ready; return false; }
+         }
          AZManualConsent c=request.consent; AZBEPolicy configured=m_state.value.controls.configuration.be_policy;
          if(c.be_policy.id!=configured.id || c.be_policy.version!=configured.version || c.be_policy.source_id!=configured.source_id ||
             !c.be_policy.reserve_per_lot.present || !configured.reserve_per_lot.present || c.be_policy.reserve_per_lot.value!=configured.reserve_per_lot.value)
             return AZFail(error,"manual_policy_confirmation","confirm exact current versioned configured reserve; never infer from entry lots");
          c.confirmed=true; c.confirmed_server=request.confirmed_server; c.expires_server=request.expires_server;
-         return m_manual.Adopt(c,error);
+         return m_manual.AdoptReconciled(c,m_account,error);
       }
       else if(request.action=="release") return m_manual.Release(request.consent_id,error);
       else return AZFail(error,"control_action","unsupported local action");
@@ -440,7 +482,7 @@ public:
          if(!Commit(next,error)) return false;
       }
       Status("telemetry","monitoring",published ? "ready" : "waiting",published ? "local_committed_prefix" : publication.code,"retry local publication from durable pending prefix; trade proof remains in journal");
-      if(!FlushStatus(error,true) || !m_telemetry.Publish(m_state.value,m_health,error)) return false;
+      if(!FlushStatus(error) || !m_telemetry.Publish(m_state.value,m_health,error)) return false;
       m_panel.Render(m_state.value,m_health); return ok;
    }
    void TradeChanged() { m_trade_dirty=true; }

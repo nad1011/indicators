@@ -10,7 +10,7 @@ class CAZExecutor
 {
 private:
    IAZBroker *m_broker; CAZJournal *m_journal; CAZMutableState *m_state;
-   AZReadiness m_ready; AZBEPolicy m_be_policy; AZAccountSnapshot m_reconciled; long m_from; bool m_busy;
+   AZReadiness m_ready; AZBEPolicy m_be_policy; AZAccountSnapshot m_reconciled; long m_from,m_reconciliation_sequence; bool m_busy;
    bool Commit(AZState &next,AZError &error)
    {
       // Requests and outcomes are part of the same transaction as their phase.
@@ -344,9 +344,10 @@ private:
    }
 public:
    CAZExecutor(IAZBroker *broker,CAZJournal *journal,CAZMutableState *state)
-   { m_broker=broker; m_journal=journal; m_state=state; m_from=0; m_busy=false; }
+   { m_broker=broker; m_journal=journal; m_state=state; m_from=0; m_reconciliation_sequence=0; m_busy=false; }
    void SetReadiness(const AZReadiness &ready,const long history_from) { m_ready=ready; m_from=history_from; }
    void SetBEPolicy(const AZBEPolicy &policy) { m_be_policy=policy; }
+   long ReconciliationSequence() { return m_reconciliation_sequence; }
    bool LastReconciled(AZAccountSnapshot &snapshot,AZError &error)
    {
       if(!m_reconciled.complete || !AZBindingSame(m_reconciled.envelope.binding,m_state.value.envelope.binding))
@@ -512,7 +513,10 @@ public:
       }
       if(!AZStateEqualInternal(next,m_state.value)) { if(!Commit(next,error)) return false; }
       ArrayResize(events,ArraySize(pending)); for(int i=0;i<ArraySize(pending);i++) events[i]=pending[i];
-      m_reconciled=a;
+      // Volatile receipt progress is separate from later readiness/target work.
+      // No early/partial history or failed durable reconciliation advances it.
+      if(m_reconciliation_sequence==LONG_MAX) return AZFail(error,"execution_receipt_exhausted","restart required before further phase receipts");
+      m_reconciled=a; m_reconciliation_sequence++;
       if(Unresolved()) return AZFail(error,"execution_unknown","unresolved entry/amendment reserves exposure; no resend");
       if(!Rebind(a,"","",0,error)) return false;
       // Correct fixed TP from proven actual fill; no SL, volume or close fallback.

@@ -99,8 +99,12 @@ def test_service_status_requires_bound_versioned_clock_and_calendar_evidence():
 def test_snapshot_reader_rejects_half_write_checksum_and_sequence_mix():
     from az03_native.contracts import read_committed_snapshot
 
-    payload = b'{"schema":1,"sequence":7,"binding":{"login":"9007199254740993"}}'
-    marker = {"schema": 1, "sequence": 7, "sha256": hashlib.sha256(payload).hexdigest()}
+    payload = (
+        b'{"schema":1,"sequence":7,"owner_generation":2,"publication_sequence":1,'
+        b'"published_uptime_msc":100,"binding":{"login":"9007199254740993"}}'
+    )
+    marker = {"schema": 1, "sequence": 7, "owner_generation": 2,
+              "publication_sequence": 1, "sha256": hashlib.sha256(payload).hexdigest()}
     assert read_committed_snapshot(payload, marker)["binding"]["login"] == "9007199254740993"
     for body, commit in (
         (payload[:-1], marker),
@@ -134,6 +138,55 @@ def test_ready_service_clock_requires_its_own_versioned_bound_acquisition_proof(
             validate_record(
                 {key: value for key, value in record.items() if key != field}, "service_snapshot"
             )
+
+
+def test_snapshot_publication_identity_is_distinct_from_execution_sequence():
+    from az03_native.contracts import read_committed_snapshot
+
+    body = {"schema": 1, "sequence": 7, "owner_generation": 3,
+            "publication_sequence": 12, "published_uptime_msc": 12345}
+    payload = json.dumps(body).encode()
+    marker = {"schema": 1, "sequence": 7, "owner_generation": 3,
+              "publication_sequence": 12, "sha256": hashlib.sha256(payload).hexdigest()}
+    assert read_committed_snapshot(payload, marker) == body
+    for field in ("owner_generation", "publication_sequence"):
+        with pytest.raises(ValueError):
+            read_committed_snapshot(payload, {**marker, field: marker[field] + 1})
+        with pytest.raises(ValueError):
+            read_committed_snapshot(payload, {k: v for k, v in marker.items() if k != field})
+    for prior in (
+        body,
+        {**body, "owner_generation": 4},
+        {**body, "publication_sequence": 13},
+        {**body, "publication_sequence": 11, "sequence": 8},
+        {**body, "publication_sequence": 11, "binding": {"symbol": "other"}},
+        {**body, "publication_sequence": 11, "published_uptime_msc": 12346},
+    ):
+        with pytest.raises(ValueError):
+            read_committed_snapshot(payload, marker, previous=prior)
+    assert read_committed_snapshot(
+        payload, marker, previous={**body, "publication_sequence": 11}
+    ) == body
+    assert read_committed_snapshot(
+        payload, marker, previous={**body, "owner_generation": 2, "publication_sequence": 99}
+    ) == body
+
+
+def test_complete_controller_checkpoint_contract_includes_durable_service_floor():
+    from az03_native.contracts import SCHEMA, _validate
+
+    definitions = json.loads(SCHEMA.read_text())["$defs"]
+    checkpoint = {"pending_m5": [], "pending_h1": [], "startup_server": 100,
+                  "last_strategy_close": 0, "service_sequence": 4,
+                  "service_digest": "a" * 64, "service_config_id": "config",
+                  "service_config_version": "v1"}
+    _validate(checkpoint, definitions["controller_checkpoint"], definitions, "checkpoint")
+    for field in (
+        "service_sequence", "service_digest", "service_config_id", "service_config_version"
+    ):
+        with pytest.raises(ValueError):
+            _validate({k: v for k, v in checkpoint.items() if k != field},
+                      definitions["controller_checkpoint"], definitions, "checkpoint")
 
 
 def test_entry_result_wire_retains_ambiguous_native_receipt():
@@ -198,7 +251,9 @@ def test_operational_and_sltp_observation_events_cannot_claim_native_deals():
 
 def assert_literal_controller_evidence(evidence):
     """Check retained native disk bytes without the production codec or reader."""
-    from az03_native.contracts import validate_record
+    from az03_native.contracts import SCHEMA, _validate, validate_record
+
+    definitions = json.loads(SCHEMA.read_text())["$defs"]
 
     cases = json.loads(Path(evidence["artifacts"]["summary"]["path"]).read_text())["cases"]
     assert cases["startup_backfill"]["send_count"] == 0
@@ -213,6 +268,9 @@ def assert_literal_controller_evidence(evidence):
             continue
         states = read_literal_native_journal(path)
         state = states[-1]
+        if not state["controller"]["pending_m5"] and not state["controller"]["pending_h1"]:
+            _validate(state["controller"], definitions["controller_checkpoint"],
+                      definitions, "checkpoint")
         journals[state["envelope"]["binding"]["magic"]] = states
         events = {}
         prior_controller = None
@@ -259,8 +317,12 @@ def assert_literal_controller_evidence(evidence):
             assert marker == {
                 "schema": 1,
                 "sequence": body["sequence"],
+                "owner_generation": body["owner_generation"],
+                "publication_sequence": body["publication_sequence"],
                 "sha256": hashlib.sha256(raw).hexdigest(),
             }
+            assert body["owner_generation"] > 0 and body["publication_sequence"] > 0
+            assert body["published_uptime_msc"] >= 0
             risk = body["account_risk"]
             if not risk["baseline_current"]:
                 assert all(
@@ -303,6 +365,22 @@ def assert_literal_controller_evidence(evidence):
         assert len(saved["attempts"]) == 1 and saved["intents"][0]["status"] == "cancelled"
         assert not saved["intents"][0]["result_seen"]
     assert journals["9718"][-1]["controls"]["pause_entries"]
+    for magic in ("9740", "9741", "9742"):
+        for saved in journals[magic]:
+            config = saved["controls"]["configuration"]
+            if config["confirmed"]:
+                assert config["clock"]["ny_rows"]
+                assert config["economics"][0]["spec"]["tick_size"] > 0
+                assert config["economics"][0]["spec"]["volume_step"] > 0
+    for magic in ("9744", "9745"):
+        saved = journals[magic][-1]
+        assert len(saved["positions"]) == 1 and saved["positions"][0]["current_stop"] == 1010
+        assert saved["positions"][0]["initial_stop"] == 950
+        assert len(saved["manual"]) == 2
+        assert saved["manual"][0]["status"] == "be_set"
+        assert saved["manual"][0]["consent"]["original_atr"] == 4
+        assert saved["manual"][0]["consent"]["target"] == 1234
+        assert saved["manual"][1]["status"] == "released"
 
 
 @pytest.mark.skipif(

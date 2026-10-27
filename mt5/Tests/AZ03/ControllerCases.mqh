@@ -20,10 +20,12 @@ public:
 class CAZControllerPublicationFile : public CAZTelemetryFile
 {
 public:
-   bool fail_marker;
-   CAZControllerPublicationFile() { fail_marker=false; }
+   bool fail_marker,fail_snapshot_marker;
+   CAZControllerPublicationFile() { fail_marker=false; fail_snapshot_marker=false; }
    virtual bool Write(const string name,const string text)
-   { if(fail_marker && StringFind(name,".commit.tmp")>=0) { fail_marker=false; return false; } return CAZTelemetryFile::Write(name,text); }
+   { if(fail_marker && StringFind(name,".commit.tmp")>=0) { fail_marker=false; return false; }
+     if(fail_snapshot_marker && StringFind(name,"snapshot.commit.json.tmp")>=0) { fail_snapshot_marker=false; return false; }
+     return CAZTelemetryFile::Write(name,text); }
 };
 class CAZControllerReceiptBroker : public CAZExecutionBroker
 {
@@ -115,11 +117,18 @@ void AZControllerPublicationCases()
    AZAssert(shared.value.event_sequence==sequence && ArraySize(shared.value.pending_events)==0,"duplicate_native_callback_after_ack_no_publication");
    AZAssert(file.Append(directory+"events.jsonl","{partial"),"inject_partial_event_tail");
    CAZTelemetry tail;
-   AZAssert(tail.Configure(AZStateRoot(),shared.value.envelope.binding,GetPointer(shared),GetPointer(owner),az_controller_build,az_controller_reference,error) && file.Read(directory+"events.jsonl",duplicate) && duplicate==original,"partial_tail_preserved_and_proven_prefix_rebuilt");
+   AZAssert(tail.Configure(AZStateRoot(),shared.value.envelope.binding,GetPointer(shared),GetPointer(owner),az_controller_build,az_controller_reference,error,GetPointer(file)) && file.Read(directory+"events.jsonl",duplicate) && duplicate==original,"partial_tail_preserved_and_proven_prefix_rebuilt");
    AZHealth health; health.envelope.binding=shared.value.envelope.binding; health.server_epoch=broker.account.server_epoch; tail.SetAccount(broker.account);
    AZAssert(tail.Publish(shared.value,health,error) && file.Read(directory+"snapshot.json",original) && StringFind(original,"\"effective_mode\":\"Observe\"")>=0 && StringFind(original,"\"ticket\":\"1001\"")>=0,"snapshot_string_ids_committed_observe");
    AZAssert(StringFind(original,"\"account_risk\":")>=0 && StringFind(original,"\"aggregate_stop_loss_usd\":364.0")>=0 && StringFind(original,"\"daily_headroom_usd\":null")>=0,"snapshot_exposes_aggregate_risk_and_missing_baseline_headroom");
    string marker; AZAssert(file.Read(directory+"snapshot.commit.json",marker) && StringFind(marker,"\"sha256\":")>=0,"snapshot_has_separate_commit_marker");
+   file.fail_snapshot_marker=true; long journal_sequence=shared.value.journal.sequence; string interrupted,old_marker;
+   AZAssert(!tail.Publish(shared.value,health,error) && error.code=="telemetry_snapshot" && file.Read(directory+"snapshot.json",interrupted) &&
+      file.Read(directory+"snapshot.commit.json",old_marker) && interrupted!=original && old_marker==marker && StringFind(interrupted,"\"publication_sequence\":2,")>=0,
+      "interrupted_snapshot_keeps_detectably_mixed_publication_pair");
+   AZAssert(tail.Publish(shared.value,health,error) && file.Read(directory+"snapshot.commit.json",marker) &&
+      StringFind(marker,"\"publication_sequence\":3,")>=0 && StringFind(marker,"\"owner_generation\":"+IntegerToString(owner.Generation())+",")>=0 &&
+      shared.value.journal.sequence==journal_sequence,"snapshot_retry_advances_publication_without_execution_commit");
    broker.account.positions[0].stop=900; AZSealSnapshot(broker.account,error); executor.Reconcile(now,events,error);
    bool conflict=false; for(int i=0;i<ArraySize(shared.value.pending_events);i++)
       if(shared.value.pending_events[i].event.reason=="execution_protection_changed" && shared.value.pending_events[i].event.ticket=="1001") conflict=true;
@@ -472,16 +481,220 @@ void AZControllerLifecycleCases()
    AZAssert(state.controls.pause_entries && state.controls.requested_mode=="Live" && health.effective_mode=="Live","pause_preserves_effective_live_management");
    request.action="Observe"; AZAssert(controller.Stage(request,error) && controller.Confirm(error),"native_observe_confirmation"); controller.Health(health);
    AZAssert(health.effective_mode=="Observe" && broker.sends==0,"observe_stops_all_requests");
+   for(int i=0;i<4;i++) { controller.TradeChanged(); controller.Timer(error); }
+   AZState idle_before,idle_after; controller.State(idle_before); long idle_size=AZControllerJournalBytes(controller.Directory());
+   for(int i=0;i<3;i++)
+   {
+      broker.account.server_epoch++; broker.account.quote.server_epoch=broker.account.server_epoch; broker.account.positions[0].quote=broker.account.quote;
+      broker.history.until_server=broker.account.server_epoch; AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error);
+      rates.observation.server_epoch++; rates.observation.monotonic_ms+=2000; controller.TradeChanged(); controller.Timer(error);
+   }
+   controller.State(idle_after); controller.Health(health);
+   AZAssert(idle_after.journal.sequence==idle_before.journal.sequence && AZControllerJournalBytes(controller.Directory())==idle_size,
+      "idle_successful_feed_observations_do_not_append_execution_state");
+   bool current_component=false; for(int i=0;i<ArraySize(health.components);i++) if(health.components[i].name=="account" && health.components[i].last_server==broker.account.server_epoch) current_component=true;
+   AZAssert(current_component && idle_after.feed.last_server_epoch==idle_before.feed.last_server_epoch,"idle_volatile_health_advances_without_overwriting_committed_feed");
    controller.State(state); controller.Shutdown();
    CAZController restart; bool restored=restart.Init(AZStateRoot(),b,az_controller_build,az_controller_reference,error,GetPointer(broker),GetPointer(rates),GetPointer(service),false);
    AZAssert(restored,"controller_literal_disk_restart"); AZState restored_state; restart.State(restored_state);
-   AZAssert(restored_state.controls.configuration.id=="native-fixture-config" && restored_state.controller.last_strategy_close==broker.account.server_epoch-5 && restored_state.controls.pause_entries,"controller_controls_and_feed_cursor_recovered");
+   AZAssert(restored_state.controls.configuration.id=="native-fixture-config" && restored_state.controller.last_strategy_close==broker.account.server_epoch-8 && restored_state.controls.pause_entries,"controller_controls_and_feed_cursor_recovered");
    restart.Health(health); AZAssert(health.effective_mode=="Observe" && !health.release_ready,"restart_never_restores_activation_capability");
    az_controller_latency=controller.MaxCallbackMs(); restart.Shutdown();
 }
+long AZControllerJournalBytes(const string directory)
+{ int h=FileOpen(directory+"journal.bin",FILE_COMMON|FILE_READ|FILE_BIN|FILE_SHARE_READ|FILE_SHARE_WRITE); if(h==INVALID_HANDLE) return -1; long size=(long)FileSize(h); FileClose(h); return size; }
+void AZControllerConfigurationFixCases()
+{
+   for(int mode=0;mode<3;mode++)
+   {
+      AZError error; CAZExecutionBroker broker; CAZMutableState unused; AZSetup setup; AZReadiness ready;
+      AZControllerFixture(broker,unused,setup,ready,IntegerToString(9740+mode)); broker.refresh_uptime=true; AZBinding b=unused.value.envelope.binding;
+      CAZFixtureRates rates; AZFixtureSource(rates); rates.fail_read=true; CAZController controller;
+      AZAssert(controller.Init(AZStateRoot(),b,az_controller_build,az_controller_reference,error,GetPointer(broker),GetPointer(rates),NULL,false),"config_preflight_init_"+IntegerToString(mode));
+      AZControlRequest request; request.binding=b; request.action="configuration"; request.configuration=AZControllerConfiguration(broker,b);
+      if(mode==2) AZAssert(controller.Stage(request,error) && controller.Confirm(error),"replacement_has_functioning_prior_configuration");
+      AZState before,after; controller.State(before);
+      if(mode==0) ArrayResize(request.configuration.clock.ny_rows,0);
+      if(mode==1) request.configuration.economics[0].spec.tick_size=0;
+      if(mode==2) request.configuration.economics[0].spec.volume_step=0;
+      bool rejected=controller.Stage(request,error) && !controller.Confirm(error); controller.State(after);
+      bool prior_usable=true; if(mode==2) { controller.TradeChanged(); prior_usable=controller.Tick(error); }
+      AZAssert(rejected && prior_usable && after.journal.sequence==before.journal.sequence && after.controls.configuration.confirmed==before.controls.configuration.confirmed,
+         "invalid_proposal_is_not_committed_"+IntegerToString(mode));
+      request.configuration=AZControllerConfiguration(broker,b);
+      AZAssert(controller.Stage(request,error) && controller.Confirm(error),"invalid_configuration_can_be_corrected_"+IntegerToString(mode));
+      controller.Shutdown(); CAZController restart;
+      AZAssert(restart.Init(AZStateRoot(),b,az_controller_build,az_controller_reference,error,GetPointer(broker),GetPointer(rates),NULL,false),"corrected_configuration_disk_restart_"+IntegerToString(mode)); restart.Shutdown();
+   }
+}
+void AZControllerIdleFixCases()
+{
+   AZError error; CAZExecutionBroker broker; CAZMutableState unused; AZSetup setup; AZReadiness ready;
+   AZControllerFixture(broker,unused,setup,ready,"9743"); broker.refresh_uptime=true; AZBinding b=unused.value.envelope.binding;
+   CAZFixtureRates rates; AZFixtureSource(rates); rates.fail_read=true; CAZController controller;
+   AZAssert(controller.Init(AZStateRoot(),b,az_controller_build,az_controller_reference,error,GetPointer(broker),GetPointer(rates),NULL,false),"idle_controller_init");
+   AZControlRequest request; request.binding=b; request.action="configuration"; request.configuration=AZControllerConfiguration(broker,b);
+   AZAssert(controller.Stage(request,error) && controller.Confirm(error),"idle_controller_configured");
+   for(int i=0;i<4;i++) { controller.TradeChanged(); controller.Timer(error); }
+   AZState before,after; controller.State(before); long size=AZControllerJournalBytes(controller.Directory()); CAZTelemetryFile file; string first,last;
+   file.Read(controller.Directory()+"snapshot.json",first);
+   for(int i=0;i<4;i++)
+   {
+      broker.account.server_epoch++; broker.account.quote.server_epoch=broker.account.server_epoch; broker.history.until_server=broker.account.server_epoch;
+      AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error); controller.TradeChanged(); controller.Timer(error);
+   }
+   controller.State(after); file.Read(controller.Directory()+"snapshot.json",last);
+   AZAssert(after.journal.sequence==before.journal.sequence && AZControllerJournalBytes(controller.Directory())==size,"idle_timer_does_not_append_full_execution_state");
+   AZAssert(first!=last && StringFind(last,"\"publication_sequence\":")>=0 && StringFind(last,"\"owner_generation\":")>=0 && StringFind(last,"\"published_uptime_msc\":")>=0,"idle_snapshot_freshness_is_separate_from_journal_sequence");
+   long generation=controller.OwnerGeneration(); controller.Shutdown(); CAZController restart;
+   AZAssert(restart.Init(AZStateRoot(),b,az_controller_build,az_controller_reference,error,GetPointer(broker),GetPointer(rates),NULL,false) && restart.OwnerGeneration()>generation,"idle_snapshot_restart_has_new_owner_generation");
+   for(int i=0;i<4;i++) { restart.TradeChanged(); restart.Timer(error); }
+   restart.State(before); size=AZControllerJournalBytes(restart.Directory()); restart.TradeChanged(); restart.Timer(error); restart.State(after);
+   AZAssert(before.journal.sequence==after.journal.sequence && AZControllerJournalBytes(restart.Directory())==size,"idle_restart_keeps_execution_journal_stable"); restart.Shutdown();
+}
+class CAZControllerPhaseBroker : public CAZManagementBroker
+{
+public:
+   int remaining_history_advances,phase_sends;
+   CAZControllerPhaseBroker() { remaining_history_advances=0; phase_sends=0; }
+   void Advance()
+   {
+      AZError error; account.server_epoch++; account.quote.server_epoch=account.server_epoch; history.until_server=account.server_epoch;
+      for(int i=0;i<ArraySize(account.positions);i++) account.positions[i].quote.server_epoch=account.server_epoch;
+      AZRiskSealHistory(history); AZSealSnapshot(account,error);
+   }
+   virtual bool History(datetime from,datetime until,AZBrokerHistory &value,AZError &error)
+   {
+      bool ok=CAZManagementBroker::History(from,until,value,error);
+      if(ok && remaining_history_advances>0) { remaining_history_advances--; Advance(); }
+      return ok;
+   }
+   virtual bool Send(const MqlTradeRequest &request,MqlTradeResult &result,AZError &error)
+   {
+      bool ok=CAZManagementBroker::Send(request,result,error);
+      if(request.action==TRADE_ACTION_SLTP) { phase_sends++; Advance(); } return ok;
+   }
+};
+class CAZControllerReceiptProofBroker : public CAZExecutionBroker
+{
+public:
+   bool fail_history,partial_history;
+   CAZControllerReceiptProofBroker() { fail_history=false; partial_history=false; }
+   virtual bool History(datetime from,datetime until,AZBrokerHistory &value,AZError &error)
+   {
+      if(fail_history) return AZFail(error,"fixture_history_unavailable","no complete broker receipt");
+      bool ok=CAZExecutionBroker::History(from,until,value,error); if(partial_history) value.complete=false; return ok;
+   }
+};
+void AZControllerReceiptStageFixCases()
+{
+   AZError error; CAZControllerReceiptProofBroker broker; CAZMutableState shared; AZSetup setup; AZReadiness ready;
+   AZControllerFixture(broker,shared,setup,ready,"9746"); CAZOwnership owner; CAZJournal journal;
+   AZAssert(AZControllerOpen(owner,journal,shared,error),"phase_receipt_controls_owned_journal"); AZControllerReady(broker,shared,owner,ready);
+   CAZExecutor executor(GetPointer(broker),GetPointer(journal),GetPointer(shared)); executor.SetReadiness(ready,broker.history.from_server); AZEvent events[];
+   broker.fail_history=true; AZAccountSnapshot sample;
+   AZAssert(!executor.Reconcile(0,events,error) && executor.ReconciliationSequence()==0 && !executor.LastReconciled(sample,error),"early_history_failure_cannot_create_phase_receipt");
+   broker.fail_history=false; AZReadiness stale=ready; stale.inputs.id=""; executor.SetReadiness(stale,broker.history.from_server);
+   bool late=!executor.Reconcile(0,events,error); string reason=error.code; executor.LastReconciled(sample,error);
+   AZAssert(late && reason=="input_evidence_missing_or_stale" && executor.ReconciliationSequence()==1 && sample.content_digest==broker.account.content_digest,
+      "late_readiness_failure_retains_new_complete_native_receipt");
+   string original=sample.content_digest; broker.account.server_epoch++; broker.account.quote.server_epoch=broker.account.server_epoch;
+   broker.history.until_server=broker.account.server_epoch; AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error);
+   broker.fail_history=true; bool failed=!executor.Reconcile(0,events,error); executor.LastReconciled(sample,error);
+   AZAssert(failed && executor.ReconciliationSequence()==1 && sample.content_digest==original && sample.content_digest!=broker.account.content_digest,
+      "new_history_failure_cannot_requalify_previous_phase_receipt");
+   broker.fail_history=false; broker.partial_history=true; failed=!executor.Reconcile(0,events,error);
+   AZAssert(failed && executor.ReconciliationSequence()==1,"partial_history_cannot_advance_phase_receipt");
+   broker.partial_history=false; AZControllerReady(broker,shared,owner,ready); executor.SetReadiness(ready,broker.history.from_server);
+   bool recovered=executor.Reconcile(0,events,error); executor.LastReconciled(sample,error);
+   AZAssert(recovered && executor.ReconciliationSequence()==2 && sample.content_digest==broker.account.content_digest,"fresh_complete_history_recovers_phase_receipt");
+   AZAccountSnapshot invented=sample; invented.equity+=1; AZSealSnapshot(invented,error); AZReadiness forged=ready; forged.reconciliation.snapshot_digest=invented.content_digest;
+   datetime utc=0; AZAssert(!AZManagementPhaseSnapshot(GetPointer(executor),GetPointer(shared),forged,invented,utc,error) && error.code=="management_phase_unreconciled" && broker.sends==0,
+      "material_change_cannot_be_normalized_into_phase_receipt");
+   journal.Close(); owner.Release(error);
+}
+void AZControllerManagementFixCases()
+{
+   for(int order=0;order<2;order++)
+   {
+      AZError error; CAZControllerPhaseBroker broker; CAZMutableState shared; AZSetup setup; AZReadiness ready;
+      AZControllerFixture(broker,shared,setup,ready,IntegerToString(9744+order)); AZBinding b=shared.value.envelope.binding;
+      long opened=AZH1Epoch(setup.inversion_time),close=opened+2100; broker.account.server_epoch=opened; broker.account.quote.server_epoch=opened; broker.history.until_server=opened;
+      ready.clock=AZFixtureClock(); ready.clock.envelope.binding=b; shared.value.feed.map_id=ready.clock.id; shared.value.feed.map_version=ready.clock.map_version;
+      shared.value.feed.m5[0].server_close=opened; shared.value.feed.m5[0].server_open=opened-300; ready.inputs.map_id=ready.clock.id; ready.inputs.map_version=ready.clock.map_version;
+      ready.inputs.completed_server=opened; AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error);
+      CAZOwnership owner; CAZJournal journal; bool seeded=AZControllerOpen(owner,journal,shared,error); broker.shared=GetPointer(shared); broker.journal=GetPointer(journal); broker.auto_fill=true;
+      AZControllerReady(broker,shared,owner,ready); CAZExecutor executor(GetPointer(broker),GetPointer(journal),GetPointer(shared)); executor.SetReadiness(ready,broker.history.from_server); executor.SetBEPolicy(AZManagementPolicy(b));
+      AZDecision decision; seeded=seeded && executor.Enter(setup,(datetime)opened,decision,error); AZEvent events[]; seeded=seeded && executor.Reconcile((datetime)opened,events,error);
+      AZBrokerPosition p; p.ticket="3000"; p.identifier="4000"; p.magic="0"; p.symbol="NAS100"; p.direction="long"; p.lots=2; p.entry=1000; p.stop=995; p.target=1234; p.opened_server=opened-3600;
+      p.quote=broker.account.quote; p.spec=broker.account.economics[0].spec; p.quote_ready=true; p.spec_ready=true; p.valuation_ready=true;
+      int n=ArraySize(broker.account.positions); ArrayResize(broker.account.positions,n+1); broker.account.positions[n]=p;
+      AZBar adoption[]; AZManagementBars(adoption,15,opened,false); ArrayResize(shared.value.feed.m5,15); for(int i=0;i<15;i++) shared.value.feed.m5[i]=adoption[i];
+      AZManagementReady(broker,shared,ready,owner.Generation()); executor.SetReadiness(ready,broker.history.from_server); CAZManualBE manual(GetPointer(broker),GetPointer(journal),GetPointer(shared),GetPointer(executor)); manual.SetReadiness(ready);
+      AZManualConsent consent; consent.envelope.binding=b; consent.id="phase-consent"; consent.ticket="3000"; consent.identifier="4000"; consent.magic="0"; consent.symbol="NAS100"; consent.direction="long";
+      consent.lots=2; consent.entry=1000; consent.current_stop=995; consent.target=1234; consent.initial_stop=990; consent.original_atr=4; consent.original_tick_size=0.01;
+      consent.confirmed=true; consent.confirmed_server=opened; consent.expires_server=opened+60; consent.be_policy=AZManagementPolicy(b); seeded=seeded && manual.Adopt(consent,error);
+      p.ticket="3002"; p.identifier="4002"; n=ArraySize(broker.account.positions); ArrayResize(broker.account.positions,n+1); broker.account.positions[n]=p;
+      if(order==1) { AZBrokerPosition swap=broker.account.positions[0]; broker.account.positions[0]=broker.account.positions[1]; broker.account.positions[1]=swap; }
+      CAZFixtureRates rates; AZFixtureSource(rates); rates.observation.server_epoch=close-1;
+      for(int i=0;i<=200;i++) { AZFixtureBar(rates.five[i],close-(201-i)*300,300); rates.five[i].envelope.binding.symbol="NAS100"; }
+      long hour=(close-1)/3600*3600; for(int i=0;i<=100;i++) { AZFixtureBar(rates.hour[i],hour-(100-i)*3600,3600); rates.hour[i].envelope.binding.symbol="NAS100"; }
+      AZBar rejection[]; AZManagementBars(rejection,7,close,true);
+      for(int i=0;i<7;i++) { rejection[i].envelope.binding.symbol="NAS100"; rejection[i].open+=90; rejection[i].high+=90; rejection[i].low+=90; rejection[i].close+=90; rates.five[194+i]=rejection[i]; }
+      CAZFeed feed; AZHealth health; AZBar five[],hours[]; seeded=seeded && feed.Configure("NAS100",ready.clock,GetPointer(rates),error) && AZFixtureReady(feed,rates,five,hours,health,error);
+      CAZStrategy strategy; seeded=seeded && strategy.Init(broker.account.economics[0].spec,ready.clock,error); int used=0;
+      for(int i=0;seeded && i<ArraySize(five);i++)
+      {
+         AZBar known[]; while(used<ArraySize(hours) && hours[used].server_close<=five[i].server_close) { int count=ArraySize(known); ArrayResize(known,count+1); known[count]=hours[used++]; }
+         AZDecision decisions[]; AZSetup setups[]; seeded=strategy.Step(five[i],known,decisions,setups,error);
+      }
+      feed.Checkpoint(shared.value); seeded=seeded && strategy.Save(shared.value,error);
+      broker.account.server_epoch=close-1; broker.account.quote.server_epoch=close-1; broker.history.until_server=close-1; AZRiskSealHistory(broker.history);
+      for(int i=0;i<ArraySize(broker.account.positions);i++) broker.account.positions[i].quote=broker.account.quote;
+      shared.value.controls.configuration=AZControllerConfiguration(broker,b); shared.value.controls.configuration.confirmed=true; shared.value.controls.requested_mode="Live";
+      shared.value.controller.service_config_id=shared.value.controls.configuration.id; shared.value.controller.service_config_version="v1"; shared.value.controller.last_strategy_close=close-300;
+      AZState next=shared.value; seeded=seeded && AZManagementCommit(GetPointer(journal),GetPointer(shared),next,error); journal.Close(); owner.Release(error);
+      AZAssert(seeded,"phase_fixture_has_real_feed_strategy_bot_and_manual_evidence_"+IntegerToString(order)); if(!seeded) { Print("phase seed: ",error.code," ",error.message); continue; }
+      broker.refresh_uptime=true; CAZControllerService service; service.absent=false; service.value.binding=b; service.value.id="phase-service"; service.value.sequence=1;
+      service.value.produced_server=close-1; service.value.expires_server=close+599; service.value.calendar_status="ready"; service.value.calendar=ready.calendar; AZControllerClockProof(service.value,b,close-1);
+      CAZController controller; bool started=controller.Init(AZStateRoot(),b,az_controller_build,az_controller_reference,error,GetPointer(broker),GetPointer(rates),GetPointer(service),false);
+      AZActivationCapability capability; capability.binding=b; capability.id="phase-fixture-release"; capability.evidence_id="runner-fixture-only"; capability.config_id="native-fixture-config"; capability.config_version="v1";
+      capability.build_hash=az_controller_build; capability.reference_hash=az_controller_reference; capability.owner_generation=controller.OwnerGeneration(); capability.expires_server=close+60; capability.verified=true;
+      started=started && controller.InstallActivationEvidence(capability,error); controller.TradeChanged(); controller.Timer(error); rates.observation.monotonic_ms+=2000; controller.TradeChanged(); controller.Tick(error);
+      AZControlRequest adoption_request; adoption_request.binding=b; adoption_request.action="adopt"; adoption_request.consent=consent;
+      adoption_request.consent.id="controller-phase-consent"; adoption_request.consent.ticket="3002"; adoption_request.consent.identifier="4002";
+      // Nine flat bars followed by six shifted bars: eight2-point true ranges,
+      // one1009.5-point jump, then five8-point ranges; freeze the exact ATR14.
+      adoption_request.consent.original_atr=1065.5/14;
+      AZAssert(controller.Stage(adoption_request,error) && controller.Confirm(error),"controller_adopts_exact_consent_across_fresh_uptime_"+IntegerToString(order));
+      AZControlRequest stale=adoption_request; stale.confirmed=true; stale.confirmed_server=broker.account.server_epoch-61; stale.expires_server=stale.confirmed_server+60;
+      AZState consent_before,consent_after; controller.State(consent_before); bool expired=!controller.Apply(stale,error); controller.State(consent_after);
+      AZAssert(expired && error.code=="control_unconfirmed_or_expired" && consent_after.journal.sequence==consent_before.journal.sequence,
+         "controller_rejects_stale_consent_without_adoption_"+IntegerToString(order));
+      AZControlRequest changed=adoption_request; changed.consent.id="changed-controller-consent"; changed.consent.entry=1001;
+      bool refused=controller.Stage(changed,error) && !controller.Confirm(error); controller.State(consent_after);
+      AZAssert(refused && error.code=="manual_position_changed" && ArraySize(consent_after.manual)==2,
+         "controller_rejects_changed_manual_selection_"+IntegerToString(order));
+      adoption_request.action="release"; adoption_request.consent_id="controller-phase-consent";
+      AZAssert(controller.Stage(adoption_request,error) && controller.Confirm(error),"controller_releases_only_new_consent_before_rejection_"+IntegerToString(order));
+      broker.account.server_epoch=close; broker.account.quote.server_epoch=close; broker.account.quote.bid=1108; broker.account.quote.ask=1109; broker.history.until_server=close;
+      for(int i=0;i<ArraySize(broker.account.positions);i++) broker.account.positions[i].quote=broker.account.quote;
+      AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error); rates.observation.server_epoch=close+1; rates.observation.monotonic_ms+=2000;
+      int developing=ArraySize(rates.five); ArrayResize(rates.five,developing+1); AZFixtureBar(rates.five[developing],close,300); rates.five[developing].envelope.binding.symbol="NAS100";
+      controller.TradeChanged(); controller.Tick(error); rates.observation.monotonic_ms+=2000; broker.remaining_history_advances=2; controller.TradeChanged(); bool driven=controller.Tick(error);
+      AZState result; controller.State(result);
+      bool phases=false; for(int i=0;i<ArraySize(result.components);i++) if(result.components[i].name=="manual_be") phases=true;
+      Print("phase diagnostic order=",order," ready=",phases," started=",started," driven=",driven," sends=",broker.phase_sends," code=",error.code);
+      AZAssert(phases && result.feed.m5[ArraySize(result.feed.m5)-1].server_close==close,"completed_rejection_reaches_controller_management_phases_"+IntegerToString(order));
+      AZAssert(started && driven && broker.phase_sends==2 && broker.ProtectionSends("1001")==1 && broker.ProtectionSends("3000")==1,"controller_manages_both_phases_across_advancing_native_observations_"+IntegerToString(order));
+      AZAssert(ArraySize(result.positions)==1 && result.positions[0].current_stop==1010 && result.positions[0].initial_stop==950 && result.positions[0].original_atr==4 &&
+         ArraySize(result.manual)==2 && result.manual[0].status=="be_set" && result.manual[0].consent.target==1234 && result.manual[0].consent.original_atr==4 && result.manual[1].status=="released",
+         "phase_progress_retains_independent_original_risk_and_manual_consent_"+IntegerToString(order)); controller.Shutdown();
+   }
+}
 string AZControllerCases()
 {
-   int before=az_failures; AZControllerPublicationCases(); AZControllerHistoryOnlyCases(); AZControllerManualConfirmationCases(); AZControllerNoClockCases();
+   int before=az_failures; AZControllerConfigurationFixCases(); AZControllerIdleFixCases(); AZControllerReceiptStageFixCases(); AZControllerManagementFixCases(); AZControllerPublicationCases(); AZControllerHistoryOnlyCases(); AZControllerManualConfirmationCases(); AZControllerNoClockCases();
    bool outbox=az_failures==before; AZControllerBaselineCases(); AZControllerReceiptCases(); AZControllerDeadlineCases(); AZControllerBootstrapCases(); AZControllerLocalInputCases(); AZControllerClockCases(); AZControllerLifecycleCases();
    return StringFormat("\"startup_schedule\":{\"tick_calls\":%d,\"timer_calls\":%d,\"max_feed_work\":%d,\"max_publication_work\":%d,\"max_timer_ms\":%.6f},",az_controller_startup_ticks,az_controller_startup_timers,az_controller_max_feed_work,az_controller_max_publication,az_controller_timer_ms)+StringFormat("\"startup_backfill\":{\"send_count\":%d},\"new_close\":{\"processed\":%d},\"daily_baseline_missing\":{\"entry_allowed\":%s,\"eligible_be_allowed\":%s},\"service_absent\":{\"ea_http_calls\":0,\"tick_service_loads\":%d},\"empty_rates\":{\"recovered\":%s},\"transactional_outbox\":{\"passed\":%s},\"processing_latency\":{\"max_callback_ms\":%.6f,\"restart_load_ms\":%.6f},\"controller_guards\":{\"passed\":%s}",az_controller_startup_sends,az_controller_fresh,az_controller_entry ? "true" : "false",az_controller_be ? "true" : "false",az_controller_service_tick_loads,az_controller_recovered ? "true" : "false",outbox ? "true" : "false",az_controller_latency,az_controller_restart_ms,az_failures==before ? "true" : "false");
 }
