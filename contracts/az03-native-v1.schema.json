@@ -326,6 +326,32 @@
         },
         "money": {
           "type": "number"
+        },
+        "ticket_basis": {
+          "type": "string",
+          "enum": [
+            "position",
+            "order"
+          ]
+        },
+        "order_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$(?![\\s\\S])"
+        },
+        "position_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$(?![\\s\\S])"
+        },
+        "deal_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$(?![\\s\\S])"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "server_msc": {
+          "type": "integer"
         }
       },
       "required": [
@@ -339,7 +365,69 @@
         "ticket",
         "money"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "ticket_basis"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "order_id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "position_id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "deal_id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "reason"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "server_msc"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "ticket_basis",
+              "order_id",
+              "position_id",
+              "deal_id",
+              "reason",
+              "server_msc"
+            ]
+          }
+        }
+      ]
     },
     "bar": {
       "type": "object",
@@ -2520,6 +2608,16 @@
         },
         "requested_tp": {
           "type": "number"
+        },
+        "observed_sl": {
+          "type": "number"
+        },
+        "observed_tp": {
+          "type": "number"
+        },
+        "snapshot_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"
         }
       },
       "required": [
@@ -2654,6 +2752,70 @@
               }
             },
             "type": "object"
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "observed_sl"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "observed_tp"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "snapshot_digest"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "observed_sl",
+              "observed_tp",
+              "snapshot_digest"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "const": "protection_conflict"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "plan",
+              "order_id",
+              "position_id",
+              "created_server",
+              "requested_sl",
+              "requested_tp",
+              "observed_sl",
+              "observed_tp",
+              "snapshot_digest"
+            ]
           }
         }
       ]

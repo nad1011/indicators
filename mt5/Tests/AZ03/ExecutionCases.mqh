@@ -40,7 +40,7 @@ public:
          AZHistoryOrder o; o.ticket=order; o.position_id=identifier; o.symbol=request.symbol; o.magic=(string)request.magic; o.direction=request.type==ORDER_TYPE_BUY ? "long" : "short";
          o.comment=request.comment; o.status=fill_fraction==1 ? "filled" : "pending"; o.created_server=account.server_epoch; o.initial_lots=request.volume; o.remaining_lots=request.volume*(1-fill_fraction); o.stop=request.sl; o.target=request.tp; history.orders[n]=o;
          n=ArraySize(history.deals); ArrayResize(history.deals,n+1); AZCashDeal d; d.id=IntegerToString(800+sends); d.order_id=order; d.position_id=identifier;
-         d.symbol=request.symbol; d.magic=(string)request.magic; d.kind="open"; d.direction=o.direction; d.lots=request.volume*fill_fraction; d.price=request.price+slippage; d.server_epoch=account.server_epoch; d.server_msc=d.server_epoch*1000; history.deals[n]=d;
+         d.symbol=request.symbol; d.magic=(string)request.magic; d.reason="3"; d.kind="open"; d.direction=o.direction; d.lots=request.volume*fill_fraction; d.price=request.price+slippage; d.server_epoch=account.server_epoch; d.server_msc=d.server_epoch*1000; history.deals[n]=d;
          n=ArraySize(account.positions); ArrayResize(account.positions,n+1); AZBrokerPosition live; live.ticket=IntegerToString(1000+sends); live.identifier=identifier;
          live.symbol=request.symbol; live.magic=(string)request.magic; live.direction=o.direction; live.lots=d.lots; live.entry=d.price; live.stop=request.sl; live.target=request.tp;
          live.opened_server=account.server_epoch; live.quote=account.quote; live.spec=account.economics[0].spec; live.economics_id=account.economics[0].id;
@@ -57,6 +57,8 @@ class CAZExecutionFile : public CAZJournalFile
 public:
    CAZExecutionBroker *broker; int change; bool armed;
    CAZExecutionFile() { broker=NULL; change=0; armed=false; }
+   virtual bool Write(const uchar &bytes[])
+   { if(armed && change==6) { armed=false; return false; } return CAZJournalFile::Write(bytes); }
    virtual bool Flush()
    {
       if(armed && change==5) { armed=false; return false; }
@@ -134,7 +136,7 @@ void AZExecutionReconciliationCases()
          broker.account.positions[0].ticket="2001"; AZSealSnapshot(broker.account,error);
          AZAssert(executor.Reconcile(now,events,error) && shared.value.positions[0].ticket=="2001","identifier_survives_ticket_change");
          AZCashDeal d; d.id="811"; d.order_id="711"; d.position_id="901"; d.kind="close"; d.direction="short"; d.symbol="NAS100"; d.magic="0"; d.lots=0.5; d.price=1010;
-         d.server_epoch=broker.account.server_epoch; d.server_msc=d.server_epoch*1000; ArrayResize(broker.history.deals,2); broker.history.deals[1]=d;
+         d.reason="4"; d.server_epoch=broker.account.server_epoch; d.server_msc=d.server_epoch*1000; ArrayResize(broker.history.deals,2); broker.history.deals[1]=d;
          broker.account.positions[0].lots=1.5; AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error);
          AZAssert(executor.Reconcile(now,events,error) && shared.value.positions[0].lots==1.5 && shared.value.positions[0].closed_lots==0.5,"partial_exit_volume_reconciliation");
          AZAssert(ArraySize(events)==1 && events[0].name=="position_volume","partial_exit_event_published");
@@ -195,6 +197,99 @@ void AZExecutionReconciliationCases()
       }
    }
 }
+void AZExecutionReviewCases()
+{
+   for(int mode=0;mode<6;mode++)
+   {
+      CAZExecutionBroker broker; CAZMutableState shared; AZSetup setup; AZCosts costs; AZReadiness ready; AZDailyEvidence evidence; AZError error;
+      AZRiskFixture(broker,shared.value,setup,costs,ready,evidence); AZBinding binding=shared.value.envelope.binding;
+      binding.magic=IntegerToString(9500+mode); shared.value.envelope.binding=binding; shared.value.journal.sequence=0;
+      broker.account.envelope.binding=binding; broker.account.quote.envelope.binding=binding; broker.account.economics[0].spec.envelope.binding=binding;
+      setup.envelope.binding=binding; broker.history.envelope.binding=binding; AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error);
+      ready.envelope.binding=binding; ready.clock.envelope.binding=binding; ready.inputs.binding=binding; ready.calendar.binding=binding;
+      ready.ownership.binding=binding; ready.reconciliation.binding=binding; ready.daily.envelope.binding=binding;
+      CAZOwnership owner; owner.Configure(AZStateRoot(),error); AZAssert(owner.Acquire(binding,error),"review_owner_"+IntegerToString(mode));
+      CAZExecutionFile file; CAZJournal journal; file.broker=GetPointer(broker);
+      AZAssert(journal.Configure(AZStateRoot(),binding,GetPointer(owner),error,GetPointer(file)) && journal.Create(shared.value,error),"review_journal_"+IntegerToString(mode));
+      ready.ownership.generation=owner.Generation(); ready.reconciliation.owner_generation=owner.Generation(); ready.reconciliation.state_sequence=journal.Sequence();
+      ready.reconciliation.snapshot_digest=broker.account.content_digest; ready.daily.snapshot_id=broker.account.id; AZPrepareReadiness(broker.account,shared.value,ready,error);
+      broker.shared=GetPointer(shared); broker.journal=GetPointer(journal); broker.auto_fill=true; broker.slippage=mode==2 ? 0.03 : 0;
+      CAZExecutor executor(GetPointer(broker),GetPointer(journal),GetPointer(shared)); executor.SetReadiness(ready,broker.history.from_server);
+      AZDecision decision; AZEvent events[]; datetime now=(datetime)AZH1Epoch(setup.inversion_time);
+      AZAssert(executor.Enter(setup,now,decision,error),"review_entry_"+IntegerToString(mode));
+      if(mode==2)
+      {
+         AZAssert(executor.Reconcile(now,events,error) && broker.sends==2 && broker.last.tp==1112.60,"review_legitimate_actual_fill_correction");
+         AZAssert(executor.Reconcile(now,events,error),"review_actual_fill_correction_confirmed");
+      }
+      if(mode==0 || mode==5) broker.account.positions[0].stop=940;
+      if(mode==1 || mode==2) broker.account.positions[0].target=1120;
+      if(mode==3 || mode==4)
+      {
+         broker.history.deals[0].cash=-2.5; broker.history.deals[0].reason="3";
+         AZCashDeal close; close.id="811"; close.order_id="711"; close.position_id="901"; close.kind="close"; close.direction="short";
+         close.symbol="NAS100"; close.magic="0"; close.lots=2; close.price=1108.875; close.cash=217.75; close.reason="4";
+         close.server_epoch=broker.account.server_epoch+5; close.server_msc=close.server_epoch*1000+123;
+         ArrayResize(broker.history.deals,2); broker.history.deals[1]=close;
+         AZHistoryOrder exit_order; exit_order.ticket="711"; exit_order.position_id="901"; exit_order.symbol="NAS100"; exit_order.magic="0";
+         exit_order.direction="short"; exit_order.status="filled"; exit_order.initial_lots=2; exit_order.created_server=close.server_epoch;
+         ArrayResize(broker.history.orders,2); broker.history.orders[1]=exit_order;
+         ArrayResize(broker.account.positions,0); broker.account.balance+=215.25; broker.account.equity=broker.account.balance;
+         broker.account.margin=0; broker.account.free_margin=broker.account.balance;
+         broker.account.server_epoch+=10; broker.account.quote.server_epoch=broker.account.server_epoch; broker.history.until_server=broker.account.server_epoch;
+      }
+      AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error);
+      if(mode==4 || mode==5)
+      {
+         long prior=journal.Sequence(); file.change=6; file.armed=true;
+         AZAssert(!executor.Reconcile(now,events,error) && ArraySize(events)==0 && ArraySize(shared.value.positions)==0 && ArraySize(shared.value.consumed_regions)==0 && StringLen(shared.value.intents[0].position_id)==0 && journal.Sequence()==prior,"failed_review_commit_has_no_publication_"+IntegerToString(mode));
+         journal.Close();
+      }
+      CAZJournal recovered; CAZJournal *active=GetPointer(journal);
+      if(mode==4 || mode==5)
+      {
+         AZState disk; bool loaded=recovered.Configure(AZStateRoot(),binding,GetPointer(owner),error) && recovered.Load(disk,error);
+         AZAssert(loaded && ArraySize(disk.attempts)==1 && StringLen(disk.intents[0].position_id)==0,"failed_review_commit_recovers_original_intent_"+IntegerToString(mode));
+         if(!loaded) continue; shared.value=disk; active=GetPointer(recovered); broker.journal=active;
+      }
+      CAZExecutor current(GetPointer(broker),active,GetPointer(shared)); current.SetReadiness(ready,broker.history.from_server);
+      bool reconciled=current.Reconcile((datetime)((long)now+60),events,error);
+      if(mode==3 || mode==4)
+      {
+         AZAssert(reconciled && ArraySize(events)==2 && ArraySize(shared.value.positions)==0 && ArraySize(shared.value.consumed_regions)==1 && ArraySize(shared.value.attempts)==1 && shared.value.intents[0].position_id=="901","history_only_fill_and_full_exit_events_"+IntegerToString(mode));
+         if(ArraySize(events)==2)
+         {
+            string opened,closed; AZUTCText((long)now,opened,error); AZUTCText((long)now+5,closed,error); closed=StringSubstr(closed,0,19)+".123000+00:00";
+            AZAssert(events[0].name=="position_opened" && events[1].name=="position_closed" && events[0].id!=events[1].id && events[0].utc==opened && events[1].utc==closed && events[0].money==-2.5 && events[1].money==215.25,"history_only_actual_cash_time_and_distinct_events_"+IntegerToString(mode));
+            string wire; AZAssert(events[0].ticket=="701" && events[1].ticket=="711" && events[0].ticket_basis=="order" && events[1].ticket_basis=="order" && events[0].order_id=="701" && events[1].order_id=="711" && events[0].position_id=="901" && events[1].position_id=="901" && events[0].deal_id=="801" && events[1].deal_id=="811" && events[1].reason=="4" && events[1].server_msc==broker.history.deals[1].server_msc && AZEncodeEvent(events[1],wire,error) && StringFind(wire,"\"ticket_basis\":\"order\"")>=0,"history_only_exact_native_identity_reason_and_wire_"+IntegerToString(mode));
+         }
+         long prior=active.Sequence(); AZAssert(current.Reconcile((datetime)((long)now-1),events,error) && ArraySize(events)==0 && active.Sequence()==prior,"history_only_duplicate_out_of_order_is_once_only_"+IntegerToString(mode));
+         string published=shared.value.last_event_id.value; active.Close(); CAZJournal disk_journal; AZState disk;
+         bool loaded=disk_journal.Configure(AZStateRoot(),binding,GetPointer(owner),error) && disk_journal.Load(disk,error);
+         if(loaded) shared.value=disk;
+         CAZExecutor restarted(GetPointer(broker),GetPointer(disk_journal),GetPointer(shared)); restarted.SetReadiness(ready,broker.history.from_server);
+         long saved=disk_journal.Sequence(); AZAssert(loaded && disk.intents[0].position_id=="901" && disk.last_event_id.value==published && restarted.Reconcile((datetime)((long)now-1),events,error) && ArraySize(events)==0 && disk_journal.Sequence()==saved,"history_only_fresh_disk_does_not_republish_"+IntegerToString(mode));
+      }
+      else
+      {
+         int sends=mode==2 ? 2 : 1;
+         AZAssert(ArraySize(events)==(mode==2 ? 0 : 1) && (mode==2 || events[0].name=="position_opened"),"quarantined_fill_event_published_only_after_commit_"+IntegerToString(mode));
+         AZAssert(!reconciled && ArraySize(shared.value.positions)==1 && shared.value.positions[0].current_stop==950 && ArraySize(shared.value.consumed_regions)==1 && ArraySize(shared.value.attempts)==1 && shared.value.intents[ArraySize(shared.value.intents)-1].action=="protection_conflict" && shared.value.intents[ArraySize(shared.value.intents)-1].status=="unknown" && broker.sends==sends,"unexplained_protection_preserves_fill_without_adoption_"+IntegerToString(mode));
+         AZSetup second=setup; second.id="review-next"; second.s04.evidence_id="review-disjoint"; second.s04.campaign.id="review-disjoint"; second.s04.campaign.low=1200; second.s04.campaign.high=1201;
+         current.Enter(second,now,decision,error); current.Amend("901",1000,1112.5,error);
+         AZAssert(broker.sends==sends,"protection_conflict_blocks_affected_entry_and_management_"+IntegerToString(mode));
+         active.Close(); CAZJournal restored; AZState disk;
+         bool loaded=restored.Configure(AZStateRoot(),binding,GetPointer(owner),error) && restored.Load(disk,error);
+         int last=ArraySize(disk.intents)-1;
+         AZAssert(loaded && last>=0 && disk.intents[last].action=="protection_conflict" && disk.intents[last].status=="unknown" && disk.intents[last].requested_sl==950 && disk.intents[last].requested_tp==(mode==2 ? 1112.60 : 1112.5) && disk.intents[last].observed_sl==(mode==0 || mode==5 ? 940 : 950) && disk.intents[last].observed_tp==(mode==0 || mode==5 ? 1112.5 : 1120) && disk.intents[last].snapshot_digest==broker.account.content_digest,"protection_conflict_fresh_disk_exact_expected_observed_proof_"+IntegerToString(mode));
+         if(!loaded) continue;
+         shared.value=disk; broker.journal=GetPointer(restored); CAZExecutor restarted(GetPointer(broker),GetPointer(restored),GetPointer(shared)); restarted.SetReadiness(ready,broker.history.from_server);
+         long before=restored.Sequence(); AZAssert(!restarted.Reconcile(now,events,error) && restored.Sequence()==before && broker.sends==sends && ArraySize(events)==0,"persistent_protection_conflict_never_retries_"+IntegerToString(mode));
+         broker.account.positions[0].stop=950; broker.account.positions[0].target=mode==2 ? 1112.60 : 1112.5; AZSealSnapshot(broker.account,error);
+         AZAssert(restarted.Reconcile(now,events,error) && shared.value.intents[last].status=="filled" && ArraySize(events)==0 && broker.sends==sends && ArraySize(shared.value.attempts)==1 && ArraySize(shared.value.consumed_regions)==1,"only_exact_expected_protection_restoration_clears_conflict_"+IntegerToString(mode));
+      }
+   }
+}
 string AZExecutionCases()
 {
    int before=az_failures; int observed=0,unknown_sends=0,equity_sends=-1;
@@ -252,6 +347,7 @@ string AZExecutionCases()
       }
    }
    AZExecutionReconciliationCases();
+   AZExecutionReviewCases();
    return StringFormat("\"unknown_acceptance_restart\":{\"send_count\":%d},\"equity_changed_during_save\":{\"send_count\":%d},\"two_disjoint_fills\":{\"position_count\":%d},\"execution_guards\":{\"passed\":%s,\"observed_sends\":%d}",unknown_sends,equity_sends,az_execution_two_positions,az_failures==before ? "true" : "false",observed);
 }
 #ifdef AZ03_EXECUTION_TESTER

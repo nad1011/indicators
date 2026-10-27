@@ -318,8 +318,8 @@ struct AZIntent
 {
    AZEnvelope envelope; string id,setup_id,action,status,plan_id; AZOptionalText ticket;
    AZPlan plan; string order_id,position_id; long created_server;
-   double requested_sl,requested_tp;
-   AZIntent() { envelope.kind="intent"; created_server=0; requested_sl=0; requested_tp=0; }
+   double requested_sl,requested_tp,observed_sl,observed_tp; string snapshot_digest;
+   AZIntent() { envelope.kind="intent"; created_server=0; requested_sl=0; requested_tp=0; observed_sl=0; observed_tp=0; }
 };
 struct AZAttempt { string id,setup_id,utc,status; };
 struct AZConsumedRegion
@@ -412,8 +412,9 @@ struct AZHealth
 struct AZEvent
 {
    string version,kind,id,utc,time_basis,name,ticket;
+   string ticket_basis,order_id,position_id,deal_id,reason; long server_msc;
    AZBinding binding;
    double money;
-   AZEvent() { version="az03-native-v1"; kind="event"; time_basis="utc"; money=0; }
+   AZEvent() { version="az03-native-v1"; kind="event"; time_basis="utc"; money=0; server_msc=0; }
 };
 #endif

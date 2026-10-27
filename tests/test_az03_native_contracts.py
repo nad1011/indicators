@@ -193,6 +193,8 @@ def test_schema_keeps_broker_epochs_and_multiple_position_state():
     for kind in schema["recordKinds"]:
         value = sample(schema["$defs"][kind])
         value.update(common, kind=kind, utc=common["utc"])
+        if kind == "intent":
+            value["snapshot_digest"] = "a" * 64
         if kind == "bar":
             value.update(utc_open=common["utc"], utc_close=common["utc"])
         assert validate_record(value, kind) == value

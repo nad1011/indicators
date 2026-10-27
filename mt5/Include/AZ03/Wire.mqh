@@ -36,11 +36,21 @@ bool AZEncodeEvent(const AZEvent &event,string &json,AZError &error)
       StringSubstr(iso,StringLen(iso)-6)!="+00:00" || event.time_basis!="utc")
       return AZFail(error,"wire_time","explicit UTC timestamp required");
    if(!AZPythonFloat(event.money,money,error)) return false;
+   bool execution=StringLen(event.ticket_basis)>0 || StringLen(event.order_id)>0 || StringLen(event.position_id)>0 || StringLen(event.deal_id)>0 || StringLen(event.reason)>0 || event.server_msc!=0;
+   string extra="";
+   if(execution)
+   {
+      if((event.ticket_basis!="position" && event.ticket_basis!="order") || !AZDigits(event.order_id) || !AZDigits(event.position_id) || !AZDigits(event.deal_id) || StringLen(event.reason)==0 || event.server_msc<=0 || (event.ticket_basis=="order" && event.ticket!=event.order_id))
+         return AZFail(error,"wire_execution_event","complete native execution identity/basis/reason/time required");
+      extra=",\"ticket_basis\":"+AZJsonString(event.ticket_basis)+",\"order_id\":"+AZJsonString(event.order_id)+
+         ",\"position_id\":"+AZJsonString(event.position_id)+",\"deal_id\":"+AZJsonString(event.deal_id)+
+         ",\"reason\":"+AZJsonString(event.reason)+",\"server_msc\":"+IntegerToString(event.server_msc);
+   }
    json="{\"version\":"+AZJsonString(event.version)+",\"kind\":\"event\",\"id\":"+AZJsonString(event.id)+
       ",\"utc\":"+AZJsonString(event.utc)+",\"time_basis\":\"utc\",\"binding\":{\"server\":"+
       AZJsonString(event.binding.server)+",\"login\":"+AZJsonString(event.binding.login)+
       ",\"symbol\":"+AZJsonString(event.binding.symbol)+",\"magic\":"+AZJsonString(event.binding.magic)+
-      "},\"name\":"+AZJsonString(event.name)+",\"ticket\":"+AZJsonString(event.ticket)+",\"money\":"+money+"}";
+      "},\"name\":"+AZJsonString(event.name)+",\"ticket\":"+AZJsonString(event.ticket)+",\"money\":"+money+extra+"}";
    return true;
 }
 #endif

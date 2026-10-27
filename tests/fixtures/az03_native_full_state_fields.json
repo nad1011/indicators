@@ -1383,6 +1383,21 @@
       "double",
       "requested_tp",
       null
+    ],
+    [
+      "double",
+      "observed_sl",
+      null
+    ],
+    [
+      "double",
+      "observed_tp",
+      null
+    ],
+    [
+      "string",
+      "snapshot_digest",
+      null
     ]
   ],
   "AZVolumeRevision": [

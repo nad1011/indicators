@@ -407,6 +407,9 @@ bool AZStateCodeAZIntent(CAZBinaryIO &io,AZIntent &v)
    if(!io.Long(v.created_server)) return false;
    if(!io.Double(v.requested_sl)) return false;
    if(!io.Double(v.requested_tp)) return false;
+   if(!io.Double(v.observed_sl)) return false;
+   if(!io.Double(v.observed_tp)) return false;
+   if(!io.Text(v.snapshot_digest)) return false;
    return io.Good();
 }
 bool AZStateCodeAZVolumeRevision(CAZBinaryIO &io,AZVolumeRevision &v)
@@ -710,7 +713,7 @@ bool AZStateCodeAZState(CAZBinaryIO &io,AZState &v)
    if(io.Reading() && ArrayResize(v.attempts,n_attempts)!=n_attempts) return false;
    for(int i=0;i<n_attempts;i++) if(!AZStateCodeAZAttempt(io,v.attempts[i])) return false;
    int n_intents=ArraySize(v.intents);
-   if(!io.Length(n_intents,2876)) return false;
+   if(!io.Length(n_intents,2896)) return false;
    if(io.Reading() && ArrayResize(v.intents,n_intents)!=n_intents) return false;
    for(int i=0;i<n_intents;i++) if(!AZStateCodeAZIntent(io,v.intents[i])) return false;
    if(!AZStateCodeAZOptionalText(io,v.last_event_id)) return false;

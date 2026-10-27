@@ -139,6 +139,7 @@ string AZStateCases()
    ArrayResize(state.intents,1); state.intents[0].envelope.binding=binding; state.intents[0].id="intent-original";
    state.intents[0].plan=sentinel.intents[0].plan; state.intents[0].order_id="9007199254740995"; state.intents[0].position_id="9007199254740997";
    state.intents[0].created_server=123456789; state.intents[0].requested_sl=99.125; state.intents[0].requested_tp=103.875;
+   state.intents[0].observed_sl=98.75; state.intents[0].observed_tp=104.25; state.intents[0].snapshot_digest="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
    for(int i=0;i<ArraySize(state.positions);i++)
    { state.positions[i].identifier="9007199254740999"; state.positions[i].order_id="9007199254740995"; state.positions[i].filled_lots=2.125; state.positions[i].closed_lots=0.125; state.positions[i].price_loss=100.125; }
    state.intents[0].ticket.present=true; state.intents[0].ticket.value="9007199254740993"; state.intents[0].status="sent-unknown";
@@ -163,6 +164,7 @@ string AZStateCases()
    AZAssert(equal,"closed_reopened_full_state_exact");
    AZAssert(loaded.intents[0].order_id=="9007199254740995" && loaded.intents[0].position_id=="9007199254740997" &&
       loaded.intents[0].created_server==123456789 && loaded.intents[0].requested_sl==99.125 && loaded.intents[0].requested_tp==103.875 &&
+      loaded.intents[0].observed_sl==98.75 && loaded.intents[0].observed_tp==104.25 && loaded.intents[0].snapshot_digest=="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" &&
       loaded.positions[0].identifier=="9007199254740999" && loaded.positions[0].filled_lots==2.125 && loaded.positions[0].closed_lots==0.125 && loaded.positions[0].price_loss==100.125,
       "fresh_disk_execution_members_independent_literals");
    bool two=ArraySize(loaded.consumed_regions)==2;

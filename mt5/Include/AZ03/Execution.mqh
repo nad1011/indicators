@@ -154,6 +154,51 @@ private:
       bool buy=intent.plan.direction=="long"; double raw=entry+(buy ? 1 : -1)*2.25*MathAbs(entry-intent.plan.stop);
       return NormalizeDouble((buy ? MathCeil(raw/spec.tick_size-1e-9) : MathFloor(raw/spec.tick_size+1e-9))*spec.tick_size,spec.digits);
    }
+   // Expected protection comes only from saved requests and matched durable amendments.
+   void ExpectedProtection(const AZState &state,const AZIntent &entry,double &sl,double &tp)
+   {
+      sl=entry.requested_sl; tp=entry.requested_tp;
+      for(int i=0;i<ArraySize(state.intents);i++)
+      {
+         AZIntent amendment=state.intents[i];
+         if((amendment.action=="sltp" || amendment.action=="tp_correction") && amendment.status=="filled" && amendment.position_id==entry.position_id)
+         { sl=amendment.requested_sl; tp=amendment.requested_tp; }
+      }
+   }
+   // Retain actual discrepancy proof without adopting or overwriting external protection.
+   void Quarantine(AZState &state,const AZIntent &entry,const AZBrokerPosition &live,const AZAccountSnapshot &snapshot,const double sl,const double tp)
+   {
+      int found=-1;
+      for(int i=0;i<ArraySize(state.intents);i++) if(state.intents[i].action=="protection_conflict" && state.intents[i].status=="unknown" && state.intents[i].position_id==live.identifier) found=i;
+      if(found<0)
+      {
+         AZIntent conflict; conflict.envelope.binding=entry.envelope.binding; conflict.id="PC"+live.identifier+"-"+IntegerToString(state.journal.sequence+1);
+         conflict.setup_id=entry.setup_id; conflict.plan_id=entry.plan_id; conflict.plan=entry.plan; conflict.order_id=entry.order_id;
+         conflict.position_id=live.identifier; conflict.ticket.present=true; conflict.ticket.value=live.ticket;
+         conflict.action="protection_conflict"; conflict.status="unknown"; conflict.requested_sl=sl; conflict.requested_tp=tp;
+         found=ArraySize(state.intents); ArrayResize(state.intents,found+1); state.intents[found]=conflict;
+      }
+      if(StringLen(state.intents[found].snapshot_digest)==0 || state.intents[found].observed_sl!=live.stop || state.intents[found].observed_tp!=live.target)
+      {
+         state.intents[found].observed_sl=live.stop; state.intents[found].observed_tp=live.target;
+         state.intents[found].snapshot_digest=snapshot.content_digest; state.intents[found].created_server=snapshot.server_epoch;
+      }
+   }
+   // History-only transitions have native order identity, never an invented position ticket.
+   bool DealEvent(const string name,const AZIntent &entry,const AZCashDeal &deal,const string position_ticket,const double money,AZEvent &pending[],AZError &error)
+   {
+      if(!AZDecimalID(deal.id) || !AZDecimalID(deal.order_id) || !AZDecimalID(deal.position_id) || StringLen(deal.reason)==0 ||
+         deal.server_msc<deal.server_epoch*1000 || deal.server_msc>=deal.server_epoch*1000+1000 || !MathIsValidNumber(money))
+         return AZFail(error,"execution_event_proof","exact native deal identity/reason/time/cash required");
+      AZEvent event; event.binding=entry.envelope.binding; event.name=name;
+      event.order_id=deal.order_id; event.position_id=deal.position_id; event.deal_id=deal.id; event.reason=deal.reason; event.server_msc=deal.server_msc;
+      event.ticket_basis=StringLen(position_ticket)>0 ? "position" : "order"; event.ticket=StringLen(position_ticket)>0 ? position_ticket : deal.order_id;
+      event.id="exec-"+name+"-"+entry.id+"-"+deal.id; event.money=money;
+      datetime mapped=0; if(!AZMapTime(deal.server_epoch,m_ready.clock,mapped,error) || !AZUTCText((long)mapped,event.utc,error)) return false;
+      long millis=deal.server_msc-deal.server_epoch*1000;
+      if(millis>0) event.utc=StringSubstr(event.utc,0,19)+StringFormat(".%06d",(int)millis*1000)+"+00:00";
+      int n=ArraySize(pending); ArrayResize(pending,n+1); pending[n]=event; return true;
+   }
    bool SubmitAmend(const int position,const double sl,const double tp,const bool correction,AZError &error)
    {
       if(m_ready.observe || Unresolved()) return AZFail(error,"amend_disarmed_or_unknown","reconciliation and request mode required");
@@ -169,6 +214,15 @@ private:
       AZBrokerPosition live; bool found=false; for(int i=0;i<ArraySize(a.positions);i++) if(a.positions[i].identifier==p.identifier && a.positions[i].ticket==p.ticket) { live=a.positions[i]; found=true; }
       if(!found || !live.quote_ready || !live.spec_ready || !AZQuoteValid(live.quote,live.symbol,a.server_epoch) || live.magic!=p.envelope.binding.magic || live.symbol!=p.envelope.binding.symbol || live.direction!=p.direction ||
          live.entry!=p.entry || live.lots!=p.lots || live.stop!=p.current_stop || !AZPositive(sl) || !AZPositive(tp)) return AZFail(error,"amend_position_changed","exact owned protected position required");
+      int original=-1; for(int i=0;i<ArraySize(m_state.value.intents);i++) if(m_state.value.intents[i].action=="entry" && m_state.value.intents[i].position_id==p.identifier && m_state.value.intents[i].order_id==p.order_id) original=i;
+      if(original<0) return AZFail(error,"amend_entry_missing","original durable entry proof required");
+      double expected_sl=0,expected_tp=0; AZIntent entry=m_state.value.intents[original]; ExpectedProtection(m_state.value,entry,expected_sl,expected_tp);
+      if(live.stop!=expected_sl || live.target!=expected_tp)
+      {
+         AZState blocked=m_state.value; Quarantine(blocked,entry,live,a,expected_sl,expected_tp);
+         if(!Commit(blocked,error)) return false;
+         return AZFail(error,"execution_protection_changed","unexplained protection requires explicit reconciliation; no amendment");
+      }
       AZState next=m_state.value; AZIntent intent; intent.envelope.binding=p.envelope.binding; intent.id="AM"+p.identifier+"-"+IntegerToString(next.journal.sequence+1);
       intent.setup_id=p.setup_id; intent.plan_id=p.plan_id; intent.position_id=p.identifier; intent.ticket.present=true; intent.ticket.value=p.ticket;
       intent.action=correction ? "tp_correction" : "sltp"; intent.status="unknown"; intent.created_server=a.server_epoch;
@@ -213,7 +267,7 @@ public:
       AZAccountSnapshot a; AZBrokerHistory h;
       if(!m_broker.Snapshot(a,error) || !AZSnapshotValid(a,error) || !AZBindingSame(a.envelope.binding,m_state.value.envelope.binding) ||
          !m_broker.History((datetime)m_from,(datetime)a.server_epoch,h,error) || !OwnHistory(h,a,error)) return false;
-      AZState next=m_state.value;
+      AZState next=m_state.value; AZEvent pending[];
       // Amendments reconcile only exact owned ticket/identifier and exact server SLTP.
       for(int i=0;i<ArraySize(next.intents);i++) if(next.intents[i].action!="entry" && next.intents[i].status=="unknown")
       {
@@ -241,30 +295,48 @@ public:
             o.direction!=intent.plan.direction || o.created_server<intent.created_server || o.initial_lots!=intent.plan.lots || o.stop!=intent.plan.stop)
             return AZFail(error,"execution_order_conflict","native order disagrees with original bound protected intent");
          next.intents[i].order_id=o.ticket;
-         double filled=0,exited=0,value=0; string identifier=""; long first_fill=0;
+         double filled=0,exited=0,value=0,open_cash=0,total_cash=0; string identifier=""; long first_fill=0; int first_open=-1,last_open=-1,last_close=-1;
          for(int j=0;j<ArraySize(h.deals);j++) if(h.deals[j].kind=="open" && h.deals[j].order_id==o.ticket)
          {
             AZCashDeal d=h.deals[j];
             if(!AZDecimalID(d.id) || !AZDecimalID(d.position_id) || d.symbol!=o.symbol || d.magic!=o.magic || d.direction!=o.direction ||
                !AZPositive(d.lots) || !AZPositive(d.price) || d.server_epoch<intent.created_server || (identifier!="" && identifier!=d.position_id))
                return AZFail(error,"execution_fill_conflict","fill ownership, volume or stable identifier disagrees");
-            if(first_fill==0 || d.server_epoch<first_fill) first_fill=d.server_epoch; identifier=d.position_id; filled+=d.lots; value+=d.lots*d.price;
+            if(first_fill==0 || d.server_epoch<first_fill) first_fill=d.server_epoch;
+            if(first_open<0 || d.server_msc<h.deals[first_open].server_msc) first_open=j;
+            if(last_open<0 || d.server_msc>h.deals[last_open].server_msc) last_open=j;
+            identifier=d.position_id; filled+=d.lots; value+=d.lots*d.price; open_cash+=d.cash;
          }
          if(filled==0)
          { if(o.status=="rejected" || o.status=="cancelled") next.intents[i].status=o.status; continue; }
          if(filled>intent.plan.lots+1e-8 || !AZNonnegative(o.remaining_lots) || MathAbs(filled+o.remaining_lots-intent.plan.lots)>1e-8 || identifier!=o.position_id) return AZFail(error,"execution_volume_conflict","overfill or order identifier mismatch");
          datetime fill_utc=0; if(!AZMapTime(first_fill,m_ready.clock,fill_utc,error)) return false;
          for(int j=0;j<ArraySize(h.deals);j++) if(h.deals[j].position_id==identifier && h.deals[j].kind=="close")
-         { AZCashDeal d=h.deals[j]; if(d.symbol!=o.symbol || d.direction==o.direction || !AZPositive(d.lots)) return AZFail(error,"execution_exit_conflict","exit proof does not match owned position"); exited+=d.lots; }
+         {
+            AZCashDeal d=h.deals[j]; if(d.symbol!=o.symbol || d.direction==o.direction || !AZPositive(d.lots) || d.server_epoch<first_fill) return AZFail(error,"execution_exit_conflict","exit proof does not match owned position");
+            exited+=d.lots; if(last_close<0 || d.server_msc>h.deals[last_close].server_msc) last_close=j;
+         }
+         for(int j=0;j<ArraySize(h.deals);j++) if(h.deals[j].position_id==identifier) total_cash+=h.deals[j].cash;
          if(exited>filled+1e-8) return AZFail(error,"execution_volume_conflict","exit volume exceeds proven fills");
          int live=-1; for(int j=0;j<ArraySize(a.positions);j++) if(a.positions[j].identifier==identifier) { if(live>=0) return AZFail(error,"execution_duplicate_position","stable identifier repeated"); live=j; }
-         double remaining=filled-exited; int tracked=-1;
+         double remaining=filled-exited; int tracked=-1,previous=-1;
+         for(int j=0;j<ArraySize(m_state.value.positions);j++) if(m_state.value.positions[j].identifier==identifier) previous=j;
+         bool first_observation=StringLen(m_state.value.intents[i].position_id)==0;
+         string position_ticket=live>=0 ? a.positions[live].ticket : previous>=0 ? m_state.value.positions[previous].ticket : "";
+         if(first_observation && !DealEvent("position_opened",intent,h.deals[first_open],position_ticket,open_cash,pending,error)) return false;
+         if(remaining<=1e-8 && (first_observation || previous>=0))
+         { if(last_close<0 || !DealEvent("position_closed",intent,h.deals[last_close],position_ticket,total_cash,pending,error)) return false; }
+         else if(previous>=0 && m_state.value.positions[previous].lots!=remaining)
+         {
+            int latest=filled>m_state.value.positions[previous].filled_lots ? last_open : last_close;
+            if(latest<0 || !DealEvent("position_volume",intent,h.deals[latest],position_ticket,total_cash,pending,error)) return false;
+         }
          for(int j=0;j<ArraySize(next.positions);j++) if(next.positions[j].identifier==identifier) tracked=j;
          if(remaining>1e-8 && live<0) return AZFail(error,"execution_position_missing","absence requires matched full native exit proof");
          if(live>=0)
          {
             AZBrokerPosition p=a.positions[live];
-            if(p.magic!=o.magic || p.symbol!=o.symbol || p.direction!=o.direction || MathAbs(p.lots-remaining)>1e-8 || MathAbs(p.entry-value/filled)>1e-7 || p.stop<=0)
+            if(p.magic!=o.magic || p.symbol!=o.symbol || p.direction!=o.direction || MathAbs(p.lots-remaining)>1e-8 || MathAbs(p.entry-value/filled)>1e-7)
                return AZFail(error,"execution_position_conflict","live ticket/identifier/volume/price/protection conflict");
             if(tracked<0)
             {
@@ -274,16 +346,11 @@ public:
                pstate.envelope.binding=a.envelope.binding; pstate.setup=intent.plan.setup; pstate.setup_id=intent.setup_id; pstate.plan_id=intent.plan_id;
                pstate.direction=intent.plan.direction; pstate.original_atr=intent.plan.setup.atr; pstate.initial_stop=intent.plan.stop; next.positions[tracked]=pstate;
             }
-            AZPositionState owned=next.positions[tracked];
-            if(StringLen(owned.identifier)>0 && p.stop!=owned.current_stop)
-            {
-               bool amended=false;
-               for(int k=0;k<ArraySize(m_state.value.intents);k++)
-               { AZIntent amendment=m_state.value.intents[k]; if(amendment.action!="entry" && amendment.status=="unknown" && amendment.position_id==identifier && amendment.ticket.present && amendment.ticket.value==p.ticket && amendment.requested_sl==p.stop && amendment.requested_tp==p.target) amended=true; }
-               if(!amended) return AZFail(error,"execution_stop_changed","unexplained external protection change requires review");
-            }
+            AZPositionState owned=next.positions[tracked]; AZIntent proven=next.intents[i]; proven.position_id=identifier;
+            double expected_sl=0,expected_tp=0; ExpectedProtection(next,proven,expected_sl,expected_tp);
+            if(p.stop!=expected_sl || p.target!=expected_tp) Quarantine(next,proven,p,a,expected_sl,expected_tp);
             owned.identifier=identifier; owned.order_id=o.ticket; owned.ticket=p.ticket;
-            owned.entry=value/filled; owned.current_stop=p.stop; owned.lots=remaining; owned.filled_lots=filled; owned.closed_lots=exited;
+            owned.entry=value/filled; owned.current_stop=expected_sl; owned.lots=remaining; owned.filled_lots=filled; owned.closed_lots=exited;
             int econ=AZEconomicsIndex(a,p.symbol); AZSymbolSpec spec=p.spec;
             if(!p.spec_ready) return AZFail(error,"execution_fill_spec_missing","actual-fill target requires target tick specification");
             owned.target=Target(intent,owned.entry,spec);
@@ -303,31 +370,6 @@ public:
       { bool found=false; for(int j=0;j<ArraySize(next.positions);j++) if(next.positions[j].identifier==a.positions[i].identifier && next.positions[j].ticket==a.positions[i].ticket) found=true; if(!found) return AZFail(error,"execution_unexplained_owned","same-magic position lacks original durable intent/history"); }
       for(int i=0;i<ArraySize(next.positions);i++)
       { bool found=false; for(int j=0;j<ArraySize(a.positions);j++) if(next.positions[i].identifier==a.positions[j].identifier) found=true; if(!found) return AZFail(error,"execution_exit_unproven","tracked position absent without matched full exit history"); }
-      AZEvent pending[];
-      for(int i=0;i<ArraySize(next.positions);i++)
-      {
-         AZPositionState p=next.positions[i]; int previous=-1;
-         for(int j=0;j<ArraySize(m_state.value.positions);j++) if(m_state.value.positions[j].identifier==p.identifier) previous=j;
-         string name=""; if(previous<0) name="position_opened"; else if(m_state.value.positions[previous].lots!=p.lots) name="position_volume";
-         if(StringLen(name)>0)
-         {
-            AZEvent event; event.binding=next.envelope.binding; event.name=name; event.ticket=p.ticket; event.id="exec-"+IntegerToString(next.journal.sequence+1)+"-"+p.identifier;
-            if(!AZUTCText((long)now_utc,event.utc,error)) return false;
-            event.money=-p.price_loss; int n=ArraySize(pending); ArrayResize(pending,n+1); pending[n]=event;
-         }
-      }
-      for(int i=0;i<ArraySize(m_state.value.positions);i++)
-      {
-         AZPositionState p=m_state.value.positions[i]; bool retained=false;
-         for(int j=0;j<ArraySize(next.positions);j++) if(next.positions[j].identifier==p.identifier) retained=true;
-         if(!retained)
-         {
-            AZEvent event; event.binding=next.envelope.binding; event.name="position_closed"; event.ticket=p.ticket; event.id="exec-"+IntegerToString(next.journal.sequence+1)+"-"+p.identifier;
-            if(!AZUTCText((long)now_utc,event.utc,error)) return false;
-            for(int j=0;j<ArraySize(h.deals);j++) if(h.deals[j].position_id==p.identifier) event.money+=h.deals[j].cash;
-            int n=ArraySize(pending); ArrayResize(pending,n+1); pending[n]=event;
-         }
-      }
       if(ArraySize(pending)>0) { next.last_event_id.present=true; next.last_event_id.value=pending[ArraySize(pending)-1].id; }
       if(!AZStateEqualInternal(next,m_state.value)) { if(!Commit(next,error)) return false; }
       ArrayResize(events,ArraySize(pending)); for(int i=0;i<ArraySize(pending);i++) events[i]=pending[i];

@@ -159,3 +159,55 @@ def test_execution_tick_provenance_checks_every_native_time_and_price():
         changed[offset] ^= 1
         assert not validate_execution_ticks(bytes(changed))
     assert not validate_execution_ticks(bytes(data[:-1]))
+
+
+def test_execution_events_preserve_native_identity_reason_and_time():
+    from test_az03_native_contracts import event
+
+    from az03_native.contracts import validate_record
+
+    record = {
+        **event(),
+        "ticket": "9007199254740995",
+        "ticket_basis": "order",
+        "order_id": "9007199254740995",
+        "position_id": "9007199254740997",
+        "deal_id": "9007199254740999",
+        "reason": "4",
+        "server_msc": 1234567890123,
+    }
+    assert validate_record(record, "event") == record
+    for name in ("ticket_basis", "order_id", "position_id", "deal_id", "reason", "server_msc"):
+        with pytest.raises(ValueError):
+            validate_record({key: value for key, value in record.items() if key != name}, "event")
+    for name in ("order_id", "position_id", "deal_id"):
+        with pytest.raises(ValueError):
+            validate_record({**record, name: 9007199254740997}, "event")
+    with pytest.raises(ValueError):
+        validate_record({**record, "ticket_basis": "inferred_position"}, "event")
+
+
+def test_protection_conflict_wire_requires_expected_and_observed_proof():
+    from az03_native.contracts import validate_record
+
+    record = {
+        **_wire_sample("intent"),
+        "action": "protection_conflict",
+        "plan": _wire_sample("plan"),
+        "order_id": "701",
+        "position_id": "901",
+        "created_server": 123456789,
+        "requested_sl": 950.0,
+        "requested_tp": 1112.5,
+        "observed_sl": 940.0,
+        "observed_tp": 1120.0,
+        "snapshot_digest": "a" * 64,
+    }
+    assert validate_record(record, "intent") == record
+    for name in ("observed_sl", "observed_tp", "snapshot_digest", "requested_sl", "requested_tp"):
+        with pytest.raises(ValueError):
+            validate_record({key: value for key, value in record.items() if key != name}, "intent")
+
+    for invalid in ("", "a" * 63, "g" * 64, "a" * 64 + "\n"):
+        with pytest.raises(ValueError):
+            validate_record({**record, "snapshot_digest": invalid}, "intent")
