@@ -167,6 +167,49 @@ Task13 evidence and exact commands are recorded in
 Tester success is simulation evidence, not connected-terminal forward-test,
 broker-timezone certification, strategy promotion or live-release approval.
 
+## Read-only dashboard and launcher
+
+The native dashboard reads committed files only. It has no Verify, Live,
+entry, manual-BE adoption, baseline or Telegram configuration controls.
+Those operations belong to the MT5 controls and the separate native service.
+Closing the browser or stopping the monitor does not stop the EA or service.
+The monitor shows independent BE state for each position, account inventory,
+deal history, readiness reasons, missed-entry stages and notification status.
+Missing, corrupt or stale publication remains visible; it never grants trading
+permission. Inspect the EA's Experts/Journal logs for native execution errors.
+
+For a read-only preview, use explicit local paths:
+
+```powershell
+& .\scripts\install_az03_native_monitor.ps1 `
+  -TelemetryRoot '<bound Common Files directory>' `
+  -BindingConfig '<local monitor binding JSON>'
+```
+
+Preview changes no files. The binding JSON contains only `server`, `login`,
+`symbol` and `magic`, with identifiers stored as strings. Do not place tokens
+or account passwords in it. `-Apply` additionally requires `-OwnershipHome`
+and matching committed-native Observe migration evidence. It creates the
+monitor config, escaped PowerShell launcher and desktop shortcut, preserving
+backups of replaced files. It refuses an occupied port and stops no process.
+Task14 owns the prior dashboard handoff after verifying ownership and that
+no old command is running. This installer never attaches the EA or changes
+AlgoTrading. An existing shortcut remains unchanged until those gates pass.
+
+The installed shortcut opens `http://127.0.0.1:8780`. To inspect fixtures or
+an already provisioned native publication without installing a shortcut:
+
+```powershell
+$env:PYTHONPATH = 'src'
+& .\.venv\Scripts\python.exe .\scripts\az03_native_monitor.py `
+  --root '<bound Common Files directory>' --binding '<local monitor binding JSON>'
+```
+
+Rollback is an audited execution-owner migration, not simply restoring the old
+shortcut. Preserve native fills, consumed regions and attempts before Python
+can regain ownership; never start the legacy Python trader alongside the EA.
+Shortcut/config backups provide presentation rollback evidence only.
+
 ## Migration (Task 14)
 
 Migration is ownership-only and does not assume any account or

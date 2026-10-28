@@ -45,17 +45,18 @@ def preview_install(telemetry_root: Path, binding: dict, *, apply: bool = False,
         errors.append("wrong listener account refuses handoff")
     if old_command_busy:
         errors.append("busy old command refuses restart")
-    if apply and execution_owner == "python" and not cutover_done:
-        errors.append("applying while Python trader owns execution defers to Task 14 cutover")
+    if apply and (execution_owner != "native" or not cutover_done):
+        errors.append("applying requires completed native ownership; defer to Task14 cutover")
     if errors:
         return {"changed_files": [], "stopped_pids": [], "errors": errors, "applied": False}
     if not apply:
         return {"changed_files": [], "stopped_pids": [], "errors": [], "applied": False}
     return {
-        "changed_files": ["monitor-only-config.json", "az03-native-monitor-launcher.ps1"],
+        "changed_files": [],
+        "planned_files": ["monitor-only-config.json", "az03-native-monitor-launcher.ps1"],
         "stopped_pids": [],
         "errors": [],
-        "applied": True,
+        "applied": False,
         "launcher_commands": ["az03_native_monitor.py"],
     }
 

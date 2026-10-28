@@ -34,7 +34,14 @@ def test_apply_while_python_owns_execution_defers(tmp_path):
     result = preview_install(
         tmp_path, BINDING, apply=True, execution_owner="python", cutover_done=True
     )
-    assert result["applied"] is True
+    assert result["applied"] is False
+    assert result["errors"]
+    result = preview_install(
+        tmp_path, BINDING, apply=True, execution_owner="native", cutover_done=True
+    )
+    assert result["applied"] is False
+    assert result["planned_files"]
+    assert result["changed_files"] == []
 
 
 def test_launcher_has_no_legacy_commands_or_tokens():
