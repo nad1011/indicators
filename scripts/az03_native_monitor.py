@@ -10,6 +10,7 @@ no mutation route is served.
 
 import argparse
 import json
+import webbrowser
 from pathlib import Path
 
 from az03_native.monitor_service import NativeMonitorService
@@ -21,12 +22,17 @@ def main():
     parser.add_argument("--root", required=True)
     parser.add_argument("--binding", required=True)
     parser.add_argument("--port", type=int, default=8780)
+    parser.add_argument("--open-browser", action="store_true")
     args = parser.parse_args()
     binding = json.loads(Path(args.binding).read_text(encoding="utf-8"))
     service = NativeMonitorService(Path(args.root), binding)
-    server = make_server(service, port=args.port)
-    print(f"AZ03 native monitor (read-only) on 127.0.0.1:{args.port}")
-    server.serve_forever()
+    with make_server(service, port=args.port) as server:
+        url = f"http://127.0.0.1:{server.server_port}"
+        print(f"AZ03 native monitor (read-only) on {url}")
+        # make_server has bound/listened before the browser can connect.
+        if args.open_browser:
+            webbrowser.open(url)
+        server.serve_forever()
 
 
 if __name__ == "__main__":

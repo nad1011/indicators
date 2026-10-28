@@ -140,9 +140,8 @@ try {
     '$ErrorActionPreference = ''Stop''',
     ('$env:PYTHONPATH = '+(Literal (Join-Path $workspace 'src'))),
     ('Set-Location -LiteralPath '+(Literal $workspace)),
-    ('Start-Process '+(Literal ('http://127.0.0.1:'+$Port))),
     ('& '+(Literal $python)+' '+(Literal $entry)+' --root '+(Literal $TelemetryRoot)+
-      ' --binding '+(Literal $configPath)+' --port '+$Port)
+      ' --binding '+(Literal $configPath)+' --port '+$Port+' --open-browser')
   ) -join "`r`n"
   Save-Reversible $launcherPath $launcher
   if (Test-Path -LiteralPath $ShortcutPath) {
