@@ -11,6 +11,12 @@ import pytest
 
 ROOT = Path(__file__).parents[1]
 FROZEN = ROOT / ".tmp/az03-native-reference-final"
+# Task14 explicitly changes these operational entry points to fence the legacy
+# sender. The reference bytes remain immutable; signal dependencies still must
+# match the frozen source exactly. Ownership behavior has its own regressions.
+MIGRATION_OPERATIONAL_FILES = {
+    "src/az03_mt5/execution.py", "src/az03_mt5/runtime.py", "src/az03_mt5/web_service.py",
+}
 
 
 def test_h1_export_uses_frozen_timeline_and_preserves_prefix(tmp_path):
@@ -37,7 +43,8 @@ def test_h1_export_uses_frozen_timeline_and_preserves_prefix(tmp_path):
             "keep_respected_protection_pending_same_direction"} <= reasons
     for name, expected in result["reference_files"].items():
         assert hashlib.sha256((FROZEN / "bytes" / name).read_bytes()).hexdigest() == expected
-        if name.startswith(("src/indicators/", "src/az03_mt5/")):
+        if (name.startswith(("src/indicators/", "src/az03_mt5/"))
+                and name not in MIGRATION_OPERATIONAL_FILES):
             assert hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == expected
     assert json.loads((tmp_path / "vectors/h1-vectors.json").read_text()) == result
     assert (tmp_path / "vectors/H1ExpectedVectors.mqh").read_bytes() == (
