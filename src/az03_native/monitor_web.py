@@ -10,6 +10,7 @@ consent or process-control route exists.
 """
 
 import json
+import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -23,10 +24,14 @@ def make_server(service, port=8780):
         def log_message(self, *args):  # keep test output quiet
             pass
 
-        def _headers(self, status, content_type):
+        def _headers(self, status, content_type, nonce=None):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
-            self.send_header("Content-Security-Policy", "default-src 'self'")
+            policy = ("default-src 'self'; object-src 'none'; base-uri 'none'; "
+                      "frame-ancestors 'none'")
+            if nonce:
+                policy += f"; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'"
+            self.send_header("Content-Security-Policy", policy)
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
@@ -42,8 +47,9 @@ def make_server(service, port=8780):
                 return
             parsed = urlparse(self.path)
             if parsed.path == "/":
-                self._headers(200, "text/html; charset=utf-8")
-                self.wfile.write(UI_PATH.read_bytes())
+                nonce = secrets.token_urlsafe(24)
+                self._headers(200, "text/html; charset=utf-8", nonce=nonce)
+                self.wfile.write(UI_PATH.read_bytes().replace(b"__CSP_NONCE__", nonce.encode()))
             elif parsed.path == "/api/health":
                 self._headers(200, "application/json")
                 self.wfile.write(json.dumps({"ok": True}).encode())
@@ -72,9 +78,7 @@ def make_server(service, port=8780):
                 self.wfile.write(b'{"error":"not found"}')
 
         def _method_not_allowed(self):
-            length = int(self.headers.get("Content-Length") or 0)
-            if length:
-                self.rfile.read(length)
+            self.close_connection = True
             self._headers(405, "application/json")
             self.wfile.write(b'{"error":"method not allowed"}')
 
