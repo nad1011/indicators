@@ -13,7 +13,7 @@ from pathlib import Path
 from az03_native.telemetry import read_events, read_snapshot
 
 BINDING = {"server": "fixture", "login": "9007199254740993", "symbol": "NAS100", "magic": "9713"}
-NOW = datetime(2026, 10, 28, 0, 0, tzinfo=UTC)
+NOW = datetime.now(UTC)
 
 
 def write_snapshot(
@@ -52,7 +52,7 @@ def write_snapshot(
 
 def test_valid_snapshot_and_string_large_id(tmp_path):
     write_snapshot(tmp_path)
-    result = read_snapshot(tmp_path, BINDING, NOW)
+    result = read_snapshot(tmp_path, BINDING, datetime.now(UTC))
     assert result["valid"] is True
     assert result["stale"] is False
     assert result["data"]["positions"][0]["ticket"] == "9007199254740993"
@@ -103,7 +103,10 @@ def test_nonfinite_data_rejected(tmp_path):
 
 
 def test_read_events_limit_and_credential_file_never_read(tmp_path):
-    (tmp_path / "events.jsonl").write_text('{"id":"1"}\n{"id":"2"}\n')
+    from test_az03_native_monitor_integrity import commit_event
+
+    commit_event(tmp_path, 1, {"id": "1", "binding": BINDING})
+    commit_event(tmp_path, 2, {"id": "2", "binding": BINDING})
     (tmp_path / "credential.jsonl").write_text('{"token":"secret"}\n')
     result = read_events(tmp_path, limit=1)
     assert [e["id"] for e in result["events"]] == ["2"]
