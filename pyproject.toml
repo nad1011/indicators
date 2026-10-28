@@ -40,6 +40,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 indicators = ["ui/*.html"]
 az03_mt5 = ["ui/*.html"]
+az03_native = ["ui/*.html"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

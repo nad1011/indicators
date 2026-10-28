@@ -97,6 +97,8 @@ def _rows(path, manifest, start=0, *, native=False):
         sequence, cursor, last_close = start, 0, None
         for line in stream:
             row = load_json(line)
+            if not isinstance(row, dict):
+                raise ValueError("malformed trace row: object required")
             if row.get("kind") == "footer":
                 if row != {
                     "kind": "footer",

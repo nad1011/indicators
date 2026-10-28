@@ -26,6 +26,12 @@ function Hash([string]$Path) { (Get-FileHash -LiteralPath $Path).Hash.ToLowerInv
 function Artifact([string]$Path) { @{path=$Path; sha256=(Hash $Path)} }
 function Retain-Replay {
     $retained=@{}
+    # Task 8 M2 (deferred minor, fixed in Task 15 triage): $common is
+    # assigned only later in setup. Under Set-StrictMode, reading it
+    # before assignment throws and would mask the original failure in
+    # the catch block. Guard first; a missing $common means nothing
+    # to retain, and the original error is preserved by the caller.
+    if (-not (Get-Variable common -ErrorAction SilentlyContinue) -or -not $common) { return $retained }
     if ($Suite -ne 'replay' -or -not (Test-Path -LiteralPath $common)) { return $retained }
     $destination=Join-Path $run 'replay'
     New-Item -ItemType Directory -Path $destination -Force|Out-Null
@@ -513,7 +519,7 @@ ShutdownTerminal=1
     }
     if ($Suite -eq 'replay' -and (Get-Variable run -ErrorAction SilentlyContinue) -and
         (Test-Path -LiteralPath $run)) {
-        $failedArtifacts=Retain-Replay
+        try { $failedArtifacts=Retain-Replay } catch { $failedArtifacts=@{} }
         @{accepted=$false; reason=$failure; nonce=$nonce; artifacts=$failedArtifacts} |
             ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $run 'rejected.json') -Encoding UTF8
     }

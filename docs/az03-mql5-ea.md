@@ -166,3 +166,32 @@ Task13 evidence and exact commands are recorded in
 `.superpowers/sdd/2026-10-24-az03-mql5-ea/task-13-report.md`.
 Tester success is simulation evidence, not connected-terminal forward-test,
 broker-timezone certification, strategy promotion or live-release approval.
+
+## Migration (Task 14)
+
+Migration is ownership-only and does not assume any account or
+cutover is ready. Ruling:
+`docs/handoffs/2026-10-28-az03-native/continuation/task-14-ruling.md`.
+Commands: `inspect` (read-only), `prepare` (prepared artifact only),
+`apply-observe` (verify broker envelope, fence Python with
+`handoff_pending`, write staged handoff). There is no apply-live
+command. The EA imports a staged handoff in Observe mode only
+(`mt5/Include/AZ03/Migration.mqh`); `committed_native` requires an
+explicit user action in MT5 after Observe import succeeds. Refusals:
+halted/unknown execution, open positions, pending orders or
+amendments, wrong account, expired daily evidence, changed artifact
+hash. No halt/ledger file is deleted and no order is closed to force
+migration. Live stays DISABLED.
+
+## Release validation (Task 15)
+
+Release certification is `src/az03_native/certificate.py` plus
+`scripts/verify_az03_native_release.py` (exit 0 passed, 2 pending,
+1 failed). It is read-only and never activates Live: a passed
+certificate only permits the user to activate Live explicitly in
+MT5. Actual results are recorded in
+`docs/superpowers/2026-10-24-az03-native-validation.md`. As of
+2026-10-28 the real release certificate is **pending**: full
+pytest, native suites, 2 complete server trading days in Observe,
+a rollover, and an accepted setup have not been produced on this
+Linux VM. Live stays DISABLED.

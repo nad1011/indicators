@@ -170,3 +170,12 @@ def test_empty_hash_bound_journal_fails_closed(journals):
         compare_journals(root / "reference.jsonl", native, root / "manifest.json")["passed"]
         is False
     )
+
+
+def test_malformed_json_array_row_returns_failed_not_attribute_error(journals):
+    # Task 8 M1 (deferred minor, fixed in Task 15 triage): a valid
+    # header followed by a JSON array row must yield passed:false
+    # with a descriptive error, not an escaping AttributeError.
+    result = compare(journals, mutate=lambda rows: rows.insert(1, []))
+    assert result["passed"] is False
+    assert "malformed trace row" in result["error"]

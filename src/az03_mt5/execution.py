@@ -9,6 +9,7 @@ from indicators.structure_campaign import StructureCampaignLedger
 from .closed_trade import closed_trade_proof
 from .feed import infer_offset
 from .guards import entry_guard, news_guard
+from .ownership import read_owner, require_python
 from .notify_events import record_be
 from .readiness import readiness_guard
 from .risk import size_order
@@ -36,7 +37,11 @@ class Executor:
         self.store.save()
 
     def enabled(self):
-        return self.config.get("mode") == "live" and self.config.get("live_authorized") is True
+        try:
+            owner = read_owner(self.store.path.parent)
+        except ValueError:
+            return False
+        return owner == "python" and self.config.get("mode") == "live" and self.config.get("live_authorized") is True
 
     def snapshot(self):
         a, t = self.api.account_info(), self.api.terminal_info()
@@ -230,6 +235,7 @@ class Executor:
                 self.store.data["intent"] = None
                 self.store.save()
                 return "send_boundary_expired"
+            require_python(self.store.path.parent)
             result = self.api.order_send(request)
         except Exception:
             self.halt("unknown_order_send; reconcile before any further action")
@@ -496,6 +502,7 @@ class Executor:
             self.store.data["amendment"] = None
             self.halt("amendment_send_boundary_calendar")
             return "calendar_blocked"
+        require_python(self.store.path.parent)
         result = self.api.order_send(
             dict(
                 action=self.api.TRADE_ACTION_SLTP,

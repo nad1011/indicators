@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .feed import infer_offset, normalize_epoch
 from .manual_be import enqueue, read_state
+from .ownership import require_python
 from .state import ProcessLock, StateStore, atomic_json, encode
 from .telegram import TelegramNotifications
 
@@ -341,6 +342,7 @@ class DashboardService:
             if self.command_state["busy"]:
                 raise ValueError("another command is in progress")
             config = read_json(self.home / "config.json")
+            require_python(self.home)
             try:
                 return enqueue(self.home, config, payload, now=self.clock())
             except RuntimeError as exc:
@@ -365,6 +367,7 @@ class DashboardService:
                     not config.get("live_authorized") or config.get("mode") != "live"
                 ):
                     raise ValueError("live authorization is not enabled")
+                require_python(self.home)
             self.command_state = dict(busy=True, action=action, at=self.clock().isoformat())
             thread = threading.Thread(target=self._run, args=(action,), daemon=True)
             thread.start()

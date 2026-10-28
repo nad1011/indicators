@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AZ03 Native Monitor — Read Only</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:1em}
+pre{white-space:pre-wrap;word-break:break-word}
+.blocker{color:#b00020;font-weight:bold}
+</style>
+</head>
+<body>
+<h1>AZ03 Native Monitor — Read Only</h1>
+<p>This dashboard cannot enter, amend, close, verify, set a baseline,
+give consent, or control any process. It only reads committed native
+telemetry. Timestamps keep their original provenance; UTC rendering
+is browser-local and only for explicit UTC values.</p>
+<label>Days: <select id="days"><option value="7">7</option><option value="30">30</option><option value="90">90</option></select></label>
+<button id="refresh">Refresh</button>
+<div id="blockers"></div>
+<h2>Snapshot</h2>
+<pre id="snapshot">Loading…</pre>
+<h2>Positions</h2>
+<pre id="positions"></pre>
+<h2>Events</h2>
+<pre id="events"></pre>
+<script>
+async function load(){
+  const days=document.getElementById('days').value;
+  const r=await fetch('/api/snapshot?days='+encodeURIComponent(days));
+  const s=await r.json();
+  document.getElementById('snapshot').textContent=JSON.stringify({valid:s.valid,stale:s.stale,errors:s.errors,last_success:s.last_success,days:s.days},null,2);
+  const data=s.data||{};
+  document.getElementById('positions').textContent=JSON.stringify(data.positions||data.account_positions||[],null,2);
+  document.getElementById('events').textContent=JSON.stringify(s.events||[],null,2);
+  const blockers=document.getElementById('blockers');
+  blockers.innerHTML='';
+  (s.errors||[]).forEach(e=>{const d=document.createElement('div');d.className='blocker';d.textContent='Blocker: '+e;blockers.appendChild(d);});
+  if(s.stale){const d=document.createElement('div');d.className='blocker';d.textContent='Blocker: snapshot is stale';blockers.appendChild(d);}
+}
+document.getElementById('refresh').addEventListener('click',load);
+document.getElementById('days').addEventListener('change',load);
+load();
+</script>
+</body>
+</html>

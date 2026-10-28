@@ -26,6 +26,7 @@ from .feed import (
 from .guards import entry_guard, news_guard, stamp
 from .management import be_stop
 from .manual_be import ManualBE
+from .ownership import require_python
 from .readiness import (
     recover_binding_halt,
     recover_clock_halt,
@@ -424,6 +425,8 @@ def main(argv=None):
             else "No observer status yet"
         )
         return 0
+    if args.command not in ("stop", "status"):
+        require_python(home)
     import MetaTrader5 as api
 
     if not api.initialize(timeout=10000):
