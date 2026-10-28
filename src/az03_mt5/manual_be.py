@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from .guards import news_guard, stamp
 from .management import be_stop
 from .notify_events import record_be
+from .ownership import python_write_guard
 from .readiness import readiness_guard
 from .state import ProcessLock, atomic_json
 
@@ -336,16 +337,17 @@ class ManualBE:
             r["amendment"] = None
             self.event(data, "manual_be_skipped", key, reason=str(exc))
             return
-        result = e.api.order_send(
-            dict(
-                action=e.api.TRADE_ACTION_SLTP,
-                position=r["expected"]["ticket"],
-                symbol="NAS100",
-                sl=sl,
-                tp=r["expected"]["tp"],
-                magic=r["expected"]["magic"],
+        with python_write_guard(self.home):
+            result = e.api.order_send(
+                dict(
+                    action=e.api.TRADE_ACTION_SLTP,
+                    position=r["expected"]["ticket"],
+                    symbol="NAS100",
+                    sl=sl,
+                    tp=r["expected"]["tp"],
+                    magic=r["expected"]["magic"],
+                )
             )
-        )
         observed = e.api.positions_get()
         wanted = r["expected"] | dict(sl=sl)
         if (

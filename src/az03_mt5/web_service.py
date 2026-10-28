@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .feed import infer_offset, normalize_epoch
 from .manual_be import enqueue, read_state
-from .ownership import require_python
+from .ownership import python_write_guard, require_python
 from .state import ProcessLock, StateStore, atomic_json, encode
 from .telegram import TelegramNotifications
 
@@ -344,7 +344,8 @@ class DashboardService:
             config = read_json(self.home / "config.json")
             require_python(self.home)
             try:
-                return enqueue(self.home, config, payload, now=self.clock())
+                with python_write_guard(self.home):
+                    return enqueue(self.home, config, payload, now=self.clock())
             except RuntimeError as exc:
                 raise ValueError("manual BE registry busy; retry after next refresh") from exc
 
@@ -377,6 +378,9 @@ class DashboardService:
         result = {}
         try:
             with ProcessLock(self.home / "web-control.lock"):
+                if action not in ("stop", "status"):
+                    with python_write_guard(self.home):
+                        require_python(self.home)
                 argv = [
                     sys.executable,
                     str(self.workspace / "scripts/az03_mt5_bot.py"),

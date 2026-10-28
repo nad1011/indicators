@@ -8,17 +8,17 @@ bool AZTelegramText(const AZEvent &event,string &text)
    string label="";
    bool deal=event.proof_basis=="native_deal" && AZDigits(event.deal_id) && AZDigits(event.order_id) && AZDigits(event.position_id);
    bool protection=event.proof_basis=="native_sltp_observed" && event.ticket_basis=="position" && AZDigits(event.position_id);
-   if((event.name=="entry_filled" || event.name=="position_opened") && deal) label="?? x?c nh?n m? v? th?";
-   else if((event.name=="position_exit" || event.name=="position_closed") && deal) label="?? x?c nh?n ??ng v? th?";
-   else if(event.name=="position_volume" && deal) label="?? x?c nh?n thay ??i kh?i l??ng";
-   else if(event.name=="BE_confirmed" && protection) label="BE ?? ???c x?c nh?n";
-   else if(event.name=="SLTP_changed" && protection) label="SL/TP ?? ???c x?c nh?n";
-   else if(event.proof_basis=="operational") label="Tr?ng th?i AZ03";
-   else if(event.proof_basis=="request" && (event.name=="entry_rejected" || event.name=="entry_result" || event.name=="entry_intent" || event.name=="entry_pending" || event.name=="BE_pending")) label="Y?u c?u ch?a x?c nh?n kh?p l?nh";
+   if((event.name=="entry_filled" || event.name=="position_opened") && deal) label="Đã xác nhận mở vị thế";
+   else if((event.name=="position_exit" || event.name=="position_closed") && deal) label="Đã xác nhận đóng vị thế";
+   else if(event.name=="position_volume" && deal) label="Đã xác nhận thay đổi khối lượng";
+   else if(event.name=="BE_confirmed" && protection) label="BE đã được xác nhận";
+   else if(event.name=="SLTP_changed" && protection) label="SL/TP đã được xác nhận";
+   else if(event.proof_basis=="operational") label="Trạng thái AZ03";
+   else if(event.proof_basis=="request" && (event.name=="entry_rejected" || event.name=="entry_result" || event.name=="entry_intent" || event.name=="entry_pending" || event.name=="BE_pending")) label="Yêu cầu chưa xác nhận khớp lệnh";
    else return false;
    // Critical linkage precedes potentially large details. Keep the exact full event locally.
-   text=label+"\n"+event.name+"\nS? ki?n: "+event.id+"\nThi?t l?p: "+event.setup_id+"\nV? th?: "+event.position_id+"\nTicket: "+event.ticket+"\nL?nh: "+event.order_id+"\nDeal: "+event.deal_id+"\nNgu?n: "+event.source_id+"\nY?u c?u: "+event.attempt_id+"\nL? do: "+event.reason+"\n"+event.detail_json;
-   if(StringLen(text)>4096) { text=StringSubstr(text,0,4095); ushort last=StringGetCharacter(text,StringLen(text)-1); if(last>=0xd800 && last<=0xdbff) text=StringSubstr(text,0,StringLen(text)-1); text+="?"; }
+   text=label+"\n"+event.name+"\nSự kiện: "+event.id+"\nThiết lập: "+event.setup_id+"\nVị thế: "+event.position_id+"\nTicket: "+event.ticket+"\nLệnh: "+event.order_id+"\nDeal: "+event.deal_id+"\nNguồn: "+event.source_id+"\nYêu cầu: "+event.attempt_id+"\nLý do: "+event.reason+"\n"+event.detail_json;
+   if(StringLen(text)>4096) { text=StringSubstr(text,0,4095); ushort last=StringGetCharacter(text,StringLen(text)-1); if(last>=0xd800 && last<=0xdbff) text=StringSubstr(text,0,StringLen(text)-1); text+="…"; }
    return true;
 }
 class CAZTelegram

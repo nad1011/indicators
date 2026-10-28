@@ -1,3 +1,5 @@
+> **Checkpoint mới nhất:** đọc [CONTINUE-HERE.md](CONTINUE-HERE.md) trước. Phần dưới là handoff lịch sử trước lượt triển khai tiếp theo; bảng tiến độ 12/9 và trạng thái services/monitoring ở đây đã cũ. WIP mới có test lỗi được ghi đầy đủ trong tài liệu mới.
+
 # AZ03 MQL5 — handoff sang thiết bị khác
 
 Ngày bàn giao: **28/10/2026, Asia/Bangkok**. Người dùng yêu cầu **dừng triển khai,

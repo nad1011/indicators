@@ -428,3 +428,30 @@ Portable sdd Markdown and exact121file frozen reference archive are tracked ther
 raw native artifacts, market DBs, account state and credentials are NOT transferred.
 Legacy checkout saved separately at1752926ccf8e01b218ecf763566dfc7f761f0f1d.
 No Live activation/installation/cutover/account writes/research performed at stop.
+
+## RESUME — 2026-10-28 user: finish incomplete implementation and ensure runnable
+Baseline 3edad72. Review .tmp/az03-3edad72-review.md confirms 12 accepted/9 incomplete. Tasks1-12 preserved, not reimplemented. Task13 close current native regressions first; S1/S2/S3 then M1/M2/M3, Task14/15 with independent gates. Ruling: implementation authorization resumes work but does not authorize evaluation trades, auto-Live, real Telegram send or destructive cutover. Keep Observe/DISARMED until genuine evidence and explicit activation.
+Preflight: Task13 produces committed telemetry/outbox consumed by S2/M1; existing consumers/producers disagree, use core wire as authority. S3 must publish core service.bin via ServiceInputs.mqh contract. Task14 consumes regions/attempts/last_close from legacy, full rows mandatory. Task15 consumes actual native evidence hashes, never truthy report flags. M3 actual launcher only after Task14 ownership. Each remaining task internally checked against spec, placeholders in 3edad72 are defects rather than modified requirements.
+
+Ruling: H1 test current-source equality excludes only Task14 operational entrypoints execution.py/runtime.py/web_service.py already changed in3edad72; all frozen bytes and every signal dependency remain exact. Full suite baseline failure proved existing test incorrectly forbids approved ownership overlays. No manifest/reference/database/vector rewritten. Native provenance guards unchanged.
+Resume continuation: M1/M2/M3 complete reviewed; M3c17b9fd actualWindows15pass4.49s and no production writes. S2 sole native implementer; certificate pure/offline verifier delegated separately, finalObserveproducer/certification pending. Read-only Task14 preflight maps strict lossless import+locks+M3receipt and missing runnable provisioning. Task13 execution protectedmetadata acceptance stillpending; never promote rejected197/0.
+Ruling 2026-10-28 user explicitly keeps installed MT5 open and requests code completed first: isolated offline Task14/15 implementation may proceed in parallel before companion accepted-native gates, but native shared-source edits/runs remain serialized and real import/install/cutover/release remain blocked. This changes implementation order only; no guard or capability weakened. Cost if wrong: integration rework, never financial activation.
+Task14 protocol ruling amendment: after explicit reviewed MT5 Commit migration durably emits native receipt, separately invoked finalize-observe may verify and reflect that existing receipt into legacy config/handoff under bot+ownership locks. It cannot independently commit/authorize migration, create an absent receipt, or requestLive. Reason: MQL CommonFiles cannot update legacy localappdata, M3 needs both records. Cost if wrong: reflection protocol rework; receipts never conferLive. See resume-task14-implementation-preflight.md.
+
+
+## WIP HANDOFF CHECKPOINT 2 — 2026-10-28 Asia/Bangkok
+
+User requested stop, commit/push WIP and detailed portable continuation. Do not
+resume implementation in this handoff turn. Authoritative latest status and next
+worker instructions: docs/handoffs/2026-10-28-az03-native/CONTINUE-HERE.md.
+Core1-12 and S1/M1/M2/M3 scoped complete; 13/S2/S3/14/15 remain open. S2 timestamp/
+Unicode fixes landed but no final native GREEN/re-review. Task14 Python installer/
+migration/legacy exclusion and offline control-pack encoder are incomplete WIP.
+Task15 strict verifier committed but genuine producers/adapters/final review pending.
+Fresh offline WIP check: 77 passed, 5 failed, 8 fixture errors in14.63s; see handoff
+for exact command and all failure categories. Scoped Ruff and git diff check pass.
+Do not claim WIP release-ready or reuse prior native source proof for new edits.
+Installed MT5 remains open by user instruction. No current native run, production
+installation, ownership cutover, real Telegram send, order or Live activation done
+while closing this checkpoint. Next worker: finish all remaining plans, independent
+reviews and regression fixes, preserve real Observe/activation evidence gates.

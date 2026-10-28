@@ -425,8 +425,13 @@ def main(argv=None):
             else "No observer status yet"
         )
         return 0
-    if args.command not in ("stop", "status"):
+    with ProcessLock(home / "bot.lock"):
         require_python(home)
+        return _run_owned(args, home, official)
+
+
+def _run_owned(args, home, official):
+    """Caller holds bot.lock before ownership reread, MT5 or source mutation."""
     import MetaTrader5 as api
 
     if not api.initialize(timeout=10000):
@@ -502,127 +507,127 @@ def main(argv=None):
             if blockers:
                 raise ValueError("live preflight blocked: " + ", ".join(blockers))
         config["mode"] = "live" if args.command == "live" else "observe"
-        with ProcessLock(home / "bot.lock"):
-            (home / "stop.flag").unlink(missing_ok=True)
-            store = StateStore(home / "state.json")
-            # AZ03 entry, IDs, structure and BE are independent of tick volume.
-            archive = Archive(archive_path(config, home), allow_volume_revisions=True)
-            runner = Runner(api, config, store)
-            last_event = None
-            while not (home / "stop.flag").exists():
-                now = datetime.now(UTC)
-                try:
-                    updated = json.loads((home / "config.json").read_text(encoding="utf-8"))
-                    if (
-                        updated["login"] != config["login"]
-                        or updated["server"] != config["server"]
-                        or updated["magic"] != config["magic"]
-                    ):
-                        raise ValueError("configuration binding changed")
-                    # A running observer cannot become live through a file edit.
-                    updated["mode"] = "live" if args.command == "live" else "observe"
-                    config.clear()
-                    config.update(updated)
-                    account = api.account_info()
-                    if account is None:
-                        raise AccountUnavailable(
-                            "MT5 account snapshot unavailable; waiting for reconnect"
-                        )
-                    if account.login != config["login"] or account.server != config["server"]:
-                        raise ValueError("account binding changed")
-                    terminal = api.terminal_info()
-                    if not terminal or not terminal.connected:
-                        raise AccountUnavailable("MT5 disconnected; waiting for reconnect")
-                    config["calendar"] = refresh_calendar(home, now)
-                    bars, h1 = load_feed(api, archive, store, now)
-                    outcome = runner.process(bars, h1, symbol_spec(api), now)
-                    report = preflight(api, config, home, datetime.now(UTC)) | outcome
-                    report.update(
-                        pid=os.getpid(), m5_bars=len(bars), h1_bars=len(h1), halt=store.data["halt"]
+        (home / "stop.flag").unlink(missing_ok=True)
+        store = StateStore(home / "state.json")
+        # AZ03 entry, IDs, structure and BE are independent of tick volume.
+        archive = Archive(archive_path(config, home), allow_volume_revisions=True)
+        runner = Runner(api, config, store)
+        last_event = None
+        while not (home / "stop.flag").exists():
+            now = datetime.now(UTC)
+            try:
+                require_python(home)
+                updated = json.loads((home / "config.json").read_text(encoding="utf-8"))
+                if (
+                    updated["login"] != config["login"]
+                    or updated["server"] != config["server"]
+                    or updated["magic"] != config["magic"]
+                ):
+                    raise ValueError("configuration binding changed")
+                # A running observer cannot become live through a file edit.
+                updated["mode"] = "live" if args.command == "live" else "observe"
+                config.clear()
+                config.update(updated)
+                account = api.account_info()
+                if account is None:
+                    raise AccountUnavailable(
+                        "MT5 account snapshot unavailable; waiting for reconnect"
                     )
-                    if archive.volume_warnings:
-                        report["feed_warnings"] = archive.volume_warnings
-                        report["feed_notice"] = (
-                            "tick volume revised; original retained; AZ03 decisions unaffected"
-                        )
-                except AccountUnavailable as exc:
-                    uncertain = (
-                        store.data["intent"] is not None or store.data.get("amendment") is not None
+                if account.login != config["login"] or account.server != config["server"]:
+                    raise ValueError("account binding changed")
+                terminal = api.terminal_info()
+                if not terminal or not terminal.connected:
+                    raise AccountUnavailable("MT5 disconnected; waiting for reconnect")
+                config["calendar"] = refresh_calendar(home, now)
+                bars, h1 = load_feed(api, archive, store, now)
+                outcome = runner.process(bars, h1, symbol_spec(api), now)
+                report = preflight(api, config, home, datetime.now(UTC)) | outcome
+                report.update(
+                    pid=os.getpid(), m5_bars=len(bars), h1_bars=len(h1), halt=store.data["halt"]
+                )
+                if archive.volume_warnings:
+                    report["feed_warnings"] = archive.volume_warnings
+                    report["feed_notice"] = (
+                        "tick volume revised; original retained; AZ03 decisions unaffected"
                     )
-                    if uncertain and config["mode"] == "live" and not store.data["halt"]:
-                        runner.executor.halt(
-                            "account unavailable with unresolved execution; "
-                            "reconcile before restart"
-                        )
-                    report = dict(
-                        at=datetime.now(UTC).isoformat(),
-                        pid=os.getpid(),
-                        mode=config["mode"],
-                        action="blocked"
-                        if store.data["halt"] or uncertain
-                        else "waiting_for_account",
-                        reason=str(exc),
-                        halt=store.data["halt"],
+            except AccountUnavailable as exc:
+                uncertain = (
+                    store.data["intent"] is not None or store.data.get("amendment") is not None
+                )
+                if uncertain and config["mode"] == "live" and not store.data["halt"]:
+                    runner.executor.halt(
+                        "account unavailable with unresolved execution; "
+                        "reconcile before restart"
                     )
-                except StaleBrokerQuote as exc:
-                    uncertain = (
-                        store.data["intent"] is not None or store.data.get("amendment") is not None
+                report = dict(
+                    at=datetime.now(UTC).isoformat(),
+                    pid=os.getpid(),
+                    mode=config["mode"],
+                    action="blocked"
+                    if store.data["halt"] or uncertain
+                    else "waiting_for_account",
+                    reason=str(exc),
+                    halt=store.data["halt"],
+                )
+            except StaleBrokerQuote as exc:
+                uncertain = (
+                    store.data["intent"] is not None or store.data.get("amendment") is not None
+                )
+                offset_changed = any(
+                    value not in (None, exc.offset)
+                    for value in (store.data.get("offset"), config.get("verified_live_offset"))
+                )
+                if offset_changed and config["mode"] == "live" and not store.data["halt"]:
+                    runner.executor.halt("broker offset changed; clock revalidation required")
+                if uncertain and config["mode"] == "live" and not store.data["halt"]:
+                    runner.executor.halt(
+                        "quote stale with unresolved execution; reconcile before restart"
                     )
-                    offset_changed = any(
-                        value not in (None, exc.offset)
-                        for value in (store.data.get("offset"), config.get("verified_live_offset"))
-                    )
-                    if offset_changed and config["mode"] == "live" and not store.data["halt"]:
-                        runner.executor.halt("broker offset changed; clock revalidation required")
-                    if uncertain and config["mode"] == "live" and not store.data["halt"]:
-                        runner.executor.halt(
-                            "quote stale with unresolved execution; reconcile before restart"
-                        )
-                    report = dict(
-                        at=datetime.now(UTC).isoformat(),
-                        pid=os.getpid(),
-                        mode=config["mode"],
-                        action="blocked"
-                        if store.data["halt"] or uncertain or offset_changed
-                        else "waiting_for_quote",
-                        reason=str(exc),
-                        halt=store.data["halt"],
-                        clock=dict(age_seconds=exc.age_seconds, offset=exc.offset),
-                    )
-                except FeedPending as exc:
-                    report = dict(
-                        at=datetime.now(UTC).isoformat(),
-                        pid=os.getpid(),
-                        mode=config["mode"],
-                        action="waiting_for_stable_bar",
-                        reason=str(exc),
-                        halt=store.data["halt"],
-                    )
-                except Exception as exc:
-                    report = dict(
-                        at=now.isoformat(),
-                        pid=os.getpid(),
-                        mode=config["mode"],
-                        action="blocked",
-                        reason=str(exc),
-                    )
-                    if isinstance(exc, BarRevisionError):
-                        report["revision"] = exc.details
-                    if config["mode"] == "live":
-                        runner.executor.halt(str(exc))
-                atomic_json(home / "status.json", report)
-                current_event = event_key(report)
-                if current_event is not None and current_event != last_event:
-                    with (home / "events.jsonl").open("a", encoding="utf-8") as stream:
-                        stream.write(json.dumps(report, ensure_ascii=False, allow_nan=False) + "\n")
-                last_event = current_event
-                if args.once:
-                    break
-                time.sleep(1)
-            atomic_json(
-                home / "status.json",
-                dict(at=datetime.now(UTC).isoformat(), mode=config["mode"], action="stopped"),
-            ) if (not args.once) else None
+                report = dict(
+                    at=datetime.now(UTC).isoformat(),
+                    pid=os.getpid(),
+                    mode=config["mode"],
+                    action="blocked"
+                    if store.data["halt"] or uncertain or offset_changed
+                    else "waiting_for_quote",
+                    reason=str(exc),
+                    halt=store.data["halt"],
+                    clock=dict(age_seconds=exc.age_seconds, offset=exc.offset),
+                )
+            except FeedPending as exc:
+                report = dict(
+                    at=datetime.now(UTC).isoformat(),
+                    pid=os.getpid(),
+                    mode=config["mode"],
+                    action="waiting_for_stable_bar",
+                    reason=str(exc),
+                    halt=store.data["halt"],
+                )
+            except Exception as exc:
+                report = dict(
+                    at=now.isoformat(),
+                    pid=os.getpid(),
+                    mode=config["mode"],
+                    action="blocked",
+                    reason=str(exc),
+                )
+                if isinstance(exc, BarRevisionError):
+                    report["revision"] = exc.details
+                if config["mode"] == "live":
+                    runner.executor.halt(str(exc))
+            atomic_json(home / "status.json", report)
+            current_event = event_key(report)
+            if current_event is not None and current_event != last_event:
+                with (home / "events.jsonl").open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps(report, ensure_ascii=False, allow_nan=False) + "\n")
+            last_event = current_event
+            if args.once:
+                break
+            time.sleep(1)
+        atomic_json(
+            home / "status.json",
+            dict(at=datetime.now(UTC).isoformat(), mode=config["mode"], action="stopped"),
+        ) if (not args.once) else None
         return 0
     finally:
         api.shutdown()

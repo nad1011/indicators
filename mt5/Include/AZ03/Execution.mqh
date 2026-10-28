@@ -41,6 +41,7 @@ private:
             AZEvent event; event.binding=next.envelope.binding; event.name=name; event.id="request-"+name+"-"+intent.id+"-"+intent.status;
             event.ticket=intent.ticket.present ? intent.ticket.value : ""; event.setup_id=intent.setup_id; event.attempt_id=intent.id;
             event.reason=intent.status; event.proof_basis="request"; datetime utc=0;
+            event.server_msc=intent.created_server*1000; // Observed broker time, independent of the explicit UTC map below.
             if(name=="entry_result") event.detail_json="{\"result_seen\":"+(intent.result_seen ? "true" : "false")+
                ",\"send_returned\":"+(intent.send_returned ? "true" : "false")+",\"retcode\":"+IntegerToString(intent.result_retcode)+
                ",\"comment\":"+AZJsonString(intent.result_comment)+",\"order_id\":"+(StringLen(intent.order_id)>0 ? AZJsonString(intent.order_id) : "null")+
@@ -56,6 +57,7 @@ private:
          {
             AZEvent event; event.binding=next.envelope.binding; event.name="BE_pending"; event.id="request-manual-"+next.manual[i].amendment_id;
             event.ticket=next.manual[i].consent.ticket; event.attempt_id=next.manual[i].amendment_id; event.reason="unknown"; event.proof_basis="request";
+            event.server_msc=next.manual[i].amendment_close*1000; // Observed source-bar broker close, never inferred from UTC.
             datetime utc=0; if(!AZMapTime(next.manual[i].amendment_close,m_ready.clock,utc,error) || !AZUTCText((long)utc,event.utc,error) || !AZQueueEvent(next,event,error)) return false;
          }
       }

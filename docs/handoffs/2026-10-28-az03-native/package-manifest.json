@@ -5,13 +5,49 @@
       "sha256": "6d221638a96969aa644a6ae3073242a2b7132e1b36d39dd116c7de9e9b73add5",
       "size": 211
     },
+    "continuation/az03-3edad72-review.md": {
+      "sha256": "65a36fe721999e52c603dcba3e1afce32378a21b11aa5896a575b496a674182c",
+      "size": 16627
+    },
+    "continuation/monitoring-M1-M3-report.md": {
+      "sha256": "d50578a61358efc7ef75c5d900cd9cdc578587eb917fe033a4c8fc851d819e68",
+      "size": 3648
+    },
+    "continuation/services-S1-S3-report.md": {
+      "sha256": "8de4668a4e4bd8f6bcea130c3775a62bdb95d77302d4b6b0685de9f0cc2f76e0",
+      "size": 4017
+    },
+    "continuation/task-13-fix-report-closure.md": {
+      "sha256": "496322ba68759db2d2cac4a37a85cf79b2da66350b910ba5a8d3b18177e79801",
+      "size": 1553
+    },
+    "continuation/task-13-fix1-rereview.md": {
+      "sha256": "35220b0eda52197c161e6ac263d2dbcffdee97eb8696179c3c359ede0d09ffe2",
+      "size": 8995
+    },
+    "continuation/task-14-report.md": {
+      "sha256": "0d9139c8e8a623b8e583ea5b89e528c3b1e772934b92039d6c9856a00961831a",
+      "size": 3685
+    },
+    "continuation/task-14-ruling.md": {
+      "sha256": "8571dad44236c0cadc001b0cad2b4dac5c55b0cd97aa33e45a073900e3af43c7",
+      "size": 4100
+    },
+    "continuation/task-15-final-review.md": {
+      "sha256": "be983b08dfdf067eb3cd6e68b23f97f14c3c0f3c088c56784bdd47a30706631c",
+      "size": 4088
+    },
+    "CONTINUE-HERE.md": {
+      "sha256": "8338e2230829a2d662d9a790b4fd56314a6c32022430724e3a3a4ed4a3c2a63c",
+      "size": 18855
+    },
     "frozen-reference.zip": {
       "sha256": "ee57ef7f62033238b9afe85b74a7d5d4f880146f2fe637ada8e832f86e7b1811",
       "size": 346241
     },
     "README.md": {
-      "sha256": "19217b32ab5efac3bc1f85fe32b79165e8a2c2c34f27d136c1282cb8ddc01f50",
-      "size": 14347
+      "sha256": "f16f40bcbbe8ccc386b21a3df3bdbf510d0e11b197eeea83fa592e49222c7885",
+      "size": 14674
     },
     "sdd/2026-10-24-az03-mql5-ea/controller-resume.md": {
       "sha256": "07d1fc6357f0ea58e1f3ed43d94b2e32f86b4e84178cfc69ffd5c375856d8651",
@@ -22,8 +58,24 @@
       "size": 1273
     },
     "sdd/2026-10-24-az03-mql5-ea/progress.md": {
-      "sha256": "8fc29524ec1419e31b90d7dec920a8b7d17fb38408988890207e18e6c8defdc2",
-      "size": 131215
+      "sha256": "0db8170b3417274f83d129e45314de6e9b66c0f4f1d6aa0b7b6e1d9b58f963da",
+      "size": 134919
+    },
+    "sdd/2026-10-24-az03-mql5-ea/resume-task-13-brief.md": {
+      "sha256": "18d487782e6cd14a91da0f4e1ff20549d51965d5d95963ae4ac12fc707c548c8",
+      "size": 2264
+    },
+    "sdd/2026-10-24-az03-mql5-ea/resume-task-13-report.md": {
+      "sha256": "e2cc21be4dc47c777d5a424f1129d25fceb0dd545976c0143bc97f07b436c448",
+      "size": 4742
+    },
+    "sdd/2026-10-24-az03-mql5-ea/resume-task14-implementation-preflight.md": {
+      "sha256": "186915626700908f8d419aac90b31b4585896858f87477a588cd8dae65299b13",
+      "size": 27439
+    },
+    "sdd/2026-10-24-az03-mql5-ea/resume-task15-certificate-report.md": {
+      "sha256": "8c0b6527c108fbebf91c68c88e451dbc927bcf4fe7b0e03df232dabbb566f6a5",
+      "size": 12191
     },
     "sdd/2026-10-24-az03-mql5-ea/shared-contracts.md": {
       "sha256": "92926f6d8ef0a3a1e2997437bcc0508f08c25b015033639a65e34c75c85205a1",
@@ -334,8 +386,60 @@
       "size": 697
     },
     "sdd/2026-10-24-az03-mql5-monitoring/progress.md": {
-      "sha256": "42935086a157d937b488da364b508fc1163eb15344ae4ac65fdc36a3b2f6dde5",
-      "size": 378
+      "sha256": "d794ae2e7b02018a3426589a98a3ec9ab777ea83db18f4ae44d2b210fb6c1ebc",
+      "size": 3517
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/resume-M1-brief.md": {
+      "sha256": "a163790373d261c834c6f484f2db08a4ae5f580025bd2ec6e41a2cbeba84798f",
+      "size": 4906
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/resume-M1-fix1-review.md": {
+      "sha256": "7188972b1c6163d6b2d7965268b452f969ff732aa93279b284898dce84373bbf",
+      "size": 3637
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/resume-M1-fix2-review.md": {
+      "sha256": "8e87fd7c6a68542f2d567833be2faf704eff4fa467b8fc85b090c39064df4735",
+      "size": 1730
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/resume-M1-report.md": {
+      "sha256": "1bfc66aad20afda7766824e01071eae854defa7e84c1c3bedabde16133d627cb",
+      "size": 1898
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/resume-M1-review.md": {
+      "sha256": "5969399b25a0adf27c4c33dd003addf10cd11a50e5ef0134e680f4575cdde0c1",
+      "size": 4290
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/resume-M2-brief.md": {
+      "sha256": "f2cde9eed2a697c97226292939fbf49912e35f9beeb8e9581c898d7674b2a8fd",
+      "size": 5287
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/resume-M2-report.md": {
+      "sha256": "942ab11031dac46a703a764b39717951a68c589fc34ec3abe8f4e9093750c608",
+      "size": 1449
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/resume-M2-review.md": {
+      "sha256": "05df35c8305b16d1a378594f6e4817404897d78165dbc81dc82974b50ebd1757",
+      "size": 6675
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/resume-M3-brief.md": {
+      "sha256": "a955648ced53be8d31e3945b91e929d286bf379c7a45a0510970597f12cdc86e",
+      "size": 4987
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/resume-M3-fix1-review.md": {
+      "sha256": "726c582a72ab6ba9605de63870168d6e2a68542c2e9a328be9bfc75dac7ad67c",
+      "size": 2379
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/resume-M3-report.md": {
+      "sha256": "c770476075f255672a8acd11a8b01c2e09f3cbe0f5c5b10a38e90b35c0f02dcc",
+      "size": 1556
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/resume-M3-review.md": {
+      "sha256": "aa2b4c9b4e603abb9d3aa225360323dbb21e35ca516b00a94fae088c268b9781",
+      "size": 5125
+    },
+    "sdd/2026-10-24-az03-mql5-monitoring/resume-M3-startup-review.md": {
+      "sha256": "b7ce54e02fa63c02816aedda043f20740888524f09a79c17a0b8f6fc6b382adf",
+      "size": 2137
     },
     "sdd/2026-10-24-az03-mql5-monitoring/shared-contracts.md": {
       "sha256": "77c4d19d605459f031082c3fa95be2e6aa961b46d20f71ca49cb14cdb2f01da7",
@@ -366,8 +470,36 @@
       "size": 687
     },
     "sdd/2026-10-24-az03-mql5-services/progress.md": {
-      "sha256": "785335696fc5a6ecef81f75c47af74182873b6a7c143c397e9aa6efb04ee50a5",
-      "size": 376
+      "sha256": "dce465ef283c9384e477edf4c25de03577302ea2a2aab3520c1413bec67cdccf",
+      "size": 2744
+    },
+    "sdd/2026-10-24-az03-mql5-services/resume-S1-brief.md": {
+      "sha256": "25012f44dec135b4fef66129fcd89280ced2ca3e1df8ade6d0e728b7abab16fc",
+      "size": 5284
+    },
+    "sdd/2026-10-24-az03-mql5-services/resume-S1-report.md": {
+      "sha256": "fea3360f1817b58e3e3371620aab4fcbab0b3f9aac54d64f0621a1dd93c13205",
+      "size": 13902
+    },
+    "sdd/2026-10-24-az03-mql5-services/resume-S1-review.md": {
+      "sha256": "75ee4339b4f6c3ce29287e0adaa96a59dcce2285b3ff63a66e5d54ef14aaa038",
+      "size": 7294
+    },
+    "sdd/2026-10-24-az03-mql5-services/resume-S2-brief.md": {
+      "sha256": "69624f2f6ad090d6e863593046c9bf20045b0ec12ecf51a7cc5326ae11f1e381",
+      "size": 5472
+    },
+    "sdd/2026-10-24-az03-mql5-services/resume-S2-report.md": {
+      "sha256": "39aa735dfb1690ef093e321ca2ab44ff768a01238eac27c5d9eebe6197aa74ad",
+      "size": 11909
+    },
+    "sdd/2026-10-24-az03-mql5-services/resume-S2-review.md": {
+      "sha256": "d6e52c3a8c4a1ef98e642d04dbae2bc55b648951cd6d3514e00d457bb0fd1910",
+      "size": 7894
+    },
+    "sdd/2026-10-24-az03-mql5-services/resume-S3-brief.md": {
+      "sha256": "b6199685df78be209aa982082ebe361d4e9179882cd70a3ae890012f6df4e693",
+      "size": 6003
     },
     "sdd/2026-10-24-az03-mql5-services/shared-contracts.md": {
       "sha256": "53835d52806b493e87f85e78221bca10dd3aa4251ddb4614a20a1eb60baa1170",
@@ -408,18 +540,10 @@
     "verification-summary.json": {
       "sha256": "6a31312ed5b9002dfe434ec2f47ec8b057593a928fe3e143efb04b5917164707",
       "size": 10367
+    },
+    "wip-verification.json": {
+      "sha256": "0223ffd08c8af2e8bec00c5b36028ad077d21545475fb0720855473637c9b8a4",
+      "size": 964
     }
-  },
-  "excludes_self": true,
-  "high_confidence_secret_scan": "no_unexpected_matches",
-  "synthetic_fixture_exceptions": [
-    "frozen-reference.zip:bytes/tests/test_az03_mt5_telegram.py (mock-only TOKEN)"
-  ],
-  "exclusions": [
-    "credentials/private bindings",
-    "live state/account snapshots",
-    "terminal binaries",
-    "raw native run artifacts",
-    "market DB/input packs"
-  ]
+  }
 }

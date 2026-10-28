@@ -1,73 +1,72 @@
-"""Task 14 tests: artifact build/verify/apply-observe refusals."""
+"""Actual migration CLI, isolated files; no account inspection or cutover."""
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
-import pytest
+from test_az03_native_migration_strict import REFERENCE
+from test_az03_native_migration_strict import book as migration_book
 
-from az03_native.migration import apply_observe, build_migration, verify_migration
+book = migration_book
 
-BINDING = {"server": "s", "login": "1", "symbol": "NAS100", "magic": "9713"}
-BROKER = {
-    "schema": "az03.migration.broker.v1",
-    "server": "s",
-    "login": "1",
-    "symbol": "NAS100",
-    "magic": "9713",
-    "positions": [],
-    "orders": [],
-    "amendments": [],
-    "halt": None,
-    "daily_evidence_age_hours": 2,
-}
+ROOT = Path(__file__).parents[1]
 
 
-def _home(tmp_path, *, halt=None, intent=None):
-    home = tmp_path / "home"
-    home.mkdir(parents=True)
-    (home / "config.json").write_text(json.dumps({**BINDING, "mode": "observe"}))
-    state = {"halt": halt, "intent": intent, "amendment": None, "consumed": []}
-    (home / "state.json").write_text(json.dumps(state))
-    return home
+def cli(tmp_path, *args):
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts/migrate_az03_native.py"), *args],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        env={
+            **os.environ,
+            "APPDATA": str(tmp_path),
+            "LOCALAPPDATA": str(tmp_path),
+            "PYTHONDONTWRITEBYTECODE": "1",
+        },
+    )
 
 
-def test_prepare_dry_run_writes_nothing_and_apply_observe_fences(tmp_path):
-    home = _home(tmp_path)
-    artifact = build_migration(home, "ref", tmp_path / "out.json", dry_run=True)
-    assert not (tmp_path / "out.json").exists()
-    assert artifact["state"] == "prepared"
-    artifact = build_migration(home, "ref", tmp_path / "out.json", dry_run=False)
-    assert (tmp_path / "out.json").exists()
-    ok, errors = verify_migration(artifact, BROKER)
-    assert ok, errors
-    handoff = apply_observe(home, artifact, BROKER)
-    assert handoff["state"] == "staged"
-    assert json.loads((home / "config.json").read_text())["execution_owner"] == "handoff_pending"
-    assert (home / "migration-handoff.json").exists()
+def test_cli_prepare_requires_real_reference_and_preserves_config(book, tmp_path):
+    home, _, clock = book
+    clockpath = tmp_path / "clock.json"
+    clockpath.write_text(json.dumps(clock))
+    output = tmp_path / "artifact.json"
+    before = (home / "config.json").read_bytes()
+    result = cli(
+        tmp_path,
+        "prepare",
+        "--home",
+        str(home),
+        "--output",
+        str(output),
+        "--reference",
+        str(REFERENCE),
+        "--clock-map",
+        str(clockpath),
+    )
+    assert result.returncode == 0, result.stderr
+    assert output.is_file() and (home / "config.json").read_bytes() == before
+    inspected = cli(tmp_path, "inspect", "--home", str(home), "--artifact", str(output))
+    assert inspected.returncode == 0, inspected.stderr
+    summary = json.loads(inspected.stdout)
+    assert summary["hash"] == json.loads(output.read_text())["hash"]
+    assert "sources" not in summary and "legacy_state" not in summary
 
 
-def test_refusals(tmp_path):
-    home = _home(tmp_path)
-    artifact = build_migration(home, "ref", tmp_path / "out.json")
-    assert verify_migration(artifact, {**BROKER, "positions": [{"ticket": "1"}]})[0] is False
-    assert verify_migration(artifact, {**BROKER, "daily_evidence_age_hours": 25})[0] is False
-    assert verify_migration(artifact, {**BROKER, "server": "other"})[0] is False
-    tampered = dict(artifact)
-    tampered["binding"] = {**BINDING, "magic": "9999"}
-    assert verify_migration(tampered, BROKER)[0] is False
-    halted_home = _home(tmp_path / "h", halt="some_halt")
-    halted = build_migration(halted_home, "ref", tmp_path / "o2.json")
-    assert verify_migration(halted, BROKER)[0] is False
-    with pytest.raises(ValueError):
-        apply_observe(home, artifact, {**BROKER, "orders": [{"ticket": "2"}]})
-    # Nothing was deleted or fenced by the refused apply.
-    assert json.loads((home / "config.json").read_text()).get("execution_owner") is None
-    assert (home / "state.json").exists()
+def test_cli_never_defaults_to_reference_identifier(book, tmp_path):
+    home, _, _ = book
+    result = cli(tmp_path, "prepare", "--home", str(home), "--output", str(tmp_path / "a"))
+    assert result.returncode != 0 and "reference" in result.stderr
+    assert not (tmp_path / "a").exists()
 
 
-def test_ps1_has_no_chart_or_algotrading_activation():
-    ps1 = Path(__file__).parents[1].joinpath("scripts/install_az03_native.ps1").read_text()
-    assert "AlgoTrading" in ps1  # only in prohibition comments
-    assert "ChartOpen" not in ps1
-    assert "Remove-Item" not in ps1
-    assert "Move-Item" not in ps1
+def test_finalize_cannot_create_or_authorize_commit_receipt(book, tmp_path):
+    home, _, _ = book
+    before = {p.name: p.read_bytes() for p in home.iterdir()}
+    result = cli(tmp_path, "finalize-observe", "--home", str(home), "--receipt-root", str(tmp_path))
+    assert result.returncode != 0
+    assert "journal-bound receipt" in result.stdout
+    assert {p.name: p.read_bytes() for p in home.iterdir()} == before

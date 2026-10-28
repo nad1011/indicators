@@ -9,8 +9,8 @@ from indicators.structure_campaign import StructureCampaignLedger
 from .closed_trade import closed_trade_proof
 from .feed import infer_offset
 from .guards import entry_guard, news_guard
-from .ownership import read_owner, require_python
 from .notify_events import record_be
+from .ownership import python_write_guard, read_owner
 from .readiness import readiness_guard
 from .risk import size_order
 from .state import atomic_json, encode
@@ -41,7 +41,11 @@ class Executor:
             owner = read_owner(self.store.path.parent)
         except ValueError:
             return False
-        return owner == "python" and self.config.get("mode") == "live" and self.config.get("live_authorized") is True
+        return (
+            owner == "python"
+            and self.config.get("mode") == "live"
+            and self.config.get("live_authorized") is True
+        )
 
     def snapshot(self):
         a, t = self.api.account_info(), self.api.terminal_info()
@@ -235,8 +239,8 @@ class Executor:
                 self.store.data["intent"] = None
                 self.store.save()
                 return "send_boundary_expired"
-            require_python(self.store.path.parent)
-            result = self.api.order_send(request)
+            with python_write_guard(self.store.path.parent):
+                result = self.api.order_send(request)
         except Exception:
             self.halt("unknown_order_send; reconcile before any further action")
             raise
@@ -502,17 +506,17 @@ class Executor:
             self.store.data["amendment"] = None
             self.halt("amendment_send_boundary_calendar")
             return "calendar_blocked"
-        require_python(self.store.path.parent)
-        result = self.api.order_send(
-            dict(
-                action=self.api.TRADE_ACTION_SLTP,
-                position=ticket,
-                symbol="NAS100",
-                sl=sl,
-                tp=tp,
-                magic=self.config["magic"],
+        with python_write_guard(self.store.path.parent):
+            result = self.api.order_send(
+                dict(
+                    action=self.api.TRADE_ACTION_SLTP,
+                    position=ticket,
+                    symbol="NAS100",
+                    sl=sl,
+                    tp=tp,
+                    magic=self.config["magic"],
+                )
             )
-        )
         if result is None or result.retcode != self.api.TRADE_RETCODE_DONE:
             self.halt("amendment_unverified; inspect server SL/TP")
             return "amendment_unverified"

@@ -1,12 +1,7 @@
-"""Task 14 CLI: inspect | prepare | apply-observe. No apply-live exists.
+"""Offline inspect/prepare/apply-observe/finalize-observe. No Live command.
 
-inspect: read-only summary of an artifact.
-prepare: build and write a prepared artifact (no config change).
-apply-observe: verify the broker envelope, fence Python
-(execution_owner -> handoff_pending) and write a staged handoff.
-All actions refuse halted/unknown execution, open positions,
-pending orders/amendments, wrong account, expired daily evidence
-or a changed artifact hash. Live stays DISABLED.
+Envelopes are supplied files, never account queries. Apply and finalization
+remain fail closed until native shared-guard and journal receipt integration.
 """
 
 import argparse
@@ -16,39 +11,74 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from az03_native.migration import apply_observe, build_migration, verify_migration
+from az03_native.migration import (
+    _bytes,
+    _document,
+    _validate_artifact,
+    apply_observe,
+    build_migration,
+    finalize_observe,
+)
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("inspect", "prepare", "apply-observe"))
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "action", choices=("inspect", "prepare", "apply-observe", "finalize-observe")
+    )
     parser.add_argument("--home", required=True)
-    parser.add_argument("--reference", default="frozen-reference")
+    parser.add_argument("--reference")
+    parser.add_argument("--clock-map")
     parser.add_argument("--output")
     parser.add_argument("--artifact")
     parser.add_argument("--broker")
-    args = parser.parse_args()
-    home = Path(args.home)
-    if args.action == "inspect":
-        artifact = json.loads(Path(args.artifact).read_text(encoding="utf-8"))
-        summary = {k: artifact.get(k) for k in ("schema", "state", "binding", "hash")}
-        print(json.dumps(summary, indent=2))
-        return 0
-    if args.action == "prepare":
-        if not args.output:
-            parser.error("--output is required for prepare")
-        artifact = build_migration(home, args.reference, args.output, dry_run=False)
-        print(f"prepared {args.output} hash={artifact['hash']}")
-        return 0
-    # apply-observe
-    artifact = json.loads(Path(args.artifact).read_text(encoding="utf-8"))
-    broker = json.loads(Path(args.broker).read_text(encoding="utf-8"))
-    ok, errors = verify_migration(artifact, broker)
-    if not ok:
-        print("refused: " + "; ".join(errors))
+    parser.add_argument("--receipt-root")
+    args = parser.parse_args(argv)
+    required = {
+        "prepare": ("reference", "output"),
+        "inspect": ("artifact",),
+        "apply-observe": ("artifact", "broker"),
+        "finalize-observe": ("receipt_root",),
+    }
+    for name in required[args.action]:
+        if not getattr(args, name):
+            parser.error("--" + name.replace("_", "-") + " is required for " + args.action)
+    try:
+        if args.action == "prepare":
+            clock = _document(_bytes(args.clock_map)) if args.clock_map else None
+            artifact = build_migration(
+                args.home, args.reference, args.output, dry_run=False, clock_map=clock
+            )
+            print(f"prepared {args.output} hash={artifact['hash']}; native import remains pending")
+        elif args.action == "inspect":
+            artifact = _document(_bytes(args.artifact))
+            _validate_artifact(artifact)
+            print(
+                json.dumps(
+                    {
+                        k: artifact[k]
+                        for k in (
+                            "schema",
+                            "state",
+                            "binding",
+                            "hash",
+                            "projection_version",
+                            "projection_sha256",
+                        )
+                    },
+                    indent=2,
+                )
+            )
+        elif args.action == "finalize-observe":
+            finalize_observe(args.home, args.receipt_root)
+        else:
+            artifact = _document(_bytes(args.artifact))
+            broker = _document(_bytes(args.broker))
+            handoff = apply_observe(args.home, artifact, broker)
+            print(f"staged handoff hash={handoff['artifact_hash']}; Live stays DISABLED")
+    except (ValueError, OSError, RuntimeError) as exc:
+        print("refused: " + str(exc))
         return 1
-    handoff = apply_observe(home, artifact, broker)
-    print(f"staged handoff hash={handoff['artifact_hash']}; Live stays DISABLED")
     return 0
 
 

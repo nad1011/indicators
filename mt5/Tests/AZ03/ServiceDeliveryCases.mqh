@@ -4,7 +4,7 @@
 #include "Services/Telegram.mqh"
 #include "FakeTransport.mqh"
 // Real producer journal -> Record()/Committed() -> independent native consumer.
-// No executor or broker is invoked by these fixtures.
+// Transport is always fake; real executor integration below uses fake broker only.
 class CAZServiceProducer
 {
 private:
@@ -31,8 +31,8 @@ AZEvent AZServiceEvent(const AZBinding &binding,const string id,const string nam
 {
    AZEvent event; event.binding=binding; event.id=id; event.name=name; event.utc="2026-01-06T04:00:00+00:00"; event.server_msc=now*1000;
    event.ticket="9007199254740993"; event.ticket_basis="position"; event.position_id="18446744073709551615"; event.order_id="9007199254740994"; event.deal_id="9007199254740995";
-   event.reason="DEAL_REASON_EXPERT"; event.setup_id="thi?t l?p \"A\""; event.source_id="O02"; event.attempt_id="attempt-1"; event.proof_basis="native_deal";
-   event.detail_json="{\"ghi_ch?\":\"Vi?t Nam\\nBE\"}"; return event;
+   event.reason="DEAL_REASON_EXPERT"; event.setup_id="thiết lập \"A\""; event.source_id="O02"; event.attempt_id="attempt-1"; event.proof_basis="native_deal";
+   event.detail_json="{\"ghi_chú\":\"Việt Nam\\nBE\"}"; return event;
 }
 bool AZServiceCredentials(const string home,const AZBinding &b,CAZCredentials &credentials,AZError &error,const string token="123:SECRET",const string chat="42")
 {
@@ -52,6 +52,102 @@ public:
       return CAZFakeTransport::Request(method,endpoint,body,timeout,reply,error);
    }
 };
+string AZServiceUTF8Hex(const string value)
+{
+   uchar bytes[]; int count=StringToCharArray(value,bytes,0,WHOLE_ARRAY,CP_UTF8)-1; string result="";
+   for(int i=0;i<count;i++) result+=StringFormat("%02X",bytes[i]);
+   return result;
+}
+void AZServiceExecutorRequestCases()
+{
+   AZError error; CAZExecutionBroker broker; CAZMutableState shared; AZSetup setup; AZReadiness ready;
+   AZControllerFixture(broker,shared,setup,ready,"9811"); CAZOwnership owner; CAZJournal journal;
+   AZAssert(AZControllerOpen(owner,journal,shared,error),"service_executor_real_journal");
+   broker.shared=GetPointer(shared); broker.journal=GetPointer(journal); broker.unknown=true;
+   AZControllerReady(broker,shared,owner,ready);
+   CAZOutbox box; CAZTelemetry telemetry;
+   AZAssert(box.Configure(AZStateRoot(),shared.value.envelope.binding,broker.account.server_epoch,error) &&
+      telemetry.Configure(AZStateRoot(),shared.value.envelope.binding,GetPointer(shared),GetPointer(owner),az_controller_build,az_controller_reference,error),"service_executor_consumer_before_publication");
+   CAZExecutor executor(GetPointer(broker),GetPointer(journal),GetPointer(shared)); executor.SetReadiness(ready,broker.history.from_server);
+   AZDecision decision; bool entered=executor.Enter(setup,(datetime)AZH1Epoch(setup.inversion_time),decision,error);
+   string intent_id="",unknown_id=""; bool timestamped=true;
+   for(int i=0;i<ArraySize(shared.value.pending_events);i++)
+   {
+      AZEvent e=shared.value.pending_events[i].event;
+      if(e.name=="entry_intent") intent_id=e.id;
+      if(e.name=="entry_result" && e.reason=="unknown") unknown_id=e.id;
+      if(e.proof_basis=="request") timestamped=timestamped && e.server_msc==shared.value.intents[0].created_server*1000 && e.time_basis=="utc" && StringLen(e.utc)>0;
+   }
+   AZAssert(!entered && broker.sends==1 && ArraySize(shared.value.positions)==0 && StringLen(intent_id)>0 && StringLen(unknown_id)>0,"service_executor_actual_unknown_without_fill");
+   AZAssert(timestamped,"service_executor_request_observed_broker_timestamp");
+   long through=0; AZAssert(telemetry.Pump(through,error) && through==2,"service_executor_actual_telemetry_commit");
+   AZEvent next; bool found=false;
+   for(int i=0;i<4;i++) if(box.Next(broker.account.server_epoch,next,error) && next.id==unknown_id) { found=true; break; }
+   AZAssert(found && next.name=="entry_result" && next.reason=="unknown" && next.proof_basis=="request" && next.ticket=="" && next.position_id=="", "service_executor_unknown_consumable_without_fill_identity");
+   CAZCredentials credentials; CAZAttemptTransport http; http.box=GetPointer(box); http.event_id=unknown_id; CAZTelegram telegram;
+   AZAssert(AZServiceCredentials(owner.Directory(),shared.value.envelope.binding,credentials,error) &&
+      telegram.Configure(GetPointer(http),GetPointer(credentials),GetPointer(box),shared.value.envelope.binding,error),"service_executor_private_delivery_configuration");
+   http.scripted_status=500; http.scripted_error="timeout after remote acceptance"; AZDelivery delivery;
+   AZAssert(!telegram.DeliverAt(next,broker.account.server_epoch,delivery,error) && delivery.status=="uncertain" && http.requests==1 && http.persisted_before_http,"service_executor_unknown_delivery_attempt_held");
+   CAZServiceJson payload; string text; bool decoded=payload.Parse(CharArrayToString(http.last_body,0,ArraySize(http.last_body),CP_UTF8)) && payload.String(0,"text",text);
+   string prefix="59C3AA752063E1BAA775206368C6B0612078C3A163206E68E1BAAD6E206B68E1BB9B70206CE1BB876E68";
+   int newline=StringFind(text,"\n");
+   AZAssert(decoded && newline>0 && AZServiceUTF8Hex(StringSubstr(text,0,newline))==prefix && StringFind(text,"entry_filled")<0 && StringFind(text,"entry_result")>=0 && StringFind(text,unknown_id)>=0,"service_executor_request_unicode_without_confirmed_fill");
+   CAZOutbox recovered; AZDelivery saved;
+   AZAssert(recovered.Configure(AZStateRoot(),shared.value.envelope.binding,broker.account.server_epoch+1,error) && recovered.Receipt(unknown_id,saved) && saved.status=="uncertain" && saved.attempts==1,"service_executor_uncertain_disk_restart");
+   CAZTelegram restarted; restarted.Configure(GetPointer(http),GetPointer(credentials),GetPointer(recovered),shared.value.envelope.binding,error); int requests=http.requests;
+   AZAssert(!restarted.DeliverAt(next,broker.account.server_epoch+1,delivery,error) && http.requests==requests,"service_executor_uncertain_restart_never_resends");
+   for(int i=0;i<4;i++) recovered.Next(broker.account.server_epoch+901,next,error);
+   AZAssert(recovered.Receipt(unknown_id,saved) && saved.status=="expired" && saved.attempts==1 && recovered.Receipt(intent_id,saved) && saved.status=="expired" && saved.attempts==0,"service_executor_pending_and_uncertain_expire15minutes");
+}
+void AZServiceManualRequestCase()
+{
+   AZError error; CAZManagementBroker broker; CAZMutableState shared; AZSetup setup; AZReadiness ready;
+   AZControllerFixture(broker,shared,setup,ready,"9812"); long adopted=broker.account.server_epoch;
+   AZBar history[]; AZManagementBars(history,15,adopted,false); ArrayResize(shared.value.feed.m5,15);
+   for(int i=0;i<15;i++) shared.value.feed.m5[i]=history[i];
+   AZBrokerPosition live; live.ticket="3000"; live.identifier="4000"; live.symbol="NAS100"; live.magic="987654321"; live.direction="long";
+   live.lots=2; live.entry=1000; live.stop=995; live.target=0; live.opened_server=adopted-3600; live.accrued_swap=-4;
+   live.quote=broker.account.quote; live.spec=broker.account.economics[0].spec; live.quote_ready=true; live.spec_ready=true; live.valuation_ready=true;
+   ArrayResize(broker.account.positions,1); broker.account.positions[0]=live;
+   CAZOwnership owner; CAZJournal journal;
+   AZAssert(AZControllerOpen(owner,journal,shared,error),"service_manual_real_journal");
+   broker.shared=GetPointer(shared); broker.journal=GetPointer(journal); broker.unknown=true;
+   AZManagementReady(broker,shared,ready,owner.Generation());
+   CAZExecutor executor(GetPointer(broker),GetPointer(journal),GetPointer(shared)); executor.SetReadiness(ready,broker.history.from_server);
+   CAZManualBE manager(GetPointer(broker),GetPointer(journal),GetPointer(shared),GetPointer(executor)); manager.SetReadiness(ready);
+   AZManualConsent consent; consent.envelope.binding=shared.value.envelope.binding; consent.id="service-manual-consent"; consent.confirmed=true;
+   consent.ticket=live.ticket; consent.identifier=live.identifier; consent.symbol=live.symbol; consent.magic=live.magic; consent.direction=live.direction;
+   consent.lots=live.lots; consent.entry=live.entry; consent.current_stop=live.stop; consent.target=live.target; consent.initial_stop=990;
+   consent.original_atr=4; consent.original_tick_size=0.01; consent.confirmed_server=adopted; consent.expires_server=adopted+60; consent.be_policy=AZManagementPolicy(shared.value.envelope.binding);
+   AZAssert(manager.Adopt(consent,error),"service_manual_real_consent_adoption");
+   CAZOutbox box; CAZTelemetry telemetry;
+   AZAssert(box.Configure(AZStateRoot(),shared.value.envelope.binding,adopted,error) &&
+      telemetry.Configure(AZStateRoot(),shared.value.envelope.binding,GetPointer(shared),GetPointer(owner),az_controller_build,az_controller_reference,error),"service_manual_consumer_before_request");
+   long close=adopted+2100; AZBar bars[]; AZManagementBars(bars,7,close,true);
+   broker.account.server_epoch=close; broker.account.quote.bid=1018; broker.account.quote.ask=1019;
+   AZState next_state=shared.value; ArrayResize(next_state.feed.m5,7); for(int i=0;i<7;i++) next_state.feed.m5[i]=bars[i];
+   AZManagementCommit(GetPointer(journal),GetPointer(shared),next_state,error);
+   AZManagementReady(broker,shared,ready,owner.Generation()); executor.SetReadiness(ready,broker.history.from_server); manager.SetReadiness(ready);
+   AZEvent observed[]; manager.Process(bars,(datetime)(close-7200),observed,error);
+   string event_id=""; bool timestamped=false;
+   for(int i=0;i<ArraySize(shared.value.pending_events);i++)
+   {
+      AZEvent e=shared.value.pending_events[i].event;
+      if(e.name=="BE_pending" && e.proof_basis=="request") { event_id=e.id; timestamped=e.server_msc==close*1000 && e.server_msc==shared.value.manual[0].amendment_close*1000 && e.time_basis=="utc" && StringLen(e.utc)>0; }
+   }
+   AZAssert(broker.sends==1 && ArraySize(shared.value.positions)==0 && StringLen(event_id)>0 && timestamped,"service_manual_pending_observed_broker_timestamp");
+   long through=0; AZEvent next;
+   AZAssert(telemetry.Pump(through,error) && through==1 && AZServiceDue(box,close,next,error) && next.id==event_id && next.name=="BE_pending" && next.proof_basis=="request" && next.position_id=="" && next.ticket==live.ticket,"service_manual_pending_consumed_with_exact_ticket");
+   CAZCredentials credentials; CAZAttemptTransport http; http.box=GetPointer(box); http.event_id=event_id; CAZTelegram telegram;
+   AZServiceCredentials(owner.Directory(),shared.value.envelope.binding,credentials,error);
+   telegram.Configure(GetPointer(http),GetPointer(credentials),GetPointer(box),shared.value.envelope.binding,error);
+   http.scripted_body="{\"ok\":true,\"result\":{\"message_id\":201}}"; AZDelivery delivery;
+   AZAssert(telegram.DeliverAt(next,close,delivery,error) && delivery.status=="sent" && http.requests==1,"service_manual_pending_notification_delivered");
+   CAZServiceJson payload; string text;
+   AZAssert(payload.Parse(CharArrayToString(http.last_body,0,ArraySize(http.last_body),CP_UTF8)) && payload.String(0,"text",text) &&
+      StringFind(text,"BE_pending")>=0 && StringFind(text,"BE_confirmed")<0 && StringFind(text,"entry_filled")<0 && StringFind(text,live.ticket)>=0,"service_manual_request_never_claims_protection_or_fill");
+}
 string AZServiceDeliveryCases()
 {
    const long now=1767672000; AZError error; CAZServiceProducer producer;
@@ -86,7 +182,10 @@ string AZServiceDeliveryCases()
          proven_message_id=delivery.telegram_message_id; proven_status=delivery.status; proven_attempts=delivery.attempts;
          AZAssert(delivery.telegram_message_id=="9007199254740993","telegram_exact_message_id");
          string request=CharArrayToString(fake.last_body,0,ArraySize(fake.last_body),CP_UTF8); CAZServiceJson json; string text;
-         AZAssert(json.Parse(request) && json.String(0,"text",text) && StringFind(text,"?? x?c nh?n m? v? th?")>=0 && StringFind(text,event.setup_id)>=0 && StringFind(text,event.position_id)>=0 && StringFind(request,"SECRET")<0,"delivery_unicode_quotes_linkage");
+         AZAssert(json.Parse(request) && json.String(0,"text",text) && StringGetCharacter(text,0)==0x0110 && StringFind(text,event.setup_id)>=0 && StringFind(text,event.position_id)>=0 && StringFind(request,"SECRET")<0,"delivery_unicode_quotes_linkage");
+         int end=StringFind(text,"\n");
+         AZAssert(end>0 && AZServiceUTF8Hex(StringSubstr(text,0,end))=="C490C3A32078C3A163206E68E1BAAD6E206DE1BB9F2076E1BB8B207468E1BABF", "delivery_independent_vietnamese_label_bytes");
+         AZAssert(AZServiceUTF8Hex(event.setup_id)=="746869E1BABF74206CE1BAAD7020224122" && AZServiceUTF8Hex(event.detail_json)=="7B226768695F6368C3BA223A225669E1BB8774204E616D5C6E4245227D", "delivery_independent_vietnamese_fixture_bytes");
          CAZOutbox after_success; AZAssert(after_success.Configure(producer.root,producer.binding,now,error) && after_success.Receipt(event.id,saved) && saved.status=="sent" && after_success.Ack(event.id,"sent",now,error),"delivery_success_crash_before_ack_restart");
          int requests=fake.requests; AZAssert(!telegram.DeliverAt(event,now,delivery,error) && fake.requests==requests,"delivery_duplicate_callback_no_send");
       }
@@ -193,6 +292,8 @@ string AZServiceDeliveryCases()
    // A malformed durable baseline must refuse configuration, never reset to zero.
    AZServiceWrite(producer.home+"delivery/baseline","{truncated"); CAZOutbox corrupt;
    AZAssert(!corrupt.Configure(producer.root,producer.binding,now,error) && error.code=="service_cursor_corrupt","delivery_changed_cursor_refused");
+   AZServiceExecutorRequestCases();
+   AZServiceManualRequestCase();
    return "\"durable_delivery\":{\"native_producer\":true,\"unicode\":true,\"remote_http\":false},\"rejected_order\":{\"entry_notifications\":[]},\"timeout_after_acceptance\":{\"delivery_status\":"+AZJsonString(timeout_status)+"},\"delivery_receipt\":{\"status\":"+AZJsonString(proven_status)+",\"attempts\":"+IntegerToString(proven_attempts)+",\"telegram_message_id\":"+AZJsonString(proven_message_id)+",\"next_retry_server\":0}";
 }
 #endif
