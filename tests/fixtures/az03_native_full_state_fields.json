@@ -2967,6 +2967,98 @@
       null
     ]
   ],
+  "AZMigrationCheckpoint": [
+    [
+      "string",
+      "version",
+      null
+    ],
+    [
+      "string",
+      "source_home",
+      null
+    ],
+    [
+      "string",
+      "artifact_hash",
+      null
+    ],
+    [
+      "string",
+      "reference_sha256",
+      null
+    ],
+    [
+      "string",
+      "source_archive_sha256",
+      null
+    ],
+    [
+      "string",
+      "projection_sha256",
+      null
+    ],
+    [
+      "string",
+      "phase",
+      null
+    ],
+    [
+      "long",
+      "imported_sequence",
+      null
+    ],
+    [
+      "long",
+      "import_generation",
+      null
+    ],
+    [
+      "long",
+      "commit_sequence",
+      null
+    ],
+    [
+      "long",
+      "commit_generation",
+      null
+    ],
+    [
+      "bool",
+      "has_last_close",
+      null
+    ],
+    [
+      "string",
+      "original_last_close_json",
+      null
+    ],
+    [
+      "string",
+      "last_close_utc_text",
+      null
+    ],
+    [
+      "long",
+      "last_close_utc",
+      null
+    ],
+    [
+      "long",
+      "last_close_server",
+      null
+    ],
+    [
+      "string",
+      "clock_map_id",
+      null
+    ],
+    [
+      "string",
+      "clock_map_hash",
+      null
+    ]
+  ],
   "AZState": [
     [
       "AZEnvelope",
@@ -3071,6 +3163,11 @@
     [
       "AZControllerCheckpoint",
       "controller",
+      null
+    ],
+    [
+      "AZMigrationCheckpoint",
+      "migration",
       null
     ]
   ]

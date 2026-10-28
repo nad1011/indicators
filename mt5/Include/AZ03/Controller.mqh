@@ -4,6 +4,7 @@
 #include "ManualBE.mqh"
 #include "Panel.mqh"
 #include "Telemetry.mqh"
+#include "Migration.mqh"
 class CAZController
 {
 private:
@@ -358,6 +359,15 @@ public:
       AZState next=m_state.value; next.controller.startup_server=m_account.server_epoch;
       if(m_waiting_account) next.controller.startup_server=0;
       if(!Commit(next,error)) return false;
+      // Task 14 restart: this startup commit is the current-generation
+      // record appended before any republication. The checkpoint file is
+      // restored (never rewritten with a new commit identity) and a
+      // missing/stale receipt is republished with the ORIGINAL commit
+      // identity plus the current journal sequence/generation/digest.
+      if(next.migration.phase=="committed_native" &&
+         (!AZMigrationWriteCheckpoint(m_owner.Directory(),next.migration,error) ||
+          !AZWriteMigrationReceipt(m_owner.Directory(),next,m_build,m_journal.Digest(),error)))
+      { m_health.reason=error.code; m_poisoned=true; return false; }
       if(next.controls.configuration.confirmed && !m_waiting_account && !ConfigureRuntime(error)) { m_health.reason=error.code; m_poisoned=true; return false; }
       m_health.effective_mode="Observe"; m_health.reason="observe_release_pending"; error.code=""; error.message=""; return true;
    }
@@ -377,7 +387,24 @@ public:
          m_account.server_epoch<request.confirmed_server || m_account.server_epoch>request.expires_server || request.expires_server!=request.confirmed_server+60)
          return AZFail(error,"control_unconfirmed_or_expired","current owned bound native confirmation required");
       AZState next=m_state.value;
-      if(request.action=="Live" || request.action=="Observe") next.controls.requested_mode=request.action;
+      // Task 14: migration flags. The generic tail below commits `next`;
+      // only after that commit succeeds are checkpoint/receipt files
+      // written, so a failed commit never publishes migration proof.
+      bool migration_import=false,migration_commit=false;
+      if(request.action=="import_migration")
+      {
+         if(!AZImportMigration(m_owner.Directory(),next,error)) return false;
+         migration_import=true;
+      }
+      else if(request.action=="commit_migration")
+      {
+         if(!AZMigrationCommitReady(next,m_account,error)) return false;
+         next.migration.phase="committed_native";
+         next.migration.commit_sequence=m_journal.Sequence()+1;
+         next.migration.commit_generation=m_owner.Generation();
+         migration_commit=true;
+      }
+      else if(request.action=="Live" || request.action=="Observe") next.controls.requested_mode=request.action;
       else if(request.action=="Pause" || request.action=="Resume") next.controls.pause_entries=request.action=="Pause";
       else if(request.action=="configuration")
       {
@@ -437,6 +464,12 @@ public:
       else return AZFail(error,"control_action","unsupported local action");
       AZEvent event; Event(event,"blocked","control-"+request.action+"-"+IntegerToString(next.journal.sequence+1),"native confirmed "+request.action+"; release permission remains independent");
       if(!AZQueueEvent(next,event,error) || !Commit(next,error)) return false;
+      // Task 14: publish migration proof only after the journal commit.
+      // The checkpoint file is the exact checkpoint bytes of the committed
+      // state; the receipt keeps the ORIGINAL commit identity forever.
+      if(migration_import && !AZMigrationWriteCheckpoint(m_owner.Directory(),next.migration,error)) { m_poisoned=true; return false; }
+      if(migration_commit && (!AZMigrationWriteCheckpoint(m_owner.Directory(),next.migration,error) ||
+         !AZWriteMigrationReceipt(m_owner.Directory(),next,m_build,m_journal.Digest(),error))) { m_poisoned=true; return false; }
       if(request.action=="configuration" && !ConfigureRuntime(error)) { m_poisoned=true; return false; }
       AZError ready; RefreshReadiness(ready); return true;
    }

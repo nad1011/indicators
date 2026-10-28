@@ -153,7 +153,17 @@ public:
          if(FileIsExist(path,FILE_COMMON)) { if(!Load(candidate.id,r) || r.digest!=digest) { Quarantine(names[i],"delivery_receipt_conflict",""); continue; } }
          else { r.event_id=candidate.id; r.digest=digest; r.sequence=sequences[i]; r.created=candidate.server_msc/1000;
             // UTC cannot be compared with a broker clock without S3 evidence.
-            // Undated request diagnostics remain local; never guess an offset.
+            // Undated diagnostics are fail-closed, not silently dropped:
+            // Save() below writes an immutable "-rejected.audit" record for
+            // this receipt, the original outbox source file is retained, and
+            // the receipt stays queryable via Receipt()/Count("rejected")/
+            // StatusSummary() ("failed="). It is never resent, never given
+            // an invented clock, and never re-dated: Begin() accepts only
+            // pending receipts, so S3 cannot repair it. The only legitimate
+            // repair is a new, correctly timestamped producer event (real
+            // execution requests now carry intent.created_server /
+            // amendment_close; see Execution.mqh Commit()). Never guess an
+            // offset and never rewrite a rejected receipt.
             if(r.created<=0) r.status="rejected";
             if(!Save(r)) return AZFail(error,"service_outbox_write","pending checkpoint failed"); }
          if((r.status=="pending" || r.status=="uncertain") && (now-r.created>900 || r.created>now+30)) { r.status="expired"; if(!Save(r)) return AZFail(error,"service_outbox_write","expiry checkpoint failed"); continue; }
@@ -192,7 +202,7 @@ public:
       int count=0; string file,body; long h=FileFindFirst(m_home+"delivery/*.receipt",file,FILE_COMMON); if(h==INVALID_HANDLE) return 0;
       do { CAZServiceJson j; string found; if(EnvelopeRead(m_home+"delivery/"+file,body) && j.Parse(body) && j.String(0,"status",found) && found==status) count++; } while(FileFindNext(h,file)); FileFindClose(h); return count;
    }
-   string StatusSummary() { return "pending="+IntegerToString(Count("pending"))+",sent="+IntegerToString(Count("sent"))+",failed="+IntegerToString(Count("rejected"))+",uncertain="+IntegerToString(Count("uncertain")); }
+   string StatusSummary() { return "pending="+IntegerToString(Count("pending"))+",sent="+IntegerToString(Count("sent"))+",failed="+IntegerToString(Count("rejected"))+",uncertain="+IntegerToString(Count("uncertain"))+",expired="+IntegerToString(Count("expired")); }
    bool BindingMatches(const AZBinding &binding) { return m_ready && AZBindingSame(binding,m_binding); }
    string Home() { return m_home; }
 };

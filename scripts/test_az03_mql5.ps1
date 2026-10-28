@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester','management','controller','services')][string]$Suite,
+    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester','management','controller','services','migration')][string]$Suite,
     [Parameter(Mandatory=$true)][string]$RunRoot,
     [string]$MetaEditor = 'C:\Program Files\Five Percent Online MetaTrader 5\MetaEditor64.exe',
     [string]$Terminal = 'C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe',
@@ -242,6 +242,7 @@ try {
     }
     if ($Suite -eq 'management') { $header+="#define AZ03_MANAGEMENT_SUITE`r`n" }
     if ($Suite -eq 'controller') { $header+="#define AZ03_CONTROLLER_SUITE`r`n" }
+    if ($Suite -eq 'migration') { $header+="#define AZ03_MIGRATION_SUITE`r`n" }
     if ($Suite -eq 'execution') { $header+="#define AZ03_EXECUTION_SUITE`r`n" }
     if ($Suite -eq 'risk') { $header+="#define AZ03_RISK_SUITE`r`n" }
     if ($Suite -eq 'replay') {

@@ -1,12 +1,20 @@
 """One-time local proposals must preserve native bytes and grant no permission."""
 
 import hashlib
+import json
+import os
 import struct
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from az03_native.control_pack import encode_control_proposal, write_control_proposal
+from az03_native.control_pack import (
+    LIMIT,
+    encode_control_proposal,
+    write_control_proposal,
+)
 
 TYPES = (Path(__file__).parents[1] / "mt5/Include/AZ03/Types.mqh").read_text(encoding="utf-8-sig")
 BINDING = {"server": "fixture", "login": "9007199254740993", "symbol": "NAS100", "magic": "9713"}
@@ -116,6 +124,103 @@ def test_nested_wrong_account_and_unhashable_action_refuse_cleanly():
     value = baseline()
     value["envelope"]["binding"] = {**BINDING, "login": "2"}
     with pytest.raises(ValueError):
-        encode_control_proposal({**proposal(), "action": "baseline", "value": value}, TYPES)
+        encode_control_proposal(
+            {**proposal(), "action": "baseline", "value": value}, TYPES)
     with pytest.raises(ValueError):
         encode_control_proposal({**proposal(), "action": []}, TYPES)
+
+
+@pytest.mark.parametrize("action", [[], {}, 1, None, b"release"])
+def test_unhashable_and_nonstring_action_refuse_as_value_error(action):
+    with pytest.raises(ValueError):
+        encode_control_proposal({**proposal(), "action": action}, TYPES)
+
+
+@pytest.mark.parametrize("schema", [[], {}, 1, None])
+def test_nonstring_schema_refuses_as_value_error(schema):
+    with pytest.raises(ValueError):
+        encode_control_proposal({**proposal(), "schema": schema}, TYPES)
+
+
+@pytest.mark.parametrize("bad_hash", [123, [], {}, None, True, "XYZ"])
+def test_nonstring_and_malformed_hash_refuse_as_value_error(bad_hash):
+    value = {"confirmed": False, "build_hash": "a" * 64, "reference_hash": "b" * 64}
+    value["build_hash"] = bad_hash
+    with pytest.raises(ValueError):
+        encode_control_proposal(
+            {**proposal(), "action": "configuration", "value": value}, TYPES)
+
+
+def test_memory_bound_rejects_oversized_total_before_wrapped_expansion():
+    # Each string is under 1MiB, so only a total bound checked before
+    # encoding (not a single-text check) refuses this proposal.
+    value = baseline()
+    value["id"] = "x" * 600000
+    value["source_id"] = "y" * 600000
+    with pytest.raises(ValueError):
+        encode_control_proposal(
+            {**proposal(), "action": "baseline", "value": value}, TYPES)
+
+
+def test_single_oversized_string_refuses():
+    with pytest.raises(ValueError):
+        encode_control_proposal({**proposal(), "value": "x" * (LIMIT + 1)}, TYPES)
+
+
+def test_nonstring_types_source_refuses_as_value_error():
+    with pytest.raises(ValueError):
+        encode_control_proposal(proposal(), 123)
+
+
+@pytest.mark.parametrize("output", [
+    "//server/share/input.bin", "\\\\server\\share\\input.bin"])
+def test_unc_and_network_output_paths_refuse_before_write(tmp_path, output):
+    with pytest.raises(ValueError, match="UNC/network"):
+        write_control_proposal(proposal(), TYPES, output, write=True)
+    assert not (tmp_path / "input.bin").exists()
+
+
+def cli(tmp_path, *args):
+    root = Path(__file__).parents[1]
+    return subprocess.run(
+        [sys.executable, str(root / "scripts/prepare_az03_native_input.py"), *args],
+        capture_output=True, text=True, timeout=20,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+    )
+
+
+def test_cli_preview_is_default_and_write_is_explicit(tmp_path):
+    source = tmp_path / "proposal.json"
+    source.write_text(json.dumps(proposal()))
+    output = tmp_path / "release.bin"
+    result = cli(tmp_path, "--input", str(source), "--output", str(output))
+    assert result.returncode == 0, result.stderr
+    assert not output.exists()
+    assert json.loads(result.stdout)["written"] is False
+    result = cli(tmp_path, "--input", str(source), "--output", str(output), "--write")
+    assert result.returncode == 0, result.stderr
+    assert output.exists() and json.loads(result.stdout)["written"] is True
+
+
+@pytest.mark.parametrize("raw", [
+    '{"schema":"az03.input.proposal.v1","schema":"other"}',
+    '{"value": NaN}',
+    '{"value": Infinity}',
+])
+def test_cli_duplicate_and_nonfinite_json_refuse_cleanly(tmp_path, raw):
+    source = tmp_path / "proposal.json"
+    source.write_text(raw)
+    output = tmp_path / "release.bin"
+    result = cli(tmp_path, "--input", str(source), "--output", str(output), "--write")
+    assert result.returncode != 0
+    assert "Traceback" not in result.stderr and "refused:" in result.stderr
+    assert not output.exists()
+
+
+def test_cli_unc_output_refuses_cleanly(tmp_path):
+    source = tmp_path / "proposal.json"
+    source.write_text(json.dumps(proposal()))
+    result = cli(
+        tmp_path, "--input", str(source), "--output", "//server/share/input.bin")
+    assert result.returncode != 0
+    assert "Traceback" not in result.stderr and "UNC/network" in result.stderr

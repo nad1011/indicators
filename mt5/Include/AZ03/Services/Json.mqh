@@ -72,6 +72,10 @@ private:
 public:
    bool Parse(const string text) { m_text=text; m_at=0; ArrayResize(m_nodes,0); int root; if(StringLen(text)>1048576 || !Value(-1,"",0,root)) return false; WS(); return m_at==StringLen(text); }
    int Find(const int parent,const string key) { for(int i=0;i<ArraySize(m_nodes);i++) if(m_nodes[i].parent==parent && m_nodes[i].key==key) return i; return -1; }
+   // S3: ordered child access for JSON arrays, whose elements all carry an
+   // empty key and therefore cannot be addressed with Find() alone.
+   int ChildCount(const int parent) { int n=0; for(int i=0;i<ArraySize(m_nodes);i++) if(m_nodes[i].parent==parent) n++; return n; }
+   int Child(const int parent,const int ordinal) { int n=0; for(int i=0;i<ArraySize(m_nodes);i++) if(m_nodes[i].parent==parent) { if(n==ordinal) return i; n++; } return -1; }
    string Type(const int i) { return i>=0 && i<ArraySize(m_nodes) ? m_nodes[i].type : ""; }
    string Text(const int i) { return i>=0 && i<ArraySize(m_nodes) ? m_nodes[i].text : ""; }
    string Raw(const int i) { return i>=0 && i<ArraySize(m_nodes) ? StringSubstr(m_text,m_nodes[i].start,m_nodes[i].end-m_nodes[i].start) : ""; }

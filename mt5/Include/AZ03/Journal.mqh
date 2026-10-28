@@ -45,7 +45,9 @@ public:
 bool AZJournalStateValid(const AZState &state,const AZBinding &binding,AZError &error)
 {
    if(state.envelope.version!="az03-native-v1" || state.envelope.kind!="state" || !AZBindingSame(state.envelope.binding,binding) ||
-      state.journal.schema!=1 || state.journal.sequence<0 || state.journal.owner_generation<0)
+      // Task 14: whole-state journal schema is 2. A schema-1 payload fails
+      // here, so Load rejects it; it is never silently reset or upgraded.
+      state.journal.schema!=2 || state.journal.sequence<0 || state.journal.owner_generation<0)
       return AZFail(error,"journal_binding","state schema, sequence or account binding invalid");
    for(int i=0;i<ArraySize(state.positions);i++)
    {
@@ -124,8 +126,11 @@ public:
    string Path() { return m_name; }
    void Close() { if(CheckPointer(m_file)!=POINTER_INVALID) m_file.Close(); m_loaded=false; }
    long Sequence() { return m_sequence; }
+   // Task 14: SHA256 hex of the last committed journal payload. The Panel
+   // commit receipt binds this digest; the payload itself stays in journal.bin.
+   string Digest() { return m_digest; }
    void Stamp(AZState &state)
-   { state.journal.schema=1; state.journal.sequence=m_sequence; if(CheckPointer(m_owner)!=POINTER_INVALID) state.journal.owner_generation=m_owner.Generation(); }
+   { state.journal.schema=2; state.journal.sequence=m_sequence; if(CheckPointer(m_owner)!=POINTER_INVALID) state.journal.owner_generation=m_owner.Generation(); }
    bool Load(AZState &state,AZError &error)
    {
       if(m_name=="") return AZFail(error,"journal_unconfigured","journal not configured");

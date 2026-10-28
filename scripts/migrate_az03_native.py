@@ -1,7 +1,10 @@
 """Offline inspect/prepare/apply-observe/finalize-observe. No Live command.
 
-Envelopes are supplied files, never account queries. Apply and finalization
-remain fail closed until native shared-guard and journal receipt integration.
+Envelopes are supplied files, never account queries. Apply stages through
+the shared cross-home guard and fences Python; finalize-observe only
+mirrors an operator-confirmed MT5 Panel commit receipt and stays fail
+closed without journal-bound native proof. No command creates a receipt
+or grants Live.
 """
 
 import argparse

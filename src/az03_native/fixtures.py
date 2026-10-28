@@ -272,6 +272,8 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             return {"accepted": False}
         if ("#define AZ03_SERVICES_SUITE" in header.splitlines()) != (suite == "services"):
             return {"accepted": False}
+        if ("#define AZ03_MIGRATION_SUITE" in header.splitlines()) != (suite == "migration"):
+            return {"accepted": False}
         tester_lane = suite == "execution_tester"
         if ("#define AZ03_EXECUTION_TESTER" in header.splitlines()) != tester_lane:
             return {"accepted": False}

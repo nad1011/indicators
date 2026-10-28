@@ -28,6 +28,9 @@ public:
       if(!visible) return;
       Button("Observe","Observe",10,45,80); Button("Live","Request Live",95,45,110);
       Button("Pause","Pause entries",210,45,110); Button("Resume","Resume entries",325,45,115);
+      // Task 14: migration import and commit are explicit two-step Panel
+      // actions. Import alone never commits; commit alone never imports.
+      Button("ImportMigration","Import migration",10,135,185); Button("CommitMigration","Commit migration",200,135,200);
       Button("Review","Review local evidence",10,105,185); Button("Confirm","Confirm reviewed action",200,105,200); Button("Cancel","Cancel",405,105,70);
       ObjectCreate(0,"AZ03.File",OBJ_EDIT,0,0,0); ObjectSetInteger(0,"AZ03.File",OBJPROP_XDISTANCE,10);
       ObjectSetInteger(0,"AZ03.File",OBJPROP_YDISTANCE,75); ObjectSetInteger(0,"AZ03.File",OBJPROP_XSIZE,465);
@@ -37,7 +40,8 @@ public:
    {
       if(!AZBindingSame(request.binding,m_binding) || server<=0 ||
          (request.action!="Observe" && request.action!="Live" && request.action!="Pause" && request.action!="Resume" &&
-          request.action!="configuration" && request.action!="baseline" && request.action!="adopt" && request.action!="release"))
+          request.action!="configuration" && request.action!="baseline" && request.action!="adopt" && request.action!="release" &&
+          request.action!="import_migration" && request.action!="commit_migration"))
          return AZFail(error,"panel_request","bound supported local action required");
       m_staged=request; m_staged.confirmed=false; m_staged.confirmed_server=server; m_staged.expires_server=server+60;
       m_pending=true; m_preview=request.action;
@@ -46,6 +50,8 @@ public:
       if(request.action=="baseline") m_preview+=" OFFICIAL day="+request.baseline.day+" source="+request.baseline.source_id+" balance="+DoubleToString(request.baseline.starting_balance,2)+" equity="+DoubleToString(request.baseline.starting_equity,2);
       if(request.action=="adopt") m_preview+=" ticket="+request.consent.ticket+" identifier="+request.consent.identifier+" lots="+DoubleToString(request.consent.lots,4)+" originalSL="+DoubleToString(request.consent.initial_stop,5)+" ATR="+DoubleToString(request.consent.original_atr,5)+" TP="+DoubleToString(request.consent.target,5);
       if(request.action=="release") m_preview+=" consent="+request.consent_id+"; server SL/TP retained";
+      if(request.action=="import_migration") m_preview+=" staged Observe handoff only; journal commit follows on Confirm; no Live";
+      if(request.action=="commit_migration") m_preview+=" imported_observe only; journal commit then migration.commit.json; no Live";
       return true;
    }
    bool Confirm(const long server,AZControlRequest &request,AZError &error)
@@ -79,7 +85,11 @@ public:
       if(action=="Cancel") { Cancel(); return true; }
       if(action=="Confirm") { confirmed=Confirm(server,request,error); return confirmed; }
       if(action=="Review") return ReviewFile(ObjectGetString(0,"AZ03.File",OBJPROP_TEXT),server,error);
-      AZControlRequest staged; staged.binding=m_binding; staged.action=action; return Stage(staged,server,error);
+      AZControlRequest staged; staged.binding=m_binding;
+      if(action=="ImportMigration") staged.action="import_migration";
+      else if(action=="CommitMigration") staged.action="commit_migration";
+      else staged.action=action;
+      return Stage(staged,server,error);
    }
    void Render(const AZState &state,const AZHealth &health)
    {

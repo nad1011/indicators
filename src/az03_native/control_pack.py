@@ -83,10 +83,94 @@ def _encode(kind, value, layout, binding):
     return result
 
 
+def _check_output_path(output):
+    """Reject UNC/network paths before any encoding or write is attempted.
+
+    A leading ``\\\\`` or ``//`` is a network path on Windows and, for ``//``,
+    implementation-defined on POSIX; neither is a local proposal file. The
+    caller still runs the reparse check on the resolved local path.
+    """
+    raw = os.fspath(output)
+    if type(raw) is not str:
+        raise ValueError("proposal output path must be text")
+    if raw.startswith(("\\\\", "//", "\\\\?\\", "\\??\\")):
+        raise ValueError("UNC/network proposal paths refused")
+    path = Path(os.path.abspath(raw))
+    if str(path).startswith("//"):
+        raise ValueError("UNC/network proposal paths refused")
+    return path
+
+
+def _check_input_bound(document, types_source):
+    """Bounded pre-encode check: refuse oversized input before any payload,
+    hex expansion, or codec work is allocated.
+
+    Traverses the already-in-memory document once, counting UTF-8 string
+    bytes plus a fixed per-node overhead and rejecting any single string,
+    list, or total over the 1MiB consumer limit. This runs before
+    ``save_closure`` and ``_encode`` so a hostile proposal cannot force the
+    encoder to build a multi-megabyte payload and its doubled hex form
+    first and only fail at the wrapped-size check.
+    """
+    if type(types_source) is not str:
+        raise ValueError("native types source must be text")
+    try:
+        types_size = len(types_source.encode("utf-8"))
+    except UnicodeError as error:
+        raise ValueError("native types source requires valid UTF8") from error
+    if types_size > LIMIT:
+        raise ValueError("native types source exceeds 1MiB")
+    total = 0
+    nodes = 0
+    stack = [document]
+    while stack:
+        item = stack.pop()
+        nodes += 1
+        if nodes > 1000000:
+            raise ValueError("native evidence exceeds 1MiB")
+        if type(item) is str:
+            try:
+                size = len(item.encode("utf-8"))
+            except UnicodeError as error:
+                raise ValueError("native text requires valid UTF8") from error
+            if size > LIMIT:
+                raise ValueError("native evidence exceeds 1MiB")
+            total += size + 4
+        elif type(item) is dict:
+            for key, child in item.items():
+                if type(key) is str:
+                    try:
+                        total += len(key.encode("utf-8")) + 4
+                    except UnicodeError as error:
+                        raise ValueError("native text requires valid UTF8") from error
+                stack.append(child)
+            total += 8
+        elif type(item) is list:
+            if len(item) > LIMIT // 4:
+                raise ValueError("bounded native array required")
+            total += 4
+            stack.extend(item)
+        elif type(item) in (int, float, bool, type(None)):
+            if type(item) is float and not math.isfinite(item):
+                raise ValueError("native double requires a finite number")
+            total += 8
+        else:
+            # Unknown leaf types are refused by the typed encoder below;
+            # count them here so the bound itself never raises TypeError.
+            total += 8
+        if total > LIMIT:
+            raise ValueError("native evidence exceeds 1MiB")
+
+
 def encode_control_proposal(document, types_source):
     if type(document) is not dict or set(document) != {"schema", "binding", "action", "value"}:
         raise ValueError("exact proposal schema, binding, action and value required")
-    if document["schema"] != "az03.input.proposal.v1" or document["action"] not in ACTIONS:
+    # Type checks run before any membership test: an unhashable action
+    # (list/dict) must refuse with a controlled ValueError, never TypeError.
+    if (type(document["schema"]) is not str
+            or document["schema"] != "az03.input.proposal.v1"):
+        raise ValueError("unsupported local evidence proposal")
+    if type(document["action"]) is not str or document["action"] not in ACTIONS:
         raise ValueError("unsupported local evidence proposal")
     binding, action, value = document["binding"], document["action"], document["value"]
     _binding(binding)
@@ -98,8 +182,11 @@ def encode_control_proposal(document, types_source):
         raise ValueError("a file cannot confirm configuration or consent")
     if action == "configuration":
         for name in ("build_hash", "reference_hash"):
-            if not re.fullmatch(r"[a-f0-9]{64}", value.get(name, "")):
+            # re.fullmatch raises TypeError on a non-string; check first.
+            hashed = value.get(name, "")
+            if type(hashed) is not str or not re.fullmatch(r"[a-f0-9]{64}", hashed):
                 raise ValueError("exact native build/reference hashes required")
+    _check_input_bound(document, types_source)
     kind = ACTIONS[action]
     roots = ("AZBinding",) if kind == "string" else ("AZBinding", kind)
     layout = save_closure(types_source, roots=roots)
@@ -116,8 +203,13 @@ def encode_control_proposal(document, types_source):
 
 
 def write_control_proposal(document, types_source, output, *, write=False):
+    # UNC/network and reparse validation runs before encoding, so a refused
+    # path never pays for (or leaks through) a payload build.
+    path = _check_output_path(output)
+    for current in (path, *path.parents):
+        if current.is_symlink() or current.is_junction():
+            raise ValueError("reparse proposal paths refused")
     data = encode_control_proposal(document, types_source)
-    path = Path(os.path.abspath(output))
     for current in (path, *path.parents):
         if current.is_symlink() or current.is_junction():
             raise ValueError("reparse proposal paths refused")

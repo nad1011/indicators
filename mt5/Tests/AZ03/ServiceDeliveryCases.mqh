@@ -266,9 +266,19 @@ string AZServiceDeliveryCases()
    AZAssert(found_repaired,"delivery_commit_after_partial_not_permanently_discarded");
    fake.event_id=repaired.id; telegram.DeliverAt(repaired,now,delivery,error);
    // Broker-less request timestamps cannot borrow a guessed UTC/server offset.
+   // S2 finding (a), truly-undated branch: rejection must be auditable and
+   // retained, never a silent drop and never a later invented delivery.
+   int undated_sends_before=fake.requests; int undated_rejected_before=box.Count("rejected"); int undated_audits_before=0;
+   { string audit_name; long audit_find=FileFindFirst(producer.home+"delivery/a/*.audit",audit_name,FILE_COMMON); if(audit_find!=INVALID_HANDLE) { do { if(StringFind(audit_name,"rejected.audit")>=0) undated_audits_before++; } while(FileFindNext(audit_find,audit_name)); FileFindClose(audit_find); } }
    event=AZServiceEvent(producer.binding,"request-without-broker-time","entry_result",now); event.server_msc=0; event.proof_basis="request"; event.ticket=""; event.ticket_basis=""; event.position_id=""; event.order_id=""; event.deal_id="";
-   producer.Publish(event,error); for(int i=0;i<8;i++) { box.Next(now,next,error); if(box.Receipt(event.id,delivery)) break; }
+   producer.Publish(event,error); string undated_name=producer.LastName(); for(int i=0;i<8;i++) { box.Next(now,next,error); if(box.Receipt(event.id,delivery)) break; }
    AZAssert(box.Receipt(event.id,delivery) && delivery.status=="rejected" && delivery.attempts==0,"delivery_no_invented_request_clock");
+   int undated_audits_after=0;
+   { string audit_name; long audit_find=FileFindFirst(producer.home+"delivery/a/*.audit",audit_name,FILE_COMMON); if(audit_find!=INVALID_HANDLE) { do { if(StringFind(audit_name,"rejected.audit")>=0) undated_audits_after++; } while(FileFindNext(audit_find,audit_name)); FileFindClose(audit_find); } }
+   string undated_summary=box.StatusSummary();
+   AZAssert(fake.requests==undated_sends_before && box.Count("rejected")>undated_rejected_before && undated_audits_after>undated_audits_before && FileIsExist(producer.home+"outbox/"+undated_name,FILE_COMMON) && StringFind(undated_summary,"failed=")>=0 && StringFind(undated_summary,"expired=")>=0,"delivery_undated_rejection_audited_retained_not_sent");
+   CAZOutbox undated_restart; AZDelivery undated_saved;
+   AZAssert(undated_restart.Configure(producer.root,producer.binding,now,error) && undated_restart.Receipt(event.id,undated_saved) && undated_saved.status=="rejected" && undated_saved.attempts==0,"delivery_undated_rejection_survives_restart");
    // Actual known 500 retry increments attempts and applies 2 second backoff.
    bool found_retry=false; for(int i=0;i<8;i++) if(box.Next(now+1,next,error) && next.id=="matrix-4") { found_retry=true; break; }
    fake.event_id="matrix-4"; fake.scripted_status=500; fake.scripted_body="{\"ok\":false,\"error_code\":500}";
@@ -292,6 +302,10 @@ string AZServiceDeliveryCases()
    // A malformed durable baseline must refuse configuration, never reset to zero.
    AZServiceWrite(producer.home+"delivery/baseline","{truncated"); CAZOutbox corrupt;
    AZAssert(!corrupt.Configure(producer.root,producer.binding,now,error) && error.code=="service_cursor_corrupt","delivery_changed_cursor_refused");
+   // Undated rejection is terminal but retained: even after the 15-minute
+   // window it is never returned, never delivered and never re-dated.
+   bool undated_returned=false; for(int i=0;i<8;i++) if(box.Next(now+901,next,error) && next.id=="request-without-broker-time") undated_returned=true;
+   AZAssert(!undated_returned && box.Receipt("request-without-broker-time",delivery) && delivery.status=="rejected" && delivery.attempts==0,"delivery_undated_never_returned_after_expiry_window");
    AZServiceExecutorRequestCases();
    AZServiceManualRequestCase();
    return "\"durable_delivery\":{\"native_producer\":true,\"unicode\":true,\"remote_http\":false},\"rejected_order\":{\"entry_notifications\":[]},\"timeout_after_acceptance\":{\"delivery_status\":"+AZJsonString(timeout_status)+"},\"delivery_receipt\":{\"status\":"+AZJsonString(proven_status)+",\"attempts\":"+IntegerToString(proven_attempts)+",\"telegram_message_id\":"+AZJsonString(proven_message_id)+",\"next_retry_server\":0}";

@@ -79,6 +79,10 @@ def ownership_guard(home):
     On Windows CreateFileW deny-sharing also excludes byte-range and ordinary
     opens. It deliberately differs from the legacy bot.lock byte-range lock.
     Acquire bot.lock first for stopped-runner transactions; never invert order.
+    Cross-home native staging uses migration.native_cutover_guard, a
+    separate staging lock in the bound native directory; it never takes
+    this home lock as a substitute for native ownership, and finalize
+    never takes the native owner.bin session lock.
     """
     path = Path(home) / "ownership.lock"
     if os.name == "nt":
@@ -127,7 +131,8 @@ def python_write_guard(home):
 
     No post-send reread can turn an acknowledged broker result into an unknown
     send. Migration and send paths share the lock; the pre-send read is final.
-    Cross-home native integration remains an apply refusal until implemented.
+    Cross-home native staging is a separate guard (migration module);
+    it does not replace this lock, and finalize takes no native lock.
     """
     with ownership_guard(home):
         require_python(home)

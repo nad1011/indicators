@@ -28,6 +28,10 @@ private:
             string previous=""; for(int j=0;j<ArraySize(m_state.value.intents);j++) if(m_state.value.intents[j].id==intent.id) previous=m_state.value.intents[j].snapshot_digest;
             if(previous!=intent.snapshot_digest)
             {
+               // An undated conflict event would be rejected by the outbox
+               // (server_msc 0) and never delivered. Fail closed here, before
+               // journal commit, instead of queueing an undeliverable event.
+               if(intent.created_server<=0) return AZFail(error,"execution_request_time","observed broker creation time required; undated protection event never queued");
                AZEvent conflict; conflict.binding=next.envelope.binding; conflict.name="blocked"; conflict.id="protection-"+intent.id+"-"+intent.snapshot_digest;
                conflict.ticket=intent.ticket.value; conflict.proof_basis="operational"; conflict.time_basis="broker"; conflict.server_msc=intent.created_server*1000;
                conflict.reason="execution_protection_changed";
@@ -38,6 +42,12 @@ private:
          }
          if(name!="")
          {
+            // S2 finding (a): a request event without an observed broker
+            // creation time would reach the outbox with server_msc 0 and be
+            // permanently rejected there. Fail closed at the producer, before
+            // journal commit, so no undeliverable request event is ever
+            // queued. Never invent a UTC offset or a server clock here.
+            if(intent.created_server<=0) return AZFail(error,"execution_request_time","observed broker creation time required; undated request event never queued");
             AZEvent event; event.binding=next.envelope.binding; event.name=name; event.id="request-"+name+"-"+intent.id+"-"+intent.status;
             event.ticket=intent.ticket.present ? intent.ticket.value : ""; event.setup_id=intent.setup_id; event.attempt_id=intent.id;
             event.reason=intent.status; event.proof_basis="request"; datetime utc=0;
@@ -55,6 +65,11 @@ private:
          bool prior=false; for(int j=0;j<ArraySize(m_state.value.manual);j++) if(m_state.value.manual[j].amendment_id==next.manual[i].amendment_id) prior=true;
          if(!prior)
          {
+            // Same S2 producer rule for manual amendments: amendment_close
+            // is the observed source-bar broker close (journal already
+            // requires it >0 for an unknown amendment); a zero value must
+            // fail here, never queue an undeliverable BE_pending event.
+            if(next.manual[i].amendment_close<=0) return AZFail(error,"execution_request_time","observed broker amendment close required; undated manual request never queued");
             AZEvent event; event.binding=next.envelope.binding; event.name="BE_pending"; event.id="request-manual-"+next.manual[i].amendment_id;
             event.ticket=next.manual[i].consent.ticket; event.attempt_id=next.manual[i].amendment_id; event.reason="unknown"; event.proof_basis="request";
             event.server_msc=next.manual[i].amendment_close*1000; // Observed source-bar broker close, never inferred from UTC.

@@ -203,6 +203,11 @@ public:
          account="{\"currency\":"+AZJsonString(m_account.currency)+",\"balance\":"+AZTelemetryNumber(m_account.balance)+",\"equity\":"+AZTelemetryNumber(m_account.equity)+
             ",\"margin\":"+AZTelemetryNumber(m_account.margin)+",\"free_margin\":"+AZTelemetryNumber(m_account.free_margin)+",\"digits\":"+IntegerToString(ArraySize(m_account.economics)>0 ? m_account.economics[0].spec.digits : 0)+
             ",\"bid\":"+(m_account.quote_ready ? AZTelemetryNumber(m_account.quote.bid) : "null")+",\"ask\":"+(m_account.quote_ready ? AZTelemetryNumber(m_account.quote.ask) : "null")+
+            // Task 14: AZAccountSnapshot.complete is the snapshot account
+            // completeness flag the Python finalizer requires; it was
+            // previously omitted here, so a real snapshot could never
+            // satisfy finalize-observe. It is not history_complete.
+            ",\"complete\":"+(m_account.complete ? "true" : "false")+
             ",\"quote_ready\":"+(m_account.quote_ready ? "true" : "false")+",\"connected\":"+(m_account.connected ? "true" : "false")+
             ",\"trade_allowed\":"+(m_account.trade_allowed ? "true" : "false")+",\"expert_allowed\":"+(m_account.expert_allowed ? "true" : "false")+
             ",\"quote_reason\":"+AZJsonString(m_account.quote_error.code)+",\"snapshot_digest\":"+AZJsonString(m_account.content_digest)+"}";

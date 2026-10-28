@@ -792,6 +792,27 @@ void AZStateFixtureAZControllerCheckpoint(AZControllerCheckpoint &v)
    v.service_config_id="é/AZControllerCheckpoint.service_config_id";
    v.service_config_version="é/AZControllerCheckpoint.service_config_version";
 }
+void AZStateFixtureAZMigrationCheckpoint(AZMigrationCheckpoint &v)
+{
+   v.version="az03-migration-checkpoint-v1";
+   v.source_home="";
+   v.artifact_hash="";
+   v.reference_sha256="";
+   v.source_archive_sha256="";
+   v.projection_sha256="";
+   v.phase="";
+   v.imported_sequence=0;
+   v.import_generation=0;
+   v.commit_sequence=0;
+   v.commit_generation=0;
+   v.has_last_close=false;
+   v.original_last_close_json="";
+   v.last_close_utc_text="";
+   v.last_close_utc=0;
+   v.last_close_server=0;
+   v.clock_map_id="";
+   v.clock_map_hash="";
+}
 void AZStateFixtureAZState(AZState &v)
 {
    AZStateFixtureAZEnvelope(v.envelope);
@@ -822,7 +843,8 @@ void AZStateFixtureAZState(AZState &v)
    ArrayResize(v.pending_events,1);
    AZStateFixtureAZEventRecord(v.pending_events[0]);
    AZStateFixtureAZControllerCheckpoint(v.controller);
+   AZStateFixtureAZMigrationCheckpoint(v.migration);
 }
-#define AZ03_STATE_VECTOR_SHA256 "6d2a8517e303a1e6828818dbe8e4900558d4a00063dd6fb187c7f32971375f23"
-#define AZ03_STATE_VECTOR_SIZE 38753
+#define AZ03_STATE_VECTOR_SHA256 "b306384eef84b26612f72bfe0485f14edd16c126223c03aa24b2d450fdf4353d"
+#define AZ03_STATE_VECTOR_SIZE 38877
 #endif

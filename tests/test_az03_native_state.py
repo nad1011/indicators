@@ -23,7 +23,7 @@ def test_full_state_codec_member_inventory_and_independent_bytes():
         "intents",
         "last_event_id", "feed", "h1", "liquidity", "ifvg", "order_block", "strategy",
         "controls", "components", "event_sequence", "published_sequence", "pending_events",
-        "controller",
+        "controller", "migration",
     }
     assert (ROOT / "mt5/Include/AZ03/StateCodec.mqh").read_text() == state_codec_source(types)
     fixture, raw = full_state_vectors()

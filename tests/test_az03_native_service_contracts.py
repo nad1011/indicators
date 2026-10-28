@@ -53,13 +53,20 @@ def test_malformed_credentials_do_not_clear_old_cursors():
     assert old["bot_username"] == "b"
 
 
-def test_rejected_intent_cannot_render_entry_notification():
+def test_legacy_stub_rejected_intent_cannot_render_entry_notification():
+    """LEGACY STUB-COMPATIBILITY ONLY. Uses the retired in-memory
+    telegram_text stub in service_contracts.py, not the native
+    Telegram.mqh renderer; this is not contract evidence and must not
+    be cited as such. Kept only so the pre-S3 stub import still works."""
     with pytest.raises(ValueError):
         telegram_text("entry_rejected", "evt-1")
     assert telegram_text("entry_filled", "evt-1") == "entry_filled: evt-1"
 
 
-def test_restart_after_ack_sends_once_and_timeout_is_uncertain():
+def test_legacy_stub_restart_after_ack_sends_once_and_timeout_is_uncertain():
+    """LEGACY STUB-COMPATIBILITY ONLY. Uses the retired in-memory
+    Outbox stub in service_contracts.py, not the native disk Outbox.mqh;
+    this is not contract evidence and must not be cited as such."""
     box = Outbox()
     box.set_baseline()
     box.enqueue({"event_id": "evt-1", "kind": "entry_filled", "created_server": 1000})
@@ -94,28 +101,51 @@ def test_telegram_ok_result_required_not_http_alone():
         200, '{"ok":true,"result":{"message_id":9007199254740993}}')
 
 
-def test_timezone_less_calendar_refused_and_outage_does_not_block_queue():
+def test_timezone_less_calendar_refused():
+    # Aligned S3 mirror: a non-array export is malformed; a timezone-less
+    # row and an empty export are refused with the native error codes.
     with pytest.raises(ValueError):
-        parse_calendar('{"events":[]}', 200)
-    # Calendar outage: parse fails, but the outbox queue still progresses.
+        parse_calendar('{"events":[]}', 1767661200, status=200)
+    with pytest.raises(ValueError):
+        parse_calendar('[{"country":"USD","date":"2026-01-06T08:30:00",'
+                       '"impact":"High"}]', 1767661200)
+
+
+def test_legacy_stub_outage_does_not_block_queue():
+    """LEGACY STUB-COMPATIBILITY ONLY. Uses the retired in-memory
+    Outbox stub in service_contracts.py, not the native disk Outbox.mqh;
+    this is not contract evidence and must not be cited as such. The
+    calendar-outage assertions that used to share this test now live in
+    test_timezone_less_calendar_refused above (aligned S3 mirror)."""
     box = Outbox()
     box.set_baseline()
     box.enqueue({"event_id": "evt-2", "kind": "entry_filled", "created_server": 1000})
     assert box.status_summary()["pending"] == 1
 
 
+def _clock_sample(**over):
+    sample = {"server_epoch": 1767672000, "reference_utc": 1767661200,
+              "duration_msc": 100, "cached": False}
+    sample.update(over)
+    return sample
+
+
 def test_cached_clock_refused_and_valid_clock_accepted():
+    # Aligned S3 mirror: two independent references are required.
+    pair = _clock_sample
     with pytest.raises(ValueError):
-        validate_clock([{"local_msc": 1000, "reference_msc": 1000,
-                        "duration_msc": 100, "cached": True,
-                        "source": "cloudflare"}])
-    evidence = validate_clock([{"local_msc": 1000, "reference_msc": 1001,
-                                "duration_msc": 100, "cached": False,
-                                "source": "cloudflare"}])
+        validate_clock([pair(source="cloudflare_trace", cached=True),
+                        pair(source="google_generate_204")])
+    evidence = validate_clock([pair(source="cloudflare_trace"),
+                               pair(source="google_generate_204")])
     assert evidence["verified"] is True
+    assert evidence["source_id"] == "cloudflare_trace+google_generate_204"
 
 
-def test_expired_pending_marked_and_summary_kept():
+def test_legacy_stub_expired_pending_marked_and_summary_kept():
+    """LEGACY STUB-COMPATIBILITY ONLY. Uses the retired in-memory
+    Outbox stub in service_contracts.py, not the native disk Outbox.mqh;
+    this is not contract evidence and must not be cited as such."""
     box = Outbox()
     box.set_baseline()
     box.enqueue({"event_id": "old", "kind": "entry_filled", "created_server": 0})

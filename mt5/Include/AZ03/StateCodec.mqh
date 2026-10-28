@@ -930,6 +930,28 @@ bool AZStateCodeAZControllerCheckpoint(CAZBinaryIO &io,AZControllerCheckpoint &v
    if(!io.Text(v.service_config_version)) return false;
    return io.Good();
 }
+bool AZStateCodeAZMigrationCheckpoint(CAZBinaryIO &io,AZMigrationCheckpoint &v)
+{
+   if(!io.Text(v.version)) return false;
+   if(!io.Text(v.source_home)) return false;
+   if(!io.Text(v.artifact_hash)) return false;
+   if(!io.Text(v.reference_sha256)) return false;
+   if(!io.Text(v.source_archive_sha256)) return false;
+   if(!io.Text(v.projection_sha256)) return false;
+   if(!io.Text(v.phase)) return false;
+   if(!io.Long(v.imported_sequence)) return false;
+   if(!io.Long(v.import_generation)) return false;
+   if(!io.Long(v.commit_sequence)) return false;
+   if(!io.Long(v.commit_generation)) return false;
+   if(!io.Bool(v.has_last_close)) return false;
+   if(!io.Text(v.original_last_close_json)) return false;
+   if(!io.Text(v.last_close_utc_text)) return false;
+   if(!io.Long(v.last_close_utc)) return false;
+   if(!io.Long(v.last_close_server)) return false;
+   if(!io.Text(v.clock_map_id)) return false;
+   if(!io.Text(v.clock_map_hash)) return false;
+   return io.Good();
+}
 bool AZStateCodeAZState(CAZBinaryIO &io,AZState &v)
 {
    if(!AZStateCodeAZEnvelope(io,v.envelope)) return false;
@@ -974,6 +996,7 @@ bool AZStateCodeAZState(CAZBinaryIO &io,AZState &v)
    if(io.Reading() && ArrayResize(v.pending_events,n_pending_events)!=n_pending_events) return false;
    for(int i=0;i<n_pending_events;i++) if(!AZStateCodeAZEventRecord(io,v.pending_events[i])) return false;
    if(!AZStateCodeAZControllerCheckpoint(io,v.controller)) return false;
+   if(!AZStateCodeAZMigrationCheckpoint(io,v.migration)) return false;
    return io.Good();
 }
 #endif

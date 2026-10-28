@@ -4,7 +4,8 @@ import base64
 import copy
 import hashlib
 import json
-from contextlib import nullcontext
+import os
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -26,7 +27,9 @@ def book(tmp_path):
     )
     state = dict(
         version=1,
-        binding=BINDING,
+        # Copy: tests mutate envelopes/state, and a shared binding reference
+        # would leak an "undeclared" field into every later fixture.
+        binding=dict(BINDING),
         halt=None,
         intent=None,
         amendment=None,
@@ -59,7 +62,11 @@ def book(tmp_path):
 def envelope():
     return dict(
         schema=m.BROKER_SCHEMA,
-        binding=BINDING,
+        # Copy, not the shared BINDING reference: the unknown-field test
+        # mutates broker["binding"], and that mutation must stay in the
+        # test envelope instead of polluting later fixtures. The assertion
+        # itself is unchanged: the mutated copy must still be refused.
+        binding=dict(BINDING),
         positions=[],
         orders=[],
         amendments=[],
@@ -84,6 +91,17 @@ def envelope():
             history_complete=True,
         ),
     )
+
+
+_REAL_GUARD = m.native_cutover_guard
+
+
+@contextmanager
+def _staging_guard(home, binding, **kw):
+    """Real guard, explicit staged root (Linux has no CommonFiles)."""
+    root = Path(home).parent / "AZ03-Native" / m.binding_directory_hash(binding)
+    with _REAL_GUARD(home, binding, staged_root=root, **kw) as staged:
+        yield staged
 
 
 def build(book, tmp_path):
@@ -209,9 +227,17 @@ def test_old_artifact_and_rehashed_projection_tampering_refuse(book, tmp_path):
     assert not m.verify_migration(altered, envelope(), now=NOW)[0]
 
 
-def test_apply_requires_native_shared_guard_integration(book, tmp_path):
+def test_guard_refuses_wrong_staged_root(book, tmp_path):
     home, _, _ = book
-    with pytest.raises(ValueError, match="shared guard"):
+    with pytest.raises(ValueError, match="bound AZ03-Native"):
+        with m.native_cutover_guard(home, BINDING, staged_root=tmp_path / "elsewhere"):
+            pass
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows derives a real CommonFiles root")
+def test_apply_refuses_without_explicit_staged_root_on_other_platforms(book, tmp_path):
+    home, _, _ = book
+    with pytest.raises(ValueError, match="CommonFiles"):
         m.apply_observe(home, build(book, tmp_path), envelope(), now=NOW)
     assert not (home / "migration-handoff.json").exists()
 
@@ -221,7 +247,7 @@ def test_apply_rechecks_sources_and_stopped_runner(book, tmp_path, monkeypatch):
 
     home, _, _ = book
     a = build(book, tmp_path)
-    monkeypatch.setattr(m, "native_cutover_guard", lambda *args: nullcontext())
+    monkeypatch.setattr(m, "native_cutover_guard", _staging_guard)
     with ProcessLock(home / "bot.lock"), pytest.raises(RuntimeError):
         m.apply_observe(home, a, envelope(), now=NOW)
     with (home / "state.json").open("ab") as stream:
@@ -235,7 +261,7 @@ def test_crash_after_fence_resumes_with_durable_backup(book, tmp_path, monkeypat
     home, _, _ = book
     a = build(book, tmp_path)
     original = (home / "config.json").read_bytes()
-    monkeypatch.setattr(m, "native_cutover_guard", lambda *args: nullcontext())
+    monkeypatch.setattr(m, "native_cutover_guard", _staging_guard)
     write = m._atomic_bytes
 
     def crash(path, raw):
@@ -274,7 +300,7 @@ def test_every_owner_record_interruption_resumes_fenced(book, tmp_path, monkeypa
 
     home, _, _ = book
     a = build(book, tmp_path)
-    monkeypatch.setattr(m, "native_cutover_guard", lambda *args: nullcontext())
+    monkeypatch.setattr(m, "native_cutover_guard", _staging_guard)
     write = m._atomic_bytes
     hit = []
 

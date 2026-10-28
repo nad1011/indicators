@@ -5,7 +5,8 @@ import hashlib
 import json
 import os
 import struct
-from contextlib import nullcontext
+from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 from test_az03_native_migration_strict import BINDING, NOW, build
@@ -14,6 +15,16 @@ from test_az03_native_migration_strict import book as migration_book
 from az03_native import migration as m
 
 book = migration_book
+
+
+_REAL_GUARD = m.native_cutover_guard
+
+
+@contextmanager
+def _staging_guard(home, binding, **kw):
+    root = Path(home).parent / "AZ03-Native" / m.binding_directory_hash(binding)
+    with _REAL_GUARD(home, binding, staged_root=root, **kw) as staged:
+        yield staged
 
 
 def text(value):
@@ -46,7 +57,15 @@ def checkpoint(a):
 
 
 def record(sequence, generation, tail):
-    prefix = b"".join(text(v) for v in ["az03-native-v1", "state", "broker", *BINDING.values()])
+    # Explicit binding wire, field by field, in the native codec order
+    # (Types.mqh AZBinding / StateCodec AZStateCodeAZBinding / migration.py
+    # _journal_records): server, login, symbol, magic. Never spread
+    # BINDING.values(): the shared BINDING dict is mutated by earlier
+    # strict-envelope tests (an "undeclared" field), so spreading it leaked
+    # a bool into this text field and hid the real journal bytes.
+    binding_wire = [BINDING[key] for key in ("server", "login", "symbol", "magic")]
+    prefix = b"".join(
+        text(v) for v in ["az03-native-v1", "state", "broker", *binding_wire])
     payload = (
         prefix
         + struct.pack("<i", 0)
@@ -71,10 +90,9 @@ def save(root, name, value):
 def committed(book, tmp_path, monkeypatch):
     home, _, _ = book
     a = build(book, tmp_path)
-    monkeypatch.setattr(m, "native_cutover_guard", lambda *args: nullcontext())
+    root = tmp_path / "AZ03-Native" / m.binding_directory_hash(BINDING)
+    monkeypatch.setattr(m, "native_cutover_guard", _staging_guard)
     m.apply_observe(home, a, __import__("test_az03_native_migration_strict").envelope(), now=NOW)
-    root = tmp_path / "native-fixture"
-    root.mkdir()
     tail = checkpoint(a)
     (root / "migration.checkpoint.bin").write_bytes(tail)
     first, _ = record(1, 1, text("preimport"))
@@ -84,7 +102,7 @@ def committed(book, tmp_path, monkeypatch):
         schema="az03.migration.commit.v1",
         state="committed_native",
         mode="Observe",
-        binding=BINDING,
+        binding={k: BINDING[k] for k in ("server", "login", "symbol", "magic")},
         source_home=a["source_home"],
         artifact_hash=a["hash"],
         reference_sha256=m.REFERENCE_SHA256,
@@ -110,7 +128,7 @@ def committed(book, tmp_path, monkeypatch):
         owner_generation=1,
         publication_sequence=1,
         published_uptime_msc=100,
-        binding=BINDING,
+        binding={k: BINDING[k] for k in ("server", "login", "symbol", "magic")},
         build_hash="b" * 64,
         reference_hash=m.REFERENCE_SHA256,
         effective_mode="Observe",

@@ -1,8 +1,11 @@
 """Offline exact legacy archive and strict, versioned native migration producer.
 
-Supplied envelopes are evidence inputs, never broker queries. Apply is blocked
-until the native cross-home guard is integrated. No operation grants Live or
-creates a native migration commit receipt.
+Supplied envelopes are evidence inputs, never broker queries. The shared
+cross-home guard (native_cutover_guard) is implemented in this module:
+it yields the verified bound AZ03-Native directory, holds a staging
+exclusion, and stages the artifact/projection/staged marker there
+immutably. No operation grants Live, and finalize_observe creates no
+native migration commit receipt; it only mirrors one the EA published.
 """
 
 import base64
@@ -438,7 +441,19 @@ def _validate_artifact(artifact):
     return documents
 
 
+def _strict_binding(value, extra=()):
+    """Exact typed binding: no undeclared fields, base fields via _binding."""
+    allowed = {"server", "login", "symbol", "magic"} | set(extra)
+    if not isinstance(value, dict) or set(value) != allowed:
+        raise ValueError("complete exact binding required")
+    return _binding(value)
+
+
 def _validate_broker(broker, binding, now):
+    # Strict typed schema: every level rejects undeclared fields instead of
+    # silently accepting them. Legacy _binding is deliberately not exact
+    # (legacy config/state carry mode/live_authorized), so broker bindings
+    # are checked exactly here.
     required = {
         "schema",
         "binding",
@@ -455,11 +470,11 @@ def _validate_broker(broker, binding, now):
     }
     if (
         not isinstance(broker, dict)
-        or not required <= broker.keys()
+        or set(broker) != required
         or broker["schema"] != BROKER_SCHEMA
     ):
         raise ValueError("complete versioned supplied broker envelope required")
-    if _binding(broker["binding"]) != binding:
+    if _strict_binding(broker["binding"]) != binding:
         raise ValueError("wrong account")
     if any(type(broker[k]) is not list or broker[k] for k in ("positions", "orders", "amendments")):
         raise ValueError("positions/orders/amendments unknown or nonempty")
@@ -475,8 +490,8 @@ def _validate_broker(broker, binding, now):
     clock = broker["clock"]
     if (
         not isinstance(clock, dict)
+        or set(clock) != {"verified", "utc", "server_epoch", "offset", "source"}
         or clock.get("verified") is not True
-        or not {"utc", "server_epoch", "offset", "source"} <= clock.keys()
         or type(clock["server_epoch"]) is not int
         or type(clock["offset"]) is not int
         or not isinstance(clock["source"], str)
@@ -495,16 +510,25 @@ def _validate_broker(broker, binding, now):
         datetime.fromtimestamp(int(now.timestamp()) + clock["offset"], UTC).date().isoformat()
     )
     daily = broker["daily"]
+    if not isinstance(daily, dict) or set(daily) != {
+        "binding",
+        "server_day",
+        "captured_utc",
+        "expires_utc",
+        "ledger_sha256",
+        "history_complete",
+    }:
+        raise ValueError("daily binding/day/ledger evidence incomplete")
     if (
         broker["server_day"] != server_day
         or current_day != server_day
-        or not isinstance(daily, dict)
         or daily.get("history_complete") is not True
         or daily.get("server_day") != server_day
-        or _binding(daily.get("binding")) != binding
+        or _strict_binding(daily.get("binding"), extra=("program",)) != binding
         or not isinstance(daily["binding"].get("program"), str)
         or not daily["binding"]["program"]
-        or not re.fullmatch("[a-f0-9]{64}", str(daily.get("ledger_sha256")))
+        or type(daily.get("ledger_sha256")) is not str
+        or not re.fullmatch("[a-f0-9]{64}", daily["ledger_sha256"])
     ):
         raise ValueError("daily binding/day/ledger evidence incomplete")
     captured, expires = _utc(daily.get("captured_utc")), _utc(daily.get("expires_utc"))
@@ -526,11 +550,158 @@ def verify_migration(artifact, broker, *, now=None):
     return True, []
 
 
+def binding_directory_hash(binding):
+    """Bound native directory leaf: SHA256 of the CAZBinaryIO binding wire.
+
+    AZStorageDirectory (Ownership.mqh) encodes each binding text as a
+    little-endian int32 byte length followed by UTF-8 bytes, in
+    server/login/symbol/magic order, and hashes the concatenation. The
+    Python guard must reproduce those exact bytes, or a staged root
+    would not be the directory the EA itself derives for the binding.
+    """
+    binding = _binding(binding)
+    raw = b"".join(
+        struct.pack("<i", len(binding[key].encode())) + binding[key].encode()
+        for key in ("server", "login", "symbol", "magic")
+    )
+    return _digest(raw)
+
+
 @contextmanager
-def native_cutover_guard(home, binding):
-    """Fail closed until Controller implements the same cross-home OS guard."""
-    raise ValueError("native shared guard integration unavailable; apply refused")
-    yield  # pragma: no cover - parent native integration replaces this gate
+def _staging_lock(root):
+    """One Python stager at a time for a bound native directory.
+
+    The native EA never takes this lock (it only reads staged files),
+    so staging cannot deadlock against the EA's owner.bin session.
+    On Windows this is a deny-sharing open, matching ownership_guard;
+    elsewhere it is a non-blocking flock. A busy lock refuses, never waits.
+    """
+    path = root / "migration.guard.lock"
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = kernel.CreateFileW
+        create.argtypes = (
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        )
+        create.restype = wintypes.HANDLE
+        close = kernel.CloseHandle
+        close.argtypes = (wintypes.HANDLE,)
+        close.restype = wintypes.BOOL
+        handle = create(str(path.resolve()), 0xC0000000, 0, None, 4, 0x80, None)
+        if handle == wintypes.HANDLE(-1).value:
+            raise RuntimeError("native staging guard busy or unavailable")
+        try:
+            yield
+        finally:
+            close(handle)
+    else:
+        import fcntl
+
+        with path.open("a+b") as stream:
+            try:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                raise RuntimeError("native staging guard busy or unavailable") from exc
+            try:
+                yield
+            finally:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def native_cutover_guard(home, binding, *, staged_root=None, artifact=None):
+    """Shared cross-home execution guard.
+
+    Yields the verified bound native directory ``AZ03-Native/<binding-hash>/``
+    and, when ``artifact`` is given, stages its exact artifact bytes,
+    projection bytes and staged marker there, immutably and in that order
+    (the marker is the commit point: a crash before it leaves the root
+    unstaged, a crash after it leaves a complete staged set).
+
+    Guarantees, and what each one rests on:
+
+    * At most one execution owner: the legacy home is fenced by
+      apply_observe under ProcessLock + ownership_guard, and the native
+      side admits only the EA holding owner.bin for this exact bound
+      directory (Ownership.mqh terminal-global CAS plus file session).
+      Python never opens owner.bin and never takes a session-held
+      execution lock; staging is inert until the EA imports and the
+      operator Panel-commits.
+    * Bound root: the directory leaf must equal binding_directory_hash
+      and its parent must be AZ03-Native, so no binding can stage into
+      another binding's directory and no arbitrary path is accepted.
+    * Staged root identity: apply_observe records the yielded root in
+      the handoff as native_root, and finalize_observe refuses any
+      receipt root that differs from it.
+    * No silent restage: existing staged bytes that differ refuse;
+      identical bytes resume idempotently. A halt file in the root
+      refuses staging outright.
+    * Platform root: on Windows the root is derived from
+      %ProgramData%\\MetaQuotes\\Terminal\\Common\\Files. On any other
+      platform the caller must supply staged_root explicitly (tests do);
+      deriving a production root there would be a guess, so it refuses.
+    """
+    _path(home)
+    binding = _binding(binding)
+    digest = binding_directory_hash(binding)
+    if staged_root is None:
+        if os.name != "nt":
+            raise ValueError(
+                "native CommonFiles staged root unavailable on this platform; "
+                "an explicit staged root is required"
+            )
+        program_data = os.environ.get("ProgramData")
+        if not program_data:
+            raise ValueError("ProgramData unavailable; native staged root refused")
+        root = (
+            Path(program_data)
+            / "MetaQuotes"
+            / "Terminal"
+            / "Common"
+            / "Files"
+            / "AZ03-Native"
+            / digest
+        )
+    else:
+        root = _path(staged_root)
+    if root.name != digest or root.parent.name != "AZ03-Native":
+        raise ValueError("staged root is not the bound AZ03-Native native directory")
+    root.mkdir(parents=True, exist_ok=True)
+    with _staging_lock(root):
+        if (root / "migration.halt").exists():
+            raise ValueError("halt-marked native root refused")
+        if artifact is not None:
+            if _binding(artifact.get("binding")) != binding:
+                raise ValueError("staged artifact binding differs from guard binding")
+            _immutable(
+                root / "migration.artifact.json", _canonical(artifact)
+            )
+            _immutable(
+                root / "migration.projection.bin",
+                base64.b64decode(artifact["projection_bytes_b64"], validate=True),
+            )
+            marker = dict(
+                schema=SCHEMA,
+                state="staged",
+                binding=binding,
+                artifact_hash=artifact["hash"],
+                source_home=artifact["source_home"],
+                source_archive_sha256=artifact["source_archive_sha256"],
+                reference_sha256=REFERENCE_SHA256,
+                projection_sha256=artifact["projection_sha256"],
+                mode="Observe",
+            )
+            _immutable(root / "migration.staged.json", _canonical(marker))
+        yield root
 
 
 def apply_observe(home, artifact, broker, *, now=None):
@@ -546,7 +717,7 @@ def apply_observe(home, artifact, broker, *, now=None):
         raise ValueError("canonical source home differs")
     with (
         ProcessLock(home / "bot.lock"),
-        native_cutover_guard(home, artifact["binding"]),
+        native_cutover_guard(home, artifact["binding"], artifact=artifact) as staged_root,
         ownership_guard(home),
     ):
         # Recheck inside every exclusion. Source equality applies to raw bytes,
@@ -572,6 +743,9 @@ def apply_observe(home, artifact, broker, *, now=None):
             projection_sha256=artifact["projection_sha256"],
             artifact_path=str(backup / "artifact.json"),
             projection_path=str(backup / "projection.bin"),
+            # Cross-home identity: finalize_observe must be handed the
+            # receipt from exactly this staged root, never another root.
+            native_root=str(staged_root),
             mode="Observe",
         )
         tx = None
@@ -852,6 +1026,9 @@ def verify_native_commit(root, artifact, *, now=None):
         )
     ):
         raise ValueError("receipt lacks matching committed native journal checkpoint")
+    # Freshness is the telemetry reader's 10-second rule: read_snapshot
+    # marks a snapshot stale when its committed pair is older than 10s
+    # (or its publication receipt is), so stale here refuses aged proof.
     snapshot = read_snapshot(root, artifact["binding"], now)
     data = snapshot.get("data")
     if (
@@ -907,6 +1084,11 @@ def finalize_observe(home, receipt_root, *, now=None):
                 or transaction.get("source_home") != str(home)
                 or handoff.get("state") not in ("staged", "imported_observe", "committed_native")
                 or handoff.get("binding") != artifact["binding"]
+                # Shared-guard identity: the receipt must come from the
+                # exact root staged by apply-observe, never another root
+                # that happens to hold a same-shaped receipt.
+                or "native_root" not in handoff
+                or _path(handoff["native_root"]) != root
             ):
                 raise ValueError("local staged transaction differs from native commit")
             config = _document(_bytes(home / "config.json"))
@@ -922,12 +1104,22 @@ def finalize_observe(home, receipt_root, *, now=None):
                 if name != "config.json" and _bytes(home / name) != _unarchive(source):
                     raise ValueError("fenced source changed")
             receipt = verify_native_commit(root, artifact, now=now)
+            current_receipt_sha = _digest(_bytes(root / "migration.commit.json"))
+            # Restart republication is legitimate: it advances
+            # journal_sequence/owner_generation/payload digest while
+            # keeping the ORIGINAL commit identity. Only a changed
+            # commit identity is a switched receipt and refuses here.
+            if handoff.get("state") == "committed_native" and (
+                handoff.get("commit_sequence") != receipt["commit_sequence"]
+                or handoff.get("commit_generation") != receipt["commit_generation"]
+            ):
+                raise ValueError("already-reflected commit cannot switch commit identity")
             reflected = {
                 **handoff,
                 "state": "committed_native",
                 "mode": "Observe",
                 "native_receipt_root": str(root),
-                "native_receipt_sha256": _digest(_bytes(root / "migration.commit.json")),
+                "native_receipt_sha256": current_receipt_sha,
                 "owner_generation": receipt["owner_generation"],
                 "commit_sequence": receipt["commit_sequence"],
                 "commit_generation": receipt["commit_generation"],

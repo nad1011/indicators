@@ -196,6 +196,9 @@ int OnInit()
 #ifdef AZ03_CONTROLLER_SUITE
    extra_cases=","+AZControllerCases();
 #endif
+#ifdef AZ03_MIGRATION_SUITE
+   extra_cases=","+AZMigrationCases();
+#endif
 #ifdef AZ03_EXECUTION_TESTER
    if(AZExecutionTesterInit()) return INIT_SUCCEEDED;
 #endif

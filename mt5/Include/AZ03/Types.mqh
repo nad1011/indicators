@@ -354,7 +354,26 @@ struct AZConsumedRegion
 struct AZJournalMetadata
 {
    int schema; long sequence,owner_generation;
-   AZJournalMetadata() { schema=1; sequence=0; owner_generation=0; }
+   // Task 14: whole-state journal schema is 2. A v1 payload is rejected by
+   // CAZJournal (see Journal.mqh); it is never silently reset or upgraded.
+   AZJournalMetadata() { schema=2; sequence=0; owner_generation=0; }
+};
+// Task 14 migration checkpoint. This is the LAST field of AZState and the
+// exact suffix of every journal payload at or after the Panel commit, so a
+// journal reader can prove commit identity without trusting any receipt JSON.
+struct AZMigrationCheckpoint
+{
+   string version;
+   string source_home,artifact_hash,reference_sha256,source_archive_sha256,projection_sha256,phase;
+   long imported_sequence,import_generation,commit_sequence,commit_generation;
+   bool has_last_close;
+   string original_last_close_json,last_close_utc_text;
+   long last_close_utc,last_close_server;
+   string clock_map_id,clock_map_hash;
+   AZMigrationCheckpoint() { version="az03-migration-checkpoint-v1"; phase="";
+      imported_sequence=0; import_generation=0; commit_sequence=0; commit_generation=0;
+      has_last_close=false; original_last_close_json=""; last_close_utc_text="";
+      last_close_utc=0; last_close_server=0; clock_map_id=""; clock_map_hash=""; }
 };
 struct AZVolumeRevision
 { long sequence; string bar_id; double original_volume,observed_volume; long server_epoch; };
@@ -485,6 +504,9 @@ struct AZState
    AZControlState controls; AZComponentState components[];
    long event_sequence,published_sequence; AZEventRecord pending_events[];
    AZControllerCheckpoint controller;
+   // Migration checkpoint is deliberately LAST: journal payloads end with its
+   // exact bytes, which the Python finalizer checks as a suffix.
+   AZMigrationCheckpoint migration;
    AZState() { envelope.kind="state"; event_sequence=0; published_sequence=0; }
 };
 struct AZHealth

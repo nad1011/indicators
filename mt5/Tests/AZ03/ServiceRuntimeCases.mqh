@@ -1,0 +1,320 @@
+#ifndef AZ03_TESTS_SERVICE_RUNTIME_CASES_MQH
+#define AZ03_TESTS_SERVICE_RUNTIME_CASES_MQH
+#include "Services/Loop.mqh"
+#include "ServiceDeliveryCases.mqh"
+// S3 native runtime cases. 123 straight-line assertions, no assertion
+// inside a loop, so the services suite grows by exactly 123
+// (141 -> 264): 59 original S3 assertions + 64 fix-round assertions
+// (B2 rebuild 43, I1 credential reload 17, I2 boundary calendar 1,
+// M4 line-anchored header 1, M5 config id/version 2).
+// Pure calendar/clock cases use reply structs directly; the loop section
+// drives a real producer/outbox/credentials/telegram stack with the fake
+// transport only (no real HTTP, no trading). Broker server epochs use
+// 2026-01-06 with a provisioned GMT+3-style offset of 10800 seconds:
+// server 1767672000 == UTC 1767661200; the UTC week starts Monday
+// 2026-01-05 (1767571200) and ends 1768176000.
+bool AZRuntimeWriteCommitted(const string name,const string format,const uchar &payload[])
+{
+   string digest; if(!AZBinaryDigest(payload,digest)) return false;
+   string hex=""; for(int i=0;i<ArraySize(payload);i++) hex+=StringFormat("%02x",payload[i]);
+   CAZBinaryIO wrap; int n=ArraySize(payload);
+   if(!wrap.Text(format) || !wrap.Int(n) || !wrap.Text(hex) || !wrap.Text(digest) || !wrap.Text("COMMITTED")) return false;
+   uchar bytes[]; if(!wrap.Bytes(bytes)) return false;
+   int h=FileOpen(name,FILE_COMMON|FILE_WRITE|FILE_BIN);
+   if(h==INVALID_HANDLE) return false;
+   ResetLastError(); bool ok=FileWriteArray(h,bytes,0,ArraySize(bytes))==(uint)ArraySize(bytes); FileFlush(h); ok=ok && GetLastError()==0; FileClose(h); return ok;
+}
+bool AZRuntimeWriteClockMapWith(const string home,const AZBinding &binding,const long now_server,const int offset,const string id)
+{
+   AZClockMap map; map.envelope.binding=binding; map.id=id; map.map_version="az03-clock-v1";
+   map.verified=true; map.offset_seconds=offset; map.server_from=now_server-86400; map.server_until=now_server+259200;
+   map.evidence_id.present=true; map.evidence_id.value="fixture-clock-evidence";
+   ArrayResize(map.rows,1);
+   map.rows[0].server_from=map.server_from; map.rows[0].server_until=map.server_until;
+   map.rows[0].utc_from=map.server_from-offset; map.rows[0].utc_until=map.server_until-offset;
+   map.rows[0].offset_seconds=offset; map.rows[0].provenance="fixture"; map.rows[0].version="az03-clock-v1";
+   CAZBinaryIO io; uchar payload[];
+   if(!AZStateCodeAZClockMap(io,map) || !io.Bytes(payload)) return false;
+   return AZRuntimeWriteCommitted(home+"clockmap.bin","az03-clockmap-v1",payload);
+}
+bool AZRuntimeWriteClockMap(const string home,const AZBinding &binding,const long now_server)
+{
+   return AZRuntimeWriteClockMapWith(home,binding,now_server,10800,"fixture-clock-map");
+}
+string AZRuntimeCalendarJson()
+{
+   return "[{\"title\":\"CPI\",\"country\":\"USD\",\"date\":\"2026-01-06T08:30:00+07:00\",\"impact\":\"High\",\"forecast\":\"\",\"previous\":\"\"},"+
+      "{\"title\":\"Low\",\"country\":\"USD\",\"date\":\"2026-01-06T10:00:00+07:00\",\"impact\":\"Low\",\"forecast\":\"\",\"previous\":\"\"},"+
+      "{\"title\":\"EUR\",\"country\":\"EUR\",\"date\":\"2026-01-07T09:00:00+07:00\",\"impact\":\"Medium\",\"forecast\":\"\",\"previous\":\"\"}]";
+}
+string AZServiceRuntimeCases()
+{
+   AZError error; AZHttpReply reply; AZCalendar calendar;
+   const long t0=1767672000, utc0=1767661200;
+   // C1: timezone-less row refused.
+   reply.status=200; reply.body="[{\"title\":\"CPI\",\"country\":\"USD\",\"date\":\"2026-01-06T08:30:00\",\"impact\":\"High\"}]";
+   AZAssert(!AZParseCalendar(reply,utc0,calendar,error) && error.code=="service_calendar_timezone","runtime_calendar_timezone_less_refused");
+   // C2: row outside the current UTC week refused.
+   reply.body="[{\"title\":\"Old\",\"country\":\"USD\",\"date\":\"2025-12-30T08:30:00+07:00\",\"impact\":\"High\"}]";
+   AZAssert(!AZParseCalendar(reply,utc0,calendar,error) && error.code=="service_calendar_coverage","runtime_calendar_wrong_week_refused");
+   // C3: malformed impact refused.
+   reply.body="[{\"title\":\"CPI\",\"country\":\"USD\",\"date\":\"2026-01-06T08:30:00+07:00\",\"impact\":\"Extreme\"}]";
+   AZAssert(!AZParseCalendar(reply,utc0,calendar,error) && error.code=="service_calendar_impact","runtime_calendar_impact_refused");
+   // C4: malformed currency refused.
+   reply.body="[{\"title\":\"CPI\",\"country\":\"US\",\"date\":\"2026-01-06T08:30:00+07:00\",\"impact\":\"High\"}]";
+   AZAssert(!AZParseCalendar(reply,utc0,calendar,error) && error.code=="service_calendar_currency","runtime_calendar_currency_refused");
+   // C5: empty export is unverified but distinguishable as "empty".
+   reply.body="[]";
+   AZAssert(!AZParseCalendar(reply,utc0,calendar,error) && error.code=="service_calendar_coverage" && calendar.status=="empty","runtime_calendar_empty_distinguished");
+   // C6-C9: valid week; only USD High is published, window +/-2 minutes.
+   reply.body=AZRuntimeCalendarJson();
+   AZAssert(AZParseCalendar(reply,utc0,calendar,error) && calendar.verified && calendar.week_id=="ff-week-2026-01-05","runtime_calendar_valid_week");
+   AZAssert(calendar.from_utc==1767571200 && calendar.until_utc==1768176000,"runtime_calendar_week_bounds");
+   AZAssert(calendar.event_count==1 && ArraySize(calendar.events)==1,"runtime_calendar_usd_high_only");
+   AZAssert(calendar.events[0].currency=="USD" && calendar.events[0].from_utc==1767662880 && calendar.events[0].until_utc==1767663120,"runtime_calendar_two_minute_window");
+   // C10: verified week with no USD High row is a valid empty list.
+   reply.body="[{\"title\":\"EUR\",\"country\":\"EUR\",\"date\":\"2026-01-07T09:00:00+07:00\",\"impact\":\"Medium\"}]";
+   AZAssert(AZParseCalendar(reply,utc0,calendar,error) && calendar.verified && calendar.event_count==0 && ArraySize(calendar.events)==0,"runtime_calendar_empty_exclusion_valid");
+   // C10b: USD High rows up to 120 s OUTSIDE the week are skipped, not
+   // clamped into truncated in-week windows. The 06:59+07 row is 60 s
+   // before Monday 00:00 UTC and the 07:01+07 row is 60 s after the
+   // week end; the in-week EUR Medium row provides week coverage.
+   reply.body="[{\"title\":\"EUR\",\"country\":\"EUR\",\"date\":\"2026-01-07T09:00:00+07:00\",\"impact\":\"Medium\"},"+
+      "{\"title\":\"Before\",\"country\":\"USD\",\"date\":\"2026-01-05T06:59:00+07:00\",\"impact\":\"High\"},"+
+      "{\"title\":\"After\",\"country\":\"USD\",\"date\":\"2026-01-12T07:01:00+07:00\",\"impact\":\"High\"}]";
+   AZAssert(AZParseCalendar(reply,utc0,calendar,error) && calendar.verified && calendar.event_count==0 && ArraySize(calendar.events)==0,"runtime_calendar_outside_usd_high_skipped");
+   // C11-C13: explicit-offset ISO parsing, including Z and refusal.
+   long parsed=0;
+   AZAssert(AZParseISOOffset("2026-01-06T08:30:00+07:00",parsed,error) && parsed==1767663000,"runtime_calendar_offset_plus");
+   AZAssert(AZParseISOOffset("2026-01-06T01:30:00Z",parsed,error) && parsed==1767663000,"runtime_calendar_offset_zulu");
+   AZAssert(!AZParseISOOffset("2026-01-06T01:30:00",parsed,error),"runtime_calendar_offset_missing_refused");
+   // C14: UTC week Monday.
+   AZAssert(AZCalendarWeekMonday(utc0)==1767571200,"runtime_calendar_week_monday");
+   // Clock pure cases.
+   long date_utc=0;
+   AZAssert(AZParseHttpDate("Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n",date_utc,error) && date_utc==utc0,"runtime_clock_date_valid");
+   AZAssert(!AZParseHttpDate("X-Foo: bar\r\n",date_utc,error) && error.code=="service_clock_date","runtime_clock_date_missing");
+   AZAssert(!AZParseHttpDate("Date: Tue, 06 Jan 2026 01:00:00 EST\r\n",date_utc,error) && error.code=="service_clock_date","runtime_clock_date_zone_refused");
+   AZAssert(!AZParseHttpDate("X-Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n",date_utc,error) && error.code=="service_clock_date","runtime_clock_date_substring_refused");
+   AZClockSample samples[]; AZClockEvidence evidence;
+   ArrayResize(samples,2);
+   samples[0].source="cloudflare_trace"; samples[0].server_epoch=t0; samples[0].reference_utc=utc0; samples[0].local_msc=t0*1000; samples[0].reference_msc=utc0*1000; samples[0].duration_msc=100; samples[0].cached=true;
+   samples[1].source="google_generate_204"; samples[1].server_epoch=t0; samples[1].reference_utc=utc0; samples[1].local_msc=t0*1000; samples[1].reference_msc=utc0*1000; samples[1].duration_msc=100; samples[1].cached=false;
+   AZAssert(!AZValidateClock(samples,evidence,error) && error.code=="service_clock_cached","runtime_clock_cached_refused");
+   samples[0].cached=false; samples[0].duration_msc=3001;
+   AZAssert(!AZValidateClock(samples,evidence,error) && error.code=="service_clock_slow","runtime_clock_slow_refused");
+   samples[0].duration_msc=100; ArrayResize(samples,1);
+   AZAssert(!AZValidateClock(samples,evidence,error) && error.code=="service_clock_source","runtime_clock_single_source_refused");
+   ArrayResize(samples,2);
+   samples[1].server_epoch=t0; samples[1].reference_utc=utc0+10; samples[1].local_msc=t0*1000; samples[1].reference_msc=(utc0+10)*1000; samples[1].duration_msc=100; samples[1].cached=false;
+   AZAssert(!AZValidateClock(samples,evidence,error) && error.code=="service_clock_skew","runtime_clock_skew_refused");
+   samples[1].reference_utc=utc0; samples[1].reference_msc=utc0*1000;
+   samples[0].server_epoch=t0; samples[1].server_epoch=t0+1; samples[1].local_msc=(t0+1)*1000;
+   AZClockMap wrong_map; wrong_map.id="wrong"; wrong_map.map_version="az03-clock-v1"; wrong_map.verified=true; wrong_map.offset_seconds=7200;
+   wrong_map.evidence_id.present=true; wrong_map.evidence_id.value="fixture-clock-evidence";
+   ArrayResize(wrong_map.rows,1);
+   wrong_map.rows[0].server_from=t0-86400; wrong_map.rows[0].server_until=t0+259200; wrong_map.rows[0].utc_from=t0-86400-7200; wrong_map.rows[0].utc_until=t0+259200-7200;
+   wrong_map.rows[0].offset_seconds=7200; wrong_map.rows[0].provenance="fixture"; wrong_map.rows[0].version="az03-clock-v1";
+   AZAssert(!AZValidateClockAgainstMap(samples,wrong_map,evidence,error) && error.code=="service_clock_skew","runtime_clock_map_mismatch_refused");
+   AZClockMap good_map; good_map.id="fixture-clock-map"; good_map.map_version="az03-clock-v1"; good_map.verified=true; good_map.offset_seconds=10800;
+   good_map.evidence_id.present=true; good_map.evidence_id.value="fixture-clock-evidence";
+   ArrayResize(good_map.rows,1);
+   good_map.rows[0].server_from=t0-86400; good_map.rows[0].server_until=t0+259200; good_map.rows[0].utc_from=t0-86400-10800; good_map.rows[0].utc_until=t0+259200-10800;
+   good_map.rows[0].offset_seconds=10800; good_map.rows[0].provenance="fixture"; good_map.rows[0].version="az03-clock-v1";
+   AZAssert(AZValidateClockAgainstMap(samples,good_map,evidence,error) && evidence.verified,"runtime_clock_map_valid");
+   AZAssert(evidence.observed_server==t0+1 && evidence.expires_server==t0+601,"runtime_clock_map_expiry");
+   AZAssert(StringLen(evidence.proof_id)>0 && evidence.source_id=="cloudflare_trace+google_generate_204" && evidence.source_version=="az03-clock-v1","runtime_clock_map_proof");
+   AZAssert(AZClockEvidenceExpiredServer(evidence,t0+601) && !AZClockEvidenceExpiredServer(evidence,t0+600),"runtime_clock_expiry_boundary");
+   // Loop integration: real producer/outbox/credentials/telegram, fake HTTP.
+   CAZServiceProducer producer;
+   AZAssert(producer.Configure("9814",error),"runtime_loop_producer_configured");
+   CAZCredentials credentials;
+   AZAssert(AZServiceCredentials(producer.home,producer.binding,credentials,error),"runtime_loop_credentials");
+   AZAssert(AZServiceWrite(producer.home+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9814\nconfig_id=cfg-v1\nconfig_version=1\n"),"runtime_loop_config_written");
+   AZAssert(AZRuntimeWriteClockMap(producer.home,producer.binding,t0),"runtime_loop_clockmap_written");
+   CAZOutbox box;
+   AZAssert(box.Configure(producer.root,producer.binding,(datetime)t0,error),"runtime_loop_outbox_configured");
+   CAZFakeTransport fake; CAZTelegram telegram;
+   AZAssert(telegram.Configure(GetPointer(fake),GetPointer(credentials),GetPointer(box),producer.binding,error),"runtime_loop_telegram_configured");
+   CAZServiceLoop loop;
+   AZAssert(loop.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials),GetPointer(box),GetPointer(telegram),producer.home,producer.binding,error),"runtime_loop_configured");
+   fake.scripted_status=200; fake.scripted_body="{}"; fake.scripted_error=""; fake.scripted_headers="Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n";
+   int requests=fake.requests; AZServiceSnapshot snap;
+   AZAssert(loop.Step((datetime)t0,snap,error) && fake.requests==requests+1 && loop.LastAction()=="clock","runtime_loop_clock_sample_one");
+   AZAssert(loop.Step((datetime)(t0+1),snap,error) && fake.requests==requests+2 && snap.clock_status=="ready" && snap.clock_proof_id!="" && snap.clock_observed_server==t0+1 && snap.clock_expires_server==t0+601,"runtime_loop_clock_validated");
+   fake.scripted_body=AZRuntimeCalendarJson(); fake.scripted_headers="";
+   AZAssert(loop.Step((datetime)(t0+2),snap,error) && fake.requests==requests+3 && loop.LastAction()=="calendar" && snap.calendar_status=="ready" && ArraySize(snap.calendar.events)==1,"runtime_loop_calendar_published");
+   // Publish-on-change trace (B1 adjudication): Step t0 publishes
+   // sequence 1 (first publication); Step t0+1 validates the clock and
+   // publishes 2; Step t0+2 publishes the calendar and therefore 3.
+   // PublishIfChanged runs at the end of every Step, so the calendar
+   // Step cannot leave the sequence at 2.
+   AZAssert(loop.Sequence()==3,"runtime_loop_sequence_three");
+   CAZServiceInputs inputs; AZServiceSnapshot loaded;
+   AZAssert(inputs.Configure(producer.home,producer.binding,error) && inputs.Load(loaded,error) && loaded.sequence==3 && loaded.calendar_status=="ready" && loaded.clock_status=="ready","runtime_loop_service_bin_loads");
+   AZAssert(loaded.config_id=="cfg-v1" && loaded.config_version=="1","runtime_loop_service_bin_config");
+   AZAssert(AZServiceWrite(producer.home+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9814\nconfig_id=cfg-v2\nconfig_version=2\n"),"runtime_loop_config_rewritten");
+   AZAssert(loop.ReloadConfig(error) && loop.ConfigId()=="cfg-v2" && loop.ConfigVersion()=="2","runtime_loop_config_reloaded");
+   requests=fake.requests;
+   // Step t0+3 makes no HTTP request (idle action) but still runs
+   // PublishIfChanged, and the config change cfg-v1 -> cfg-v2 changes
+   // the snapshot content, so it publishes sequence 4.
+   AZAssert(loop.Step((datetime)(t0+3),snap,error) && fake.requests==requests && loop.Sequence()==4 && snap.config_id=="cfg-v2","runtime_loop_config_published");
+   AZEvent urgent=AZServiceEvent(producer.binding,"runtime-urgent","blocked",t0+10);
+   urgent.proof_basis="operational"; urgent.ticket=""; urgent.ticket_basis=""; urgent.position_id=""; urgent.order_id=""; urgent.deal_id="";
+   AZAssert(producer.Publish(urgent,error),"runtime_loop_urgent_published");
+   fake.scripted_body="{\"ok\":true,\"result\":{\"message_id\":55}}"; fake.scripted_headers="";
+   requests=fake.requests; AZDelivery delivery;
+   AZAssert(loop.Step((datetime)(t0+10),snap,error) && fake.requests==requests+1 && loop.LastAction()=="delivery","runtime_loop_delivery_step");
+   AZAssert(box.Receipt("runtime-urgent",delivery) && delivery.status=="sent" && delivery.telegram_message_id=="55","runtime_loop_delivery_sent");
+   AZEvent urgent2=AZServiceEvent(producer.binding,"runtime-urgent-2","blocked",t0+3602);
+   urgent2.proof_basis="operational"; urgent2.ticket=""; urgent2.ticket_basis=""; urgent2.position_id=""; urgent2.order_id=""; urgent2.deal_id="";
+   AZAssert(producer.Publish(urgent2,error),"runtime_loop_second_urgent_published");
+   fake.scripted_headers="Date: Tue, 06 Jan 2026 02:00:02 GMT\r\n"; fake.scripted_body="{}";
+   requests=fake.requests;
+   AZAssert(loop.Step((datetime)(t0+3602),snap,error) && fake.requests==requests+1 && loop.LastAction()=="clock","runtime_loop_fair_clock_first");
+   AZAssert(loop.Step((datetime)(t0+3603),snap,error) && fake.requests==requests+2 && loop.LastAction()=="clock","runtime_loop_fair_clock_second");
+   fake.scripted_body=AZRuntimeCalendarJson(); fake.scripted_headers="";
+   AZAssert(loop.Step((datetime)(t0+3604),snap,error) && fake.requests==requests+3 && loop.LastAction()=="calendar" && snap.calendar_status=="ready","runtime_loop_fair_calendar_next");
+   AZAssert(loop.Step((datetime)(t0+3605),snap,error) && fake.requests==requests+3,"runtime_loop_fair_scan_wraps_without_extra_request");
+   fake.scripted_body="{\"ok\":true,\"result\":{\"message_id\":56}}";
+   AZAssert(loop.Step((datetime)(t0+3606),snap,error) && fake.requests==requests+4 && loop.LastAction()=="delivery","runtime_loop_fair_delivery_after_wrap");
+   AZAssert(box.Receipt("runtime-urgent-2",delivery) && delivery.status=="sent" && delivery.telegram_message_id=="56","runtime_loop_fair_delivery_sent");
+   CAZOutbox box2;
+   AZAssert(box2.Configure(producer.root,producer.binding,(datetime)(t0+3607),error),"runtime_loop_restart_outbox");
+   CAZCredentials credentials2;
+   AZAssert(AZServiceCredentials(producer.home,producer.binding,credentials2,error),"runtime_loop_restart_credentials");
+   CAZTelegram telegram2;
+   AZAssert(telegram2.Configure(GetPointer(fake),GetPointer(credentials2),GetPointer(box2),producer.binding,error),"runtime_loop_restart_telegram");
+   CAZServiceLoop loop2;
+   AZAssert(loop2.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials2),GetPointer(box2),GetPointer(telegram2),producer.home,producer.binding,error),"runtime_loop_restart_configured");
+   AZAssert(loop2.Sequence()==loop.Sequence(),"runtime_loop_restart_sequence_preserved");
+   requests=fake.requests;
+   AZAssert(loop2.Step((datetime)(t0+3607),snap,error) && fake.requests==requests+1 && loop2.LastAction()=="calendar" && loop2.Sequence()==loop.Sequence(),"runtime_loop_restart_refetch_no_republish");
+   // B2, validated-clock case, same home: a missing service.bin is
+   // rebuilt from the checkpoint (same sequence, same digest), and a
+   // corrupt service.bin is rebuilt the same way. Neither path resets
+   // the sequence or republishes different content under it.
+   AZAssert(FileDelete(producer.home+"service.bin",FILE_COMMON),"runtime_loop_restart_missing_bin_deleted");
+   CAZOutbox box3;
+   AZAssert(box3.Configure(producer.root,producer.binding,(datetime)(t0+3608),error),"runtime_loop_restart_missing_outbox");
+   CAZCredentials credentials3;
+   AZAssert(AZServiceCredentials(producer.home,producer.binding,credentials3,error),"runtime_loop_restart_missing_credentials");
+   CAZTelegram telegram3;
+   AZAssert(telegram3.Configure(GetPointer(fake),GetPointer(credentials3),GetPointer(box3),producer.binding,error),"runtime_loop_restart_missing_telegram");
+   CAZServiceLoop loop3;
+   AZAssert(loop3.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials3),GetPointer(box3),GetPointer(telegram3),producer.home,producer.binding,error),"runtime_loop_restart_missing_bin_configured");
+   AZAssert(loop3.Sequence()==loop.Sequence(),"runtime_loop_restart_missing_bin_sequence");
+   AZAssert(inputs.Configure(producer.home,producer.binding,error) && inputs.Load(loaded,error) && loaded.sequence==loop.Sequence(),"runtime_loop_restart_missing_bin_loads");
+   AZAssert(AZServiceWrite(producer.home+"service.bin","{corrupt"),"runtime_loop_restart_corrupt_bin_written");
+   CAZOutbox box4;
+   AZAssert(box4.Configure(producer.root,producer.binding,(datetime)(t0+3608),error),"runtime_loop_restart_corrupt_outbox");
+   CAZCredentials credentials4;
+   AZAssert(AZServiceCredentials(producer.home,producer.binding,credentials4,error),"runtime_loop_restart_corrupt_credentials");
+   CAZTelegram telegram4;
+   AZAssert(telegram4.Configure(GetPointer(fake),GetPointer(credentials4),GetPointer(box4),producer.binding,error),"runtime_loop_restart_corrupt_telegram");
+   CAZServiceLoop loop4;
+   AZAssert(loop4.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials4),GetPointer(box4),GetPointer(telegram4),producer.home,producer.binding,error),"runtime_loop_restart_corrupt_bin_configured");
+   AZAssert(loop4.Sequence()==loop.Sequence(),"runtime_loop_restart_corrupt_bin_sequence");
+   AZAssert(inputs.Configure(producer.home,producer.binding,error) && inputs.Load(loaded,error) && loaded.sequence==loop.Sequence(),"runtime_loop_restart_corrupt_bin_loads");
+   loop.RequestStop(); requests=fake.requests;
+   AZAssert(loop.Step((datetime)(t0+3608),snap,error) && fake.requests==requests && loop.LastAction()=="stopped","runtime_loop_stop_between_calls");
+   // B2, unvalidated-clock case, fresh home: after a single clock
+   // sample (Step t0) the loop has published sequence 1 with the
+   // provisioned map attached to the snapshot, but no clock validation
+   // has happened yet, so the checkpoint's evidence map digest is
+   // empty. A missing or corrupt service.bin must still rebuild from
+   // that checkpoint, and a substituted map must fail closed.
+   CAZServiceProducer producer2;
+   AZAssert(producer2.Configure("9815",error),"runtime_loop_unvalidated_producer_configured");
+   CAZCredentials credentials5;
+   AZAssert(AZServiceCredentials(producer2.home,producer2.binding,credentials5,error),"runtime_loop_unvalidated_credentials");
+   AZAssert(AZServiceWrite(producer2.home+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9815\nconfig_id=cfg-v1\nconfig_version=1\n"),"runtime_loop_unvalidated_config_written");
+   AZAssert(AZRuntimeWriteClockMap(producer2.home,producer2.binding,t0),"runtime_loop_unvalidated_clockmap_written");
+   CAZOutbox box5;
+   AZAssert(box5.Configure(producer2.root,producer2.binding,(datetime)t0,error),"runtime_loop_unvalidated_outbox_configured");
+   CAZTelegram telegram5;
+   AZAssert(telegram5.Configure(GetPointer(fake),GetPointer(credentials5),GetPointer(box5),producer2.binding,error),"runtime_loop_unvalidated_telegram_configured");
+   CAZServiceLoop loop5;
+   AZAssert(loop5.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials5),GetPointer(box5),GetPointer(telegram5),producer2.home,producer2.binding,error),"runtime_loop_unvalidated_configured");
+   fake.scripted_status=200; fake.scripted_body="{}"; fake.scripted_error=""; fake.scripted_headers="Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n";
+   AZAssert(loop5.Step((datetime)t0,snap,error) && loop5.LastAction()=="clock" && loop5.Sequence()==1,"runtime_loop_unvalidated_first_publication");
+   CAZServiceInputs inputs2; AZServiceSnapshot loaded2;
+   AZAssert(inputs2.Configure(producer2.home,producer2.binding,error) && inputs2.Load(loaded2,error) && loaded2.sequence==1 && loaded2.clock.id=="fixture-clock-map","runtime_loop_unvalidated_bin_carries_map");
+   AZAssert(FileDelete(producer2.home+"service.bin",FILE_COMMON),"runtime_loop_unvalidated_missing_bin_deleted");
+   CAZOutbox box6;
+   AZAssert(box6.Configure(producer2.root,producer2.binding,(datetime)t0,error),"runtime_loop_unvalidated_missing_outbox");
+   CAZCredentials credentials6;
+   AZAssert(AZServiceCredentials(producer2.home,producer2.binding,credentials6,error),"runtime_loop_unvalidated_missing_credentials");
+   CAZTelegram telegram6;
+   AZAssert(telegram6.Configure(GetPointer(fake),GetPointer(credentials6),GetPointer(box6),producer2.binding,error),"runtime_loop_unvalidated_missing_telegram");
+   CAZServiceLoop loop6;
+   AZAssert(loop6.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials6),GetPointer(box6),GetPointer(telegram6),producer2.home,producer2.binding,error),"runtime_loop_unvalidated_missing_bin_configured");
+   AZAssert(loop6.Sequence()==1,"runtime_loop_unvalidated_missing_bin_sequence");
+   AZAssert(inputs2.Configure(producer2.home,producer2.binding,error) && inputs2.Load(loaded2,error) && loaded2.sequence==1 && loaded2.clock.id=="fixture-clock-map","runtime_loop_unvalidated_missing_bin_loads");
+   AZAssert(AZServiceWrite(producer2.home+"service.bin","{corrupt"),"runtime_loop_unvalidated_corrupt_bin_written");
+   CAZOutbox box7;
+   AZAssert(box7.Configure(producer2.root,producer2.binding,(datetime)t0,error),"runtime_loop_unvalidated_corrupt_outbox");
+   CAZCredentials credentials7;
+   AZAssert(AZServiceCredentials(producer2.home,producer2.binding,credentials7,error),"runtime_loop_unvalidated_corrupt_credentials");
+   CAZTelegram telegram7;
+   AZAssert(telegram7.Configure(GetPointer(fake),GetPointer(credentials7),GetPointer(box7),producer2.binding,error),"runtime_loop_unvalidated_corrupt_telegram");
+   CAZServiceLoop loop7;
+   AZAssert(loop7.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials7),GetPointer(box7),GetPointer(telegram7),producer2.home,producer2.binding,error),"runtime_loop_unvalidated_corrupt_bin_configured");
+   AZAssert(loop7.Sequence()==1,"runtime_loop_unvalidated_corrupt_bin_sequence");
+   AZAssert(inputs2.Configure(producer2.home,producer2.binding,error) && inputs2.Load(loaded2,error) && loaded2.sequence==1 && loaded2.clock.id=="fixture-clock-map","runtime_loop_unvalidated_corrupt_bin_loads");
+   AZAssert(AZRuntimeWriteClockMapWith(producer2.home,producer2.binding,t0,7200,"substituted-clock-map"),"runtime_loop_substituted_clockmap_written");
+   AZAssert(FileDelete(producer2.home+"service.bin",FILE_COMMON),"runtime_loop_substituted_missing_bin_deleted");
+   CAZOutbox box8;
+   AZAssert(box8.Configure(producer2.root,producer2.binding,(datetime)t0,error),"runtime_loop_substituted_outbox");
+   CAZCredentials credentials8;
+   AZAssert(AZServiceCredentials(producer2.home,producer2.binding,credentials8,error),"runtime_loop_substituted_credentials");
+   CAZTelegram telegram8;
+   AZAssert(telegram8.Configure(GetPointer(fake),GetPointer(credentials8),GetPointer(box8),producer2.binding,error),"runtime_loop_substituted_telegram");
+   CAZServiceLoop loop8;
+   AZAssert(!loop8.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials8),GetPointer(box8),GetPointer(telegram8),producer2.home,producer2.binding,error) && error.code=="service_state_recovery","runtime_loop_substituted_map_fails_closed");
+   // I1, credential reload in Step's config block, fresh home: the loop
+   // validates clock (t0, t0+1) and calendar (t0+2), the credentials
+   // file is then rotated on disk, and the Step at t0+301 reloads the
+   // rotated credentials in its config block (file I/O only, before
+   // the clock sample that Step performs). The delivery at t0+303
+   // must then use the rotated token in its Telegram endpoint.
+   CAZServiceProducer producer3;
+   AZAssert(producer3.Configure("9816",error),"runtime_loop_rotation_producer_configured");
+   CAZCredentials credentials9;
+   AZAssert(AZServiceCredentials(producer3.home,producer3.binding,credentials9,error),"runtime_loop_rotation_credentials");
+   AZAssert(AZServiceWrite(producer3.home+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9816\nconfig_id=cfg-v1\nconfig_version=1\n"),"runtime_loop_rotation_config_written");
+   AZAssert(AZRuntimeWriteClockMap(producer3.home,producer3.binding,t0),"runtime_loop_rotation_clockmap_written");
+   CAZOutbox box9;
+   AZAssert(box9.Configure(producer3.root,producer3.binding,(datetime)t0,error),"runtime_loop_rotation_outbox_configured");
+   CAZTelegram telegram9;
+   AZAssert(telegram9.Configure(GetPointer(fake),GetPointer(credentials9),GetPointer(box9),producer3.binding,error),"runtime_loop_rotation_telegram_configured");
+   CAZServiceLoop loop9;
+   AZAssert(loop9.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials9),GetPointer(box9),GetPointer(telegram9),producer3.home,producer3.binding,error),"runtime_loop_rotation_configured");
+   fake.scripted_status=200; fake.scripted_body="{}"; fake.scripted_error=""; fake.scripted_headers="Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n";
+   AZAssert(loop9.Step((datetime)t0,snap,error) && loop9.LastAction()=="clock" && loop9.Sequence()==1,"runtime_loop_rotation_clock_sample_one");
+   AZAssert(loop9.Step((datetime)(t0+1),snap,error) && loop9.LastAction()=="clock" && snap.clock_status=="ready" && loop9.Sequence()==2,"runtime_loop_rotation_clock_validated");
+   fake.scripted_body=AZRuntimeCalendarJson(); fake.scripted_headers="";
+   AZAssert(loop9.Step((datetime)(t0+2),snap,error) && loop9.LastAction()=="calendar" && snap.calendar_status=="ready" && loop9.Sequence()==3,"runtime_loop_rotation_calendar_published");
+   AZAssert(AZServiceWrite(producer3.home+"az03-services.credentials","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9816\nbot_username=fixture\nchat_ref=84\ntoken=456:ROTATED\n"),"runtime_loop_rotation_credentials_written");
+   fake.scripted_body="{}"; fake.scripted_headers="Date: Tue, 06 Jan 2026 01:05:01 GMT\r\n";
+   AZAssert(loop9.Step((datetime)(t0+301),snap,error) && loop9.LastAction()=="clock" && loop9.Sequence()==3,"runtime_loop_rotation_reload_no_republish");
+   AZEvent urgent3=AZServiceEvent(producer3.binding,"runtime-rotation-urgent","blocked",t0+302);
+   urgent3.proof_basis="operational"; urgent3.ticket=""; urgent3.ticket_basis=""; urgent3.position_id=""; urgent3.order_id=""; urgent3.deal_id="";
+   AZAssert(producer3.Publish(urgent3,error),"runtime_loop_rotation_urgent_published");
+   fake.scripted_headers="Date: Tue, 06 Jan 2026 01:05:02 GMT\r\n";
+   AZAssert(loop9.Step((datetime)(t0+302),snap,error) && loop9.LastAction()=="clock" && loop9.Sequence()==4,"runtime_loop_rotation_clock_revalidated");
+   // The t0+302 probe already advanced the outbox scan past the urgent
+   // event, so t0+303 is the documented one-iteration scan wrap (idle,
+   // no request) and the delivery itself lands at t0+304.
+   AZAssert(loop9.Step((datetime)(t0+303),snap,error) && loop9.LastAction()=="idle" && loop9.Sequence()==4,"runtime_loop_rotation_scan_wrap_idle");
+   fake.scripted_body="{\"ok\":true,\"result\":{\"message_id\":57}}"; fake.scripted_headers="";
+   AZAssert(loop9.Step((datetime)(t0+304),snap,error) && loop9.LastAction()=="delivery" && StringFind(fake.last_endpoint,"456:ROTATED")>=0,"runtime_loop_rotation_delivery_uses_rotated_token");
+   AZAssert(box9.Receipt("runtime-rotation-urgent",delivery) && delivery.status=="sent" && delivery.telegram_message_id=="57","runtime_loop_rotation_delivery_sent");
+   // M5: a stray space in config_id and DEL (127) in config_version are
+   // both refused by ParseConfig, and the last-good config is kept.
+   AZAssert(AZServiceWrite(producer.home+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9814\nconfig_id=cfg v2\nconfig_version=2\n") && !loop.ReloadConfig(error) && loop.ConfigId()=="cfg-v2","runtime_loop_config_id_space_refused");
+   AZAssert(AZServiceWrite(producer.home+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9814\nconfig_id=cfg-v2\nconfig_version=2"+ShortToString(127)+"\n") && !loop.ReloadConfig(error) && loop.ConfigVersion()=="2","runtime_loop_config_version_del_refused");
+   return "\"s3_runtime\":{\"calendar\":true,\"clock\":true,\"loop\":true,\"fair\":true}";
+}
+#endif

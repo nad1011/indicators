@@ -6,6 +6,7 @@ An absent producer is pending; caller-authored summary flags are failed input.
 This verifier cannot activate an EA and never executes a runner or an account API.
 """
 
+import copy
 import hashlib
 import json
 import math
@@ -18,6 +19,17 @@ from pathlib import Path
 
 from az03_native.compare import _difference, _rows, compare_journals, load_json, verify_files
 from az03_native.fixtures import native_sources, native_suites, validate_native_evidence
+from az03_native.observe import (
+    SCHEMA as OBSERVE_SCHEMA,
+)
+from az03_native.observe import (
+    evaluate_calendar,
+    evaluate_clock,
+    evaluate_migration,
+    evaluate_monitor,
+    evaluate_observe,
+    evaluate_review,
+)
 
 SCHEMA = "az03-release-v1"
 REFERENCE_HASH = "84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a"
@@ -478,12 +490,19 @@ def _parity(record, evidence):
     }
 
 
-def certify(manifest, results, observation):
+def certify(manifest, results, observation, *, now=None):
     """Verify retained artifacts only; missing gates stay pending, contradictions fail.
 
     ``results`` is an array of typed records, not the old truthy summary object.
-    No observation acceptance adapter exists yet; release v1 therefore cannot
-    return permission to activate Live. See the Task15 interface report.
+    ``observation`` is either ``{}`` (pending), or a Task 15
+    ``az03-observe-v1`` bundle whose clock, calendar, migration, monitor,
+    and final-review adapters are consulted directly -- never operator
+    summary flags. This function is pure and read-only: it never mutates
+    account/config/EA mode and never activates Live by itself. A
+    separate explicit activation step (see ``observe.request_activation``)
+    is required after a passed certificate, and the native Controller
+    Tester-only guard still refuses production Live until its replacement
+    evidence path is verified on Windows/MT5.
     """
     coverage = {
         name: {"status": "pending", "reasons": [reason]}
@@ -642,12 +661,86 @@ def certify(manifest, results, observation):
                 fail("isolation", "native isolation/protected-root proof is contradictory")
         if isolated:
             passed("isolation")
-    if not isinstance(observation, dict) or observation:
+    if not isinstance(observation, dict):
         fail(
             "observation",
             "unsupported observation evidence; summary counts/flags cannot prove "
             "continuous same-broker trading days, rollover or accepted setup",
         )
+    elif observation and observation.get("schema") != OBSERVE_SCHEMA:
+        fail(
+            "observation",
+            "unsupported observation evidence; summary counts/flags cannot prove "
+            "continuous same-broker trading days, rollover or accepted setup",
+        )
+    elif observation:
+        # Task 15 genuine-adapter bundle. Missing or refused adapter input
+        # fails its gate; no adapter input is a bare Boolean declaration.
+        # The bundle MUST carry an integer now_server: without it the
+        # clock gate could not check proof expiry at certification
+        # time, so an absent/non-integer value fails the clock gate
+        # outright instead of silently passing an expired proof.
+        cert_now = now or datetime.now(UTC)
+        bundle = observation
+        expected = bundle.get("expected")
+        observe_result = evaluate_observe(bundle.get("observe_root"), expected)
+        if type(bundle.get("now_server")) is not int:
+            clock_result = {
+                "status": "failed",
+                "reasons": ["clock now_server must be an integer server epoch"],
+                "details": {},
+            }
+        else:
+            clock_result = evaluate_clock(
+                bundle.get("clock"), now_server=bundle.get("now_server")
+            )
+        calendar_now = bundle.get("now_utc")
+        if calendar_now is None:
+            calendar_now = int(cert_now.timestamp())
+        calendar_result = evaluate_calendar(bundle.get("calendar"), now_utc=calendar_now)
+        migration_input = bundle.get("migration") or {}
+        migration_result = evaluate_migration(
+            migration_input.get("root"), migration_input.get("artifact"), now=cert_now
+        )
+        monitor_input = bundle.get("monitor") or {}
+        monitor_result = evaluate_monitor(
+            monitor_input.get("root"), monitor_input.get("binding"), now=cert_now
+        )
+        sources_passed = coverage["sources"]["status"] == "passed"
+        expected_files = manifest.get("files") if sources_passed else None
+        review_result = evaluate_review(bundle.get("review"), expected_files, now=cert_now)
+        adapters = {
+            "observation": observe_result,
+            "clock": clock_result,
+            "calendar": calendar_result,
+            "migration": migration_result,
+            "monitor": monitor_result,
+            "review": review_result,
+        }
+        bindings["observation"] = {
+            # Copied, not stored by reference: later mutation of the
+            # caller's bundle must not rewrite certified bindings.
+            "expected": copy.deepcopy(expected),
+            "adapters": adapters,
+        }
+        for gate, result in (
+            ("observation", observe_result),
+            ("migration_audit", migration_result),
+            ("monitor_native_integration", monitor_result),
+            ("final_review", review_result),
+        ):
+            if result["status"] == "passed":
+                passed(gate)
+            else:
+                fail(gate, "; ".join(result["reasons"]) or "adapter refused evidence")
+        if clock_result["status"] == "passed" and calendar_result["status"] == "passed":
+            passed("current_time_calendar")
+        else:
+            fail(
+                "current_time_calendar",
+                "; ".join(clock_result["reasons"] + calendar_result["reasons"])
+                or "clock/calendar adapter refused evidence",
+            )
     blockers = [
         reason
         for row in coverage.values()
@@ -683,7 +776,11 @@ def certify(manifest, results, observation):
         "artifact_bindings": bindings,
         "coverage": coverage,
         "spec_coverage": spec,
-        "live_activation_allowed": False,
+        # True only when every gate passed, including all Task 15 adapters.
+        # It is still not an activation: the operator must invoke the
+        # separate explicit activation step, and the native Controller
+        # Tester-only guard still refuses production Live on its own.
+        "live_activation_allowed": status == "passed",
         "limitations": [
             "Pine/TradingView feed parity is unverified",
             "historical broker clock and market-data truth are not certified by native replay",
