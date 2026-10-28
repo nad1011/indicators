@@ -8,6 +8,7 @@
 //+------------------------------------------------------------------+
 #ifndef AZ03_MIGRATION_CASES_MQH
 #define AZ03_MIGRATION_CASES_MQH
+#include "Migration.mqh" // Compile closure only; Task 14 assertions remain pending.
 // Case list (executed by the guarded MetaEditor runner in the Windows lane):
 //  MIG-01 staged valid handoff -> import true, owner_generation +1, publication 0
 //  MIG-02 missing handoff file -> false, state unchanged

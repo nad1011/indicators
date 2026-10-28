@@ -4,18 +4,15 @@
 #include "Outbox.mqh"
 #include "Calendar.mqh"
 #include "ClockEvidence.mqh"
-// S3: fair service loop. At most one bounded HTTP request per
-// iteration, independent retries/backoff, state checkpointed between
-// calls, and stop honoured between calls. Calendar outage cannot block
-// Telegram delivery or service shutdown indefinitely: the queue
-// progresses even when calendar validation fails.
-struct AZServiceSnapshot
+// S3 placeholder: only in-memory summary/stop state exists today.
+// Fair bounded requests, durable checkpoints and publication remain S3 work.
+struct AZServiceLoopStatus
 {
    string outbox_status;
    bool calendar_verified;
    bool clock_verified;
    bool stopping;
-   AZServiceSnapshot() { outbox_status=""; calendar_verified=false; clock_verified=false; stopping=false; }
+   AZServiceLoopStatus() { outbox_status=""; calendar_verified=false; clock_verified=false; stopping=false; }
 };
 class CAZServiceLoop
 {
@@ -26,7 +23,7 @@ public:
    CAZServiceLoop() { m_outbox=NULL; m_stop=false; }
    void Configure(CAZOutbox *outbox) { m_outbox=outbox; }
    void RequestStop() { m_stop=true; }
-   bool Step(const datetime now,AZServiceSnapshot &snapshot,AZError &error)
+   bool Step(const datetime now,AZServiceLoopStatus &snapshot,AZError &error)
    {
       if(m_stop) { snapshot.stopping=true; return true; }
       snapshot.stopping=false;

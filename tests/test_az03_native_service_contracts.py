@@ -1,11 +1,11 @@
-"""Offline service-contract tests for S1-S3.
+"""Offline S1-S3 reference contracts and Windows S1 provisioning checks.
 
-These tests verify the Python reference in src/az03_native/service_contracts.py,
-which mirrors mt5/Include/AZ03/Services/*.mqh. The native `services` suite
-(mt5/Tests/AZ03/ServiceCases.mqh) remains the gated suite for a guarded
-Windows/MT5 lane and was NOT run on this Linux VM. No real Telegram
-message, network call, token or credential is used here.
+Python mirrors are not native execution evidence. Native services cases run
+separately through the guarded MT5 runner. Provisioning tests use synthetic
+credentials and an isolated temporary APPDATA, never a real service home.
 """
+
+from pathlib import Path
 
 import pytest
 
@@ -111,3 +111,83 @@ def test_expired_pending_marked_and_summary_kept():
     box.enqueue({"event_id": "old", "kind": "entry_filled", "created_server": 0})
     assert box.expire_old(1000) == ["old"]
     assert box.records["old"]["status"] == "expired"
+
+
+def test_native_services_registered_and_recursive_closure():
+    from az03_native.fixtures import native_sources, native_suites
+    root = Path(__file__).parents[1]
+    assert "services" in native_suites(root)
+    assert "mt5/Include/AZ03/Services/Transport.mqh" in native_sources(root)
+    assert "mt5/Services/AZ03Network.mq5" in native_sources(root)
+
+
+def test_provisioner_writes_native_plaintext_with_owner_only_acl(tmp_path):
+    import hashlib
+    import json
+    import os
+    import struct
+    import subprocess
+
+    binding = {"server": "fixture", "login": "1", "symbol": "NAS100", "magic": "9713"}
+    data = b"".join(struct.pack("<i", len(v.encode())) + v.encode() for v in binding.values())
+    home = (tmp_path / "MetaQuotes/Terminal/Common/Files/AZ03-Native"
+            / hashlib.sha256(data).hexdigest())
+    home.mkdir(parents=True)
+    env = dict(os.environ, APPDATA=str(tmp_path), AZ03_TEST_HOME=str(home))
+    command = r'''function Read-Host {
+        ConvertTo-SecureString '123:SYNTHETIC_ONLY' -AsPlainText -Force
+    }
+    & ./scripts/configure_az03_native_services.ps1 -Home $env:AZ03_TEST_HOME `
+        -Server fixture -Login 1 -Symbol NAS100 -Magic 9713 -BotUsername fixture -ChatRef 42
+    $path=Join-Path $env:AZ03_TEST_HOME 'az03-services.credentials'
+    $acl=Get-Acl -LiteralPath $path
+    $sidType=[Security.Principal.SecurityIdentifier]
+    @{protected=$acl.AreAccessRulesProtected;owner=$acl.GetOwner($sidType).Value
+      rules=@($acl.Access | ForEach-Object { $_.IdentityReference.Translate($sidType).Value })
+      sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value} | ConvertTo-Json -Compress
+    '''
+    result = subprocess.run(["powershell", "-NoProfile", "-Command", command],
+                            cwd=Path(__file__).parents[1], env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "SYNTHETIC_ONLY" not in result.stdout + result.stderr
+    payload = (home / "az03-services.credentials").read_text(encoding="utf-8-sig")
+    assert payload.splitlines()[-1] == "token=123:SYNTHETIC_ONLY"
+    assert payload.splitlines()[:4] == [f"{k}={v}" for k, v in binding.items()]
+    acl = json.loads(result.stdout.strip().splitlines()[-1])
+    assert acl["protected"] and acl["owner"] == acl["sid"]
+    assert set(acl["rules"]) == {acl["sid"]}
+
+
+@pytest.mark.parametrize("invalid_token,wrong_home", [(True, False), (False, True)])
+def test_provisioner_rejects_invalid_input_without_changing_existing_state(
+    tmp_path, invalid_token, wrong_home,
+):
+    import hashlib
+    import os
+    import struct
+    import subprocess
+
+    values = ("fixture", "1", "NAS100", "9713")
+    payload = b"".join(struct.pack("<i", len(v.encode())) + v.encode() for v in values)
+    digest = "wrong" if wrong_home else hashlib.sha256(payload).hexdigest()
+    home = tmp_path / "MetaQuotes/Terminal/Common/Files/AZ03-Native" / digest
+    home.mkdir(parents=True)
+    previous = home / "az03-services.credentials"
+    previous.write_bytes(b"previous synthetic credentials")
+    cursor = home / "delivery.cursor"
+    cursor.write_bytes(b"cursor=17")
+    env = dict(os.environ, APPDATA=str(tmp_path), AZ03_TEST_HOME=str(home),
+               AZ03_TEST_INPUT="dpapi:cipher" if invalid_token else "123:SYNTHETIC_ONLY")
+    command = r'''$ErrorActionPreference='Stop'
+    function Read-Host { ConvertTo-SecureString $env:AZ03_TEST_INPUT -AsPlainText -Force }
+    & ./scripts/configure_az03_native_services.ps1 -Home $env:AZ03_TEST_HOME `
+      -Server fixture -Login 1 -Symbol NAS100 -Magic 9713 -BotUsername fixture -ChatRef 42
+    '''
+    result = subprocess.run(["powershell", "-NoProfile", "-Command", command],
+                            cwd=Path(__file__).parents[1], env=env, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "cipher" not in result.stdout + result.stderr
+    assert "SYNTHETIC_ONLY" not in result.stdout + result.stderr
+    assert previous.read_bytes() == b"previous synthetic credentials"
+    assert cursor.read_bytes() == b"cursor=17"
+    assert not list(home.glob("*.tmp"))

@@ -2,6 +2,7 @@
 #property version "1.00"
 // Ordinary fixture lanes stay disarmed. The separately guarded execution_tester
 // uses only its nonce custom symbol inside MQL_TESTER simulation. No account orders.
+#define AZ03_HARNESS
 #include "RunBinding.mqh"
 #include "Assert.mqh"
 
@@ -134,6 +135,8 @@ void OnStart()
 #include "ExecutionCases.mqh"
 #include "ManagementCases.mqh"
 #include "ControllerCases.mqh"
+#include "ServiceCases.mqh"
+#include "MigrationCases.mqh"
 int OnInit()
 {
    const string binding = "AZ03-Test/" + AZ03_RUN_NONCE + "/";
@@ -154,6 +157,9 @@ int OnInit()
    AZAssert(actual_native_version > 0 && !AZ03_DELIBERATE_FAILURE,
             "actual_native_version");
    string extra_cases="";
+#ifdef AZ03_SERVICES_SUITE
+   extra_cases=","+AZServiceCases();
+#endif
 #ifdef AZ03_CONTRACT_SUITE
    extra_cases=","+AZContractCases();
 #endif

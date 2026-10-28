@@ -11,7 +11,7 @@
 //+------------------------------------------------------------------+
 #ifndef AZ03_MIGRATION_MQH
 #define AZ03_MIGRATION_MQH
-#include <AZ03/Types.mqh>
+#include "Types.mqh"
 
 bool AZImportMigration(const string path, AZState &state, AZError &error)
 {

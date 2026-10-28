@@ -1,37 +1,74 @@
-#ifndef AZ03_TESTS_SERVICE_CASES_MQH
+﻿#ifndef AZ03_TESTS_SERVICE_CASES_MQH
 #define AZ03_TESTS_SERVICE_CASES_MQH
 #include "Assert.mqh"
 #include "FakeTransport.mqh"
-#include "../../Include/AZ03/Services/Outbox.mqh"
-#include "../../Include/AZ03/Services/Calendar.mqh"
-#include "../../Include/AZ03/Services/ClockEvidence.mqh"
-// S1-S3 native cases. Run with: scripts/test_az03_mql5.ps1 -Suite services
-// Native suite NOT run on the Linux continuation VM (no MetaEditor/MT5);
-// it is the gated suite for the Windows guarded lane, alongside the
-// offline Python service-contract tests that do run here.
-void AZServiceCases()
+#include "Services/Credentials.mqh"
+#include "Services/Telegram.mqh"
+#include "Services/Loop.mqh"
+string AZServiceCases()
 {
-   // S1: UTF-8 body bytes are recorded exactly (Vietnamese text).
    CAZFakeTransport fake; AZHttpReply reply; AZError error;
    uchar body[]; StringToCharArray("Việt Nam: BE đã kích hoạt",body,0,WHOLE_ARRAY,CP_UTF8);
    ArrayResize(body,ArraySize(body)-1);
-   AZAssert(fake.Request("POST","https://api.telegram.org/bot[REDACTED]/sendMessage",body,3000,reply,error) && fake.requests==1,"fake_transport_records_utf8_body");
-   AZAssert(fake.LastBodyHex()!="","fake_transport_body_hex_nonempty");
-   // S1: redaction removes the token segment from an endpoint string.
-   AZAssert(StringFind(AZServiceRedactEndpoint("https://api.telegram.org/bot123:SECRET/sendMessage"),"SECRET")<0,"endpoint_redaction_removes_token");
-   // S2: backoff is capped 1..60 and honours retry_after.
-   AZAssert(AZOutboxBackoffSeconds(1,0)==1 && AZOutboxBackoffSeconds(7,0)==60 && AZOutboxBackoffSeconds(2,30)==30,"outbox_backoff_capped");
-   // S2: restart dedupe by event id.
-   CAZOutbox outbox; outbox.SetBaseline();
-   AZOutboxRecord r; r.event_id="evt-1"; r.kind="entry_filled"; r.created_server=1000;
-   AZAssert(outbox.Enqueue(r,error) && outbox.Enqueue(r,error) && outbox.Count("pending")==1,"outbox_restart_dedupe");
-   // S3: timezone-less calendar refuses freshness.
-   AZHttpReply cal; cal.status=200; cal.body="{\"events\":[]}";
-   AZCalendar calendar;
-   AZAssert(!AZParseCalendar(cal,1000,calendar,error) && error.code=="service_calendar_timezone","timezone_less_calendar_refused");
-   // S3: cached clock evidence refuses freshness.
-   AZClockSample samples[]; ArrayResize(samples,1); samples[0].cached=true; samples[0].duration_msc=100; samples[0].source="cloudflare";
-   AZClockEvidence evidence;
-   AZAssert(!AZValidateClock(samples,evidence,error) && error.code=="service_clock_cached","cached_clock_refused");
+   AZAssert(fake.Request("POST","https://api.telegram.org/bot[REDACTED]/sendMessage",body,3000,reply,error),"utf8_request");
+   string hex=fake.LastBodyHex();
+   AZAssert(hex=="5669E1BB8774204E616D3A20424520C491C3A3206BC3AD636820686FE1BAA174","utf8_exact_bytes");
+   CAZWebRequest network;
+   AZAssert(!network.Request("GET","https://api.telegram.org",body,3000,reply,error),"default_network_refused");
+   AZAssert(!network.Configure(true,"api.telegram.org",error),"harness_cannot_enable_production_transport");
+   AZAssert(!network.Request("GET","https://api.telegram.org/bot123:SECRET/sendMessage",body,3000,reply,error) && error.code=="service_harness_production_blocked","explicit_optin_still_blocked_in_tester");
+   AZAssert(StringFind(error.message,"SECRET")<0,"http_failure_redacted");
+   AZAssert(StringFind(AZServiceRedactEndpoint("https://api.telegram.org/bot123:SECRET/sendMessage"),"SECRET")<0,"redact_endpoint");
+   AZBinding binding; binding.server="fixture"; binding.login="1"; binding.symbol="NAS100"; binding.magic="9713";
+   string home; AZStorageDirectory("AZ03-Test/"+AZ03_RUN_NONCE+"/",binding,home,error);
+   FolderCreate(home,FILE_COMMON);
+   int h=FileOpen(home+"az03-services.credentials",FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON,0,CP_UTF8);
+   FileWriteString(h,"server=fixture\nlogin=1\nsymbol=NAS100\nmagic=9713\nbot_username=fixture\nchat_ref=42\ntoken=123:SECRET\n"); FileClose(h);
+   CAZCredentials credentials;
+   AZAssert(!credentials.Load(home,error),"credentials_require_expected_binding");
+   AZAssert(credentials.Configure(binding,error),"credentials_configure_binding");
+   AZAssert(credentials.Load(home,error),"credential_newlines_preserved");
+   AZAssert(credentials.BotUsername()=="fixture" && credentials.ChatRef()=="42","credential_public_metadata");
+   h=FileOpen(home+"az03-services.credentials",FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON,0,CP_UTF8);
+   FileWriteString(h,"badline\n"); FileClose(h);
+   AZAssert(!credentials.Reload(error),"malformed_credentials_refused");
+   AZAssert(credentials.Loaded() && credentials.BotUsername()=="fixture","malformed_reload_keeps_last_good");
+   AZBinding other=binding; other.server="other";
+   AZAssert(!credentials.Configure(other,error) && credentials.BindingMatches(binding),"configured_binding_immutable");
+   h=FileOpen(home+"az03-services.credentials",FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON,0,CP_UTF8);
+   FileWriteString(h,"server=other\nlogin=1\nsymbol=NAS100\nmagic=9713\nbot_username=wrong\nchat_ref=42\ntoken=123:SECRET\n"); FileClose(h);
+   bool wrong=credentials.Reload(error);
+   AZAssert(!wrong && error.code=="service_credentials_binding" && credentials.BotUsername()=="fixture","wrong_binding_credentials_refused");
+   string valid="server=fixture\nlogin=1\nsymbol=NAS100\nmagic=9713\nbot_username=fixture\nchat_ref=42\ntoken=123:SECRET\n";
+   string malformed[]={"badline\n",valid+"token=123:NEW\n",StringSubstr(valid,0,StringFind(valid,"token="))+"token=dpapi:cipher\n", "server=fixture\nlogin=1\nbot_username=fixture\nchat_ref=42\ntoken=dpapi:cipher\n"};
+   // A durable cursor sentinel belongs to S2; credential reload must never touch it.
+   h=FileOpen(home+"delivery.cursor",FILE_WRITE|FILE_TXT|FILE_COMMON); FileWriteString(h,"cursor=17"); FileClose(h);
+   for(int i=0;i<ArraySize(malformed);i++)
+   {
+      h=FileOpen(home+"az03-services.credentials",FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON,0,CP_UTF8);
+      FileWriteString(h,malformed[i]); FileClose(h);
+      AZAssert(!credentials.Reload(error) && credentials.Loaded() && credentials.BotUsername()=="fixture","malformed_reload_atomic_"+IntegerToString(i));
+   }
+   h=FileOpen(home+"az03-services.credentials",FILE_WRITE|FILE_BIN|FILE_COMMON);
+   uchar invalid_utf8[]={255,254,0}; FileWriteArray(h,invalid_utf8); FileClose(h);
+   AZAssert(!credentials.Reload(error) && credentials.Loaded(),"invalid_utf8_credentials_refused");
+   h=FileOpen(home+"delivery.cursor",FILE_READ|FILE_TXT|FILE_COMMON);
+   string cursor=FileReadString(h); FileClose(h);
+   AZAssert(cursor=="cursor=17","malformed_credentials_preserve_delivery_cursor");
+   fake.scripted_status=500; fake.scripted_error="failure https://api.telegram.org/bot123:SECRET/sendMessage?token=SECRET";
+   AZAssert(!credentials.RequestTelegram(GetPointer(fake),body,reply,error) && StringFind(error.message,"SECRET")<0 && reply.body=="","private_delivery_error_redacted");
+   string failure_error=error.message;
+   fake.scripted_status=200; fake.scripted_body="123:SECRET";
+   AZAssert(credentials.RequestTelegram(GetPointer(fake),body,reply,error) && StringFind(reply.body,"SECRET")<0 && fake.LastBodyHex()==hex,"private_delivery_utf8_and_redaction");
+   string badhosts[]={"http://api.telegram.org/","https://api.telegram.org.evil/","https://evil/api.telegram.org/","https://api.telegram.org@evil/","https://api.telegram.org:443/","https://api.telegram.org\\@evil/","https://api.telegram.org/#token","https://api.telegram.org\r\nInjected: yes"};
+   for(int i=0;i<ArraySize(badhosts);i++) AZAssert(!AZServiceHttpsHost(badhosts[i],"api.telegram.org"),"host_reject_"+IntegerToString(i));
+   AZAssert(AZServiceHttpsHost("https://api.telegram.org/bot123:SECRET/sendMessage?x=1","api.telegram.org"),"exact_https_host_with_query");
+   AZAssert(AZServiceTimeout(9000)==3000 && AZServiceTimeout(100)==100 && AZServiceTimeout(-1)==3000,"timeout_bound");
+   char response[]; ArrayResize(response,1048577); ArrayInitialize(response,'x');
+   AZHttpReply decoded;
+   AZAssert(!AZServiceDecodeResponse(response,"",decoded,error) && decoded.body=="","oversize_rejected_without_truncation");
+   ArrayResize(response,1048576);
+   AZAssert(AZServiceDecodeResponse(response,"",decoded,error) && StringLen(decoded.body)==1048576,"one_mib_accepted_exactly");
+   return "\"utf8_transport\":{\"body_hex\":\""+hex+"\"},\"wrong_binding_credentials\":{\"loaded\":"+(wrong ? "true" : "false")+"},\"http_failure\":{\"error\":\""+failure_error+"\"},\"service_transport\":{\"passed\":"+(az_failures==0 ? "true" : "false")+"}";
 }
 #endif

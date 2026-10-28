@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester','management','controller')][string]$Suite,
+    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester','management','controller','services')][string]$Suite,
     [Parameter(Mandatory=$true)][string]$RunRoot,
     [string]$MetaEditor = 'C:\Program Files\Five Percent Online MetaTrader 5\MetaEditor64.exe',
     [string]$Terminal = 'C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe',
@@ -199,14 +199,20 @@ try {
     }
     $sourceHashes=@{}
     $nativeHeaders=@(Get-ChildItem -LiteralPath (Join-Path $workspace 'mt5/Include/AZ03'),
-        (Join-Path $workspace 'mt5/Tests/AZ03') -Filter '*.mqh' -File)
-    foreach ($name in @('mt5/Experts/AZ03Harness.mq5','mt5/Experts/AZ03.mq5','mt5/Tests/AZ03/suites.json','scripts/StateLockHelper.ps1',
+        (Join-Path $workspace 'mt5/Tests/AZ03') -Filter '*.mqh' -File -Recurse)
+    foreach ($name in @('mt5/Experts/AZ03Harness.mq5','mt5/Experts/AZ03.mq5','mt5/Services/AZ03Network.mq5','mt5/Tests/AZ03/suites.json','scripts/StateLockHelper.ps1',
         'scripts/test_az03_mql5.ps1')) { $sourceHashes[$name]=Hash (Join-Path $workspace $name) }
     foreach ($item in $nativeHeaders) {
         $name=$item.FullName.Substring($workspace.Length+1).Replace('\','/')
         $sourceHashes[$name]=Hash $item.FullName
-        Copy-Item -LiteralPath $item.FullName -Destination $experts
+        $relative=if ($name.StartsWith('mt5/Include/AZ03/')) { $name.Substring(17) } else { $name.Substring(15) }
+        $target=Join-Path $experts $relative
+        New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force|Out-Null
+        Copy-Item -LiteralPath $item.FullName -Destination $target
     }
+    $serviceSource=Join-Path $build 'MQL5/Services/AZ03Network.mq5'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $serviceSource) -Force|Out-Null
+    Copy-Item -LiteralPath (Join-Path $workspace 'mt5/Services/AZ03Network.mq5') -Destination $serviceSource
     $source=Join-Path $experts 'AZ03Harness.mq5'
     Copy-Item -LiteralPath (Join-Path $workspace 'mt5\Experts\AZ03Harness.mq5') -Destination $source
     $eaSource=Join-Path $experts 'AZ03.mq5'
@@ -223,6 +229,7 @@ try {
     }
     $header="#define AZ03_RUN_NONCE `"$nonce`"`r`n#define AZ03_DELIBERATE_FAILURE $deliberate`r`n"
     if ($Suite.StartsWith('contracts')) { $header+="#define AZ03_CONTRACT_SUITE`r`n" }
+    if ($Suite -eq 'services') { $header+="#define AZ03_SERVICES_SUITE`r`n" }
     if ($Suite -eq 'feed') { $header+="#define AZ03_FEED_SUITE`r`n" }
     if ($Suite -eq 'h1') { $header+="#define AZ03_H1_SUITE`r`n" }
     if ($Suite -eq 'ifvg') { $header+="#define AZ03_IFVG_SUITE`r`n" }
@@ -260,14 +267,15 @@ try {
     [IO.File]::WriteAllText((Join-Path $experts 'RunBinding.mqh'),$header)
     $compileLog=Join-Path $run 'compile.log'
     $compiledInputs=@{}
-    foreach ($pair in @(@('mt5/Experts/AZ03Harness.mq5',$source),@('mt5/Experts/AZ03.mq5',$eaSource),
+    foreach ($pair in @(@('mt5/Services/AZ03Network.mq5',$serviceSource),@('mt5/Experts/AZ03Harness.mq5',$source),@('mt5/Experts/AZ03.mq5',$eaSource),
         @('mt5/Tests/AZ03/Assert.mqh',(Join-Path $experts 'Assert.mqh')),
         @('RunBinding.mqh',(Join-Path $experts 'RunBinding.mqh')))) {
         $compiledInputs[$pair[0]]=Artifact $pair[1]
     }
     foreach ($item in $nativeHeaders) {
         $name=$item.FullName.Substring($workspace.Length+1).Replace('\','/')
-        $compiledInputs[$name]=Artifact (Join-Path $experts $item.Name)
+        $relative=if ($name.StartsWith('mt5/Include/AZ03/')) { $name.Substring(17) } else { $name.Substring(15) }
+        $compiledInputs[$name]=Artifact (Join-Path $experts $relative)
     }
     function Compile([string]$Source,[string]$Log) {
         $script:ownedEditor=Start-Process -FilePath (Join-Path $build 'MetaEditor64.exe') `
@@ -279,14 +287,27 @@ try {
         }
     }
     Compile $source $compileLog
+    if ($Suite -eq 'services') {
+        foreach ($item in @(Get-ChildItem -LiteralPath (Join-Path $workspace 'mt5/Include/AZ03') -Filter '*.mqh' -File -Recurse)) {
+            $relative=$item.FullName.Substring((Join-Path $workspace 'mt5/Include/AZ03').Length+1)
+            $target=Join-Path (Join-Path $build 'MQL5/Include/AZ03') $relative
+            New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force|Out-Null
+            Copy-Item -LiteralPath $item.FullName -Destination $target
+            $compiledInputs['service-include/'+$relative.Replace('\','/')]=Artifact $target
+        }
+        $serviceCompileLog=Join-Path $run 'service-compile.log'
+        Compile $serviceSource $serviceCompileLog
+    }
     if ($Suite -eq 'controller') {
         # Actual production EA compile only; never deployed, attached or run.
         $eaIncludes=Join-Path $build 'MQL5\Include\AZ03'
         New-Item -ItemType Directory -Path $eaIncludes -Force|Out-Null
-        foreach ($item in @(Get-ChildItem -LiteralPath (Join-Path $workspace 'mt5/Include/AZ03') -Filter '*.mqh' -File)) {
-            $target=Join-Path $eaIncludes $item.Name
+        foreach ($item in @(Get-ChildItem -LiteralPath (Join-Path $workspace 'mt5/Include/AZ03') -Filter '*.mqh' -File -Recurse)) {
+            $relative=$item.FullName.Substring((Join-Path $workspace 'mt5/Include/AZ03').Length+1)
+            $target=Join-Path $eaIncludes $relative
+            New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force|Out-Null
             Copy-Item -LiteralPath $item.FullName -Destination $target
-            $compiledInputs['ea-include/'+$item.Name]=Artifact $target
+            $compiledInputs['ea-include/'+$relative.Replace('\','/')]=Artifact $target
         }
         $closure=($sourceHashes.Keys|Sort-Object|ForEach-Object { $_+'='+$sourceHashes[$_] }) -join "`n"
         $eaClosure=Join-Path $run 'ea-source-closure.txt'
@@ -415,7 +436,7 @@ ShutdownTerminal=1
     Copy-Item -LiteralPath $journal[0].FullName -Destination $journalSnapshot
     $replayArtifacts=Retain-Replay
     $stateArtifacts=@{}
-    if ($Suite -in @('state','execution','execution_tester','management','controller')) {
+    if ($Suite -in @('state','execution','execution_tester','management','controller','services')) {
         $stateDirectory=Join-Path $run 'state'
         New-Item -ItemType Directory -Path $stateDirectory|Out-Null
         foreach ($file in @(Get-ChildItem -LiteralPath $common -Recurse -File)) {
@@ -447,6 +468,10 @@ ShutdownTerminal=1
     if ($Suite -eq 'replay') { $summaryPath=$replayArtifacts['native_summary.json'].path }
     $artifacts=@{summary=(Artifact $summaryPath); journal=(Artifact $journalSnapshot)
         compile_log=(Artifact $compileLog); binary=(Artifact $binary)}
+    if ($Suite -eq 'services') {
+        $artifacts['service_compile_log']=Artifact $serviceCompileLog
+        $artifacts['service_binary']=Artifact ([IO.Path]::ChangeExtension($serviceSource,'ex5'))
+    }
     $artifacts['terminal_binary']=Artifact $runtimeSnapshot
     $artifacts['compiler_binary']=Artifact (Join-Path $build 'MetaEditor64.exe')
     if ($Suite -eq 'controller') {
@@ -476,7 +501,7 @@ ShutdownTerminal=1
     $evidence['evaluation_data_roots']=$evaluationRoots
     $evidence['invoked_private_terminal_pids']=$invokedPids
     $evidence['remaining_private_agent_count']=$remainingAgents.Count
-    if ($Suite -in @('execution','execution_tester','management','controller')) { $evidence['execution_artifacts']=$stateArtifacts }
+    if ($Suite -in @('execution','execution_tester','management','controller','services')) { $evidence['execution_artifacts']=$stateArtifacts }
     if ($ExecutionTestTrading) {
         $evidence['execution_mode']='custom-real-ticks-v1'; $evidence['tick_model']=4; $evidence['custom_symbol']=$testSymbol
         $evidence['execution_manifest']=Artifact (Join-Path $stateDirectory 'execution-capability.txt')

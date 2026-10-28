@@ -90,10 +90,11 @@ def native_suites(workspace=None):
 
 def native_sources(workspace):
     root = Path(workspace)
-    return {"mt5/Experts/AZ03Harness.mq5", "mt5/Experts/AZ03.mq5", "mt5/Tests/AZ03/suites.json",
+    return {"mt5/Experts/AZ03Harness.mq5", "mt5/Experts/AZ03.mq5",
+            "mt5/Services/AZ03Network.mq5", "mt5/Tests/AZ03/suites.json",
             "scripts/test_az03_mql5.ps1", "scripts/StateLockHelper.ps1"} | {
         p.relative_to(root).as_posix() for directory in ("mt5/Include/AZ03", "mt5/Tests/AZ03")
-        for p in (root / directory).glob("*.mqh")}
+        for p in (root / directory).rglob("*.mqh")}
 
 
 def _compile_closure(log, compiled_inputs, required):
@@ -128,7 +129,8 @@ def validate_ea_compile(evidence, sources):
         return False
     for name in sources:
         if name.startswith("mt5/Include/AZ03/"):
-            if inputs["ea-include/" + Path(name).name]["sha256"] != evidence["source_hashes"][name]:
+            key = "ea-include/" + name.removeprefix("mt5/Include/AZ03/")
+            if inputs[key]["sha256"] != evidence["source_hashes"][name]:
                 return False
     raw = Path(artifacts["ea_compile_log"]["path"]).read_bytes()
     log = raw.decode("utf-16") if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else raw.decode()
@@ -137,6 +139,29 @@ def validate_ea_compile(evidence, sources):
     ea_inputs = {k: v for k, v in inputs.items() if k.startswith("ea-")}
     return _compile_closure(log, ea_inputs, {"ea-build-header", "ea-include/Controller.mqh",
                                            "ea-include/Broker.mqh", "ea-include/Execution.mqh"})
+
+
+def validate_service_compile(evidence):
+    """Actual standalone service build, independently bound from the harness."""
+    artifacts, inputs = evidence["artifacts"], evidence["compiled_inputs"]
+    if not {"service_compile_log", "service_binary"} <= artifacts.keys():
+        return False
+    includes = {name: item for name, item in inputs.items() if name.startswith("service-include/")}
+    for name, item in includes.items():
+        source = "mt5/Include/AZ03/" + name.removeprefix("service-include/")
+        if item["sha256"] != evidence["source_hashes"][source]:
+            return False
+    raw = Path(artifacts["service_compile_log"]["path"]).read_bytes()
+    log = raw.decode("utf-16") if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else raw.decode()
+    needed = {"service-include/Services/Transport.mqh", "service-include/Services/Credentials.mqh",
+              "service-include/Services/Loop.mqh", "service-include/Types.mqh"}
+    if "Result: 0 errors, 0 warnings" not in log or not _compile_closure(log, includes, needed):
+        return False
+    for path in re.findall(r"information: including (.+)", log):
+        text = Path(path.strip()).read_text(encoding="utf-8-sig")
+        if re.search(r"\b(OrderSend|OrderSendAsync|CAZBroker|CAZExecution)\b", text):
+            return False
+    return True
 
 
 def validate_native_summary(summary: dict, nonce: str, *, expected_failures: int = 0,
@@ -204,9 +229,12 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
         permitted = native_inputs | {"RunBinding.mqh"}
         if evidence.get("private_demo"):
             permitted |= {"bootstrap-source", "bootstrap-assert", "bootstrap-binding"}
+        if suite == "services":
+            permitted |= {"service-include/" + name.removeprefix("mt5/Include/AZ03/")
+                          for name in sources if name.startswith("mt5/Include/AZ03/")}
         if suite == "controller":
             permitted |= {"ea-build-header"} | {
-                "ea-include/" + Path(name).name for name in sources
+                "ea-include/" + name.removeprefix("mt5/Include/AZ03/") for name in sources
                 if name.startswith("mt5/Include/AZ03/")}
         if set(evidence["compiled_inputs"]) != permitted:
             return {"accepted": False}
@@ -241,6 +269,8 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
         if ("#define AZ03_MANAGEMENT_SUITE" in header.splitlines()) != (suite == "management"):
             return {"accepted": False}
         if ("#define AZ03_CONTROLLER_SUITE" in header.splitlines()) != (suite == "controller"):
+            return {"accepted": False}
+        if ("#define AZ03_SERVICES_SUITE" in header.splitlines()) != (suite == "services"):
             return {"accepted": False}
         tester_lane = suite == "execution_tester"
         if ("#define AZ03_EXECUTION_TESTER" in header.splitlines()) != tester_lane:
@@ -282,6 +312,15 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
         required |= {name for name in native_inputs if name.endswith(".mqh")}
         if not _compile_closure(compile_text, evidence["compiled_inputs"], required):
             return {"accepted": False}
+        if suite == "services":
+            if not validate_service_compile(evidence):
+                return {"accepted": False}
+            cases = summary["cases"]
+            expected_hex = "5669E1BB8774204E616D3A20424520C491C3A3206BC3AD636820686FE1BAA174"
+            if (cases["utf8_transport"]["body_hex"] != expected_hex
+                    or cases["wrong_binding_credentials"]["loaded"] is not False
+                    or cases["service_transport"]["passed"] is not True):
+                return {"accepted": False}
         if suite == "controller":
             if not validate_ea_compile(evidence, sources):
                 return {"accepted": False}
