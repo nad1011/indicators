@@ -1,12 +1,4 @@
-"""Task 15 CLI: verify a native release certificate from JSON inputs.
-
-Usage: python scripts/verify_az03_native_release.py --manifest M
-       --results R --observation O
-Exit codes: 0 passed, 2 pending, 1 failed. This script never
-mutates an account, configuration or EA mode and never activates
-Live; a passed certificate only permits explicit user activation
-in MT5.
-"""
+"""Read-only release evidence CLI. Exit codes: 0 passed, 2 pending, 1 failed."""
 
 import argparse
 import json
@@ -15,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from az03_native.certificate import certify
+from az03_native.certificate import certify, read_json
 
 
 def main():
@@ -24,10 +16,33 @@ def main():
     parser.add_argument("--results", required=True)
     parser.add_argument("--observation", required=True)
     args = parser.parse_args()
-    manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
-    results = json.loads(Path(args.results).read_text(encoding="utf-8"))
-    observation = json.loads(Path(args.observation).read_text(encoding="utf-8"))
-    certificate = certify(manifest, results, observation)
+    inputs = []
+    for name, expected, shape in (
+        ("manifest", dict, "an object"),
+        ("results", list, "an array"),
+        ("observation", dict, "an object"),
+    ):
+        try:
+            value = read_json(getattr(args, name))
+        except json.JSONDecodeError:
+            print(name + ": invalid JSON", file=sys.stderr)
+            return 1
+        except (OSError, UnicodeError):
+            print(name + ": cannot read UTF-8 JSON file", file=sys.stderr)
+            return 1
+        except (ValueError, RecursionError) as error:
+            print(
+                name
+                + ": "
+                + (str(error) if isinstance(error, ValueError) else "JSON nesting limit"),
+                file=sys.stderr,
+            )
+            return 1
+        if not isinstance(value, expected):
+            print(name + " must be " + shape, file=sys.stderr)
+            return 1
+        inputs.append(value)
+    certificate = certify(*inputs)
     print(json.dumps(certificate, indent=2))
     return {"passed": 0, "pending": 2, "failed": 1}[certificate["status"]]
 

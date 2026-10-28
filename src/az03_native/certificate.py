@@ -1,64 +1,691 @@
-"""Task 15: native release certificate (read-only, never mutating).
+"""Fail-closed, read-only verification of retained AZ03 release evidence.
 
-``certify(manifest, results, observation)`` returns
-``passed`` / ``pending`` / ``failed`` plus blockers, artifact
-bindings and ``live_activation_allowed``. It cannot mutate any
-account, configuration or EA mode, and it never activates Live:
-a ``passed`` certificate only *permits* the user to activate Live
-explicitly in MT5. Missing native report, wrong binary hash,
-unresolved parity mismatch, stale calendar/time proof, no
-observed rollover, no accepted setup, synthetic-only rollover,
-or a restart gap all yield ``live_activation_allowed=False``.
+Release v1 deliberately has no forward-observation acceptance adapter. The
+current native producer has no auditable continuous server-day coverage proof.
+An absent producer is pending; caller-authored summary flags are failed input.
+This verifier cannot activate an EA and never executes a runner or an account API.
 """
 
-import copy
+import hashlib
+import json
+import math
+import re
+import xml.etree.ElementTree as ET
+from datetime import UTC, datetime
+from decimal import Decimal
+from itertools import zip_longest
+from pathlib import Path
 
-REQUIRED_OBSERVATION_DAYS = 2
+from az03_native.compare import _difference, _rows, compare_journals, load_json, verify_files
+from az03_native.fixtures import native_sources, native_suites, validate_native_evidence
+
+SCHEMA = "az03-release-v1"
+REFERENCE_HASH = "84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a"
+# Minimum counts prevent a changed registry from silently weakening accepted gates.
+MINIMUM_CASES = {
+    "smoke": 1,
+    "smoke-red": 1,
+    "contracts": 93,
+    "feed": 72,
+    "h1": 118,
+    "ifvg": 253,
+    "strategy": 578,
+    "order_block": 431,
+    "state": 75,
+    "risk": 110,
+    "replay": 13,
+    "execution": 197,
+    "execution_tester": 64,
+    "controller": 165,
+    "management": 403,
+    "services": 115,
+}
+BROWSER_SOURCES = {
+    "src/az03_native/monitor_web.py",
+    "src/az03_native/ui/monitor.html",
+    "src/az03_native/monitor_service.py",
+    "src/az03_native/telemetry.py",
+    "tests/test_az03_native_monitor_browser.py",
+}
+SPEC_GATES = {
+    "1": ("sources", "reference", "parity", "final_review"),
+    "2": ("parity", "monitor_native_integration"),
+    "3": ("binary", "isolation", "native:services", "browser", "monitor_native_integration"),
+    "4": ("native:controller", "native:execution", "observation"),
+    "5": (
+        "reference",
+        "native:contracts",
+        "native:feed",
+        "native:h1",
+        "native:ifvg",
+        "native:strategy",
+        "native:order_block",
+        "native:state",
+        "parity",
+    ),
+    "6": ("native:risk", "native:execution", "native:execution_tester"),
+    "7": (
+        "native:feed",
+        "native:execution",
+        "native:services",
+        "current_time_calendar",
+        "observation",
+    ),
+    "8": ("native:management", "parity"),
+    "9": ("native:state", "native:execution", "native:management", "isolation"),
+    "10": ("browser", "monitor_native_integration", "native:controller", "native:services"),
+    "11": (
+        "sources",
+        "binary",
+        "parity",
+        "browser",
+        "native:services",
+        "observation",
+        "final_review",
+    ),
+    "12": ("native:migration", "migration_audit", "launcher", "observation"),
+}
+UNIMPLEMENTED = {
+    "native:migration": "native migration suite/validator is not implemented",
+    "migration_audit": "bound audited migration/cutover producer is not implemented",
+    "launcher": "retained validated launcher/handoff evidence adapter is not implemented",
+    "monitor_native_integration": "native-producer/browser integration evidence is missing",
+    "current_time_calendar": "fresh bound broker clock/calendar evidence adapter "
+    "is not implemented",
+    "final_review": "independent final review acceptance adapter is not implemented",
+    "observation": "bound continuous Observe producer is not implemented; need two complete "
+    "server trading days, real rollover and accepted setup",
+}
+MALFORMED = (
+    OSError,
+    ValueError,
+    TypeError,
+    KeyError,
+    AttributeError,
+    IndexError,
+    OverflowError,
+    UnicodeError,
+    RecursionError,
+)
+
+
+def _object(value, name):
+    if not isinstance(value, dict):
+        raise ValueError(name + " must be an object")
+    return value
+
+
+def read_json(path):
+    """Strict JSON loader shared with the CLI (duplicates/nonfinite are errors)."""
+
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate JSON key: " + key)
+            result[key] = value
+        return result
+
+    def finite(value):
+        raise ValueError("nonfinite JSON value: " + value)
+
+    def number(value):
+        result = float(value)
+        if not math.isfinite(result):
+            finite(value)
+        return result
+
+    if str(path).startswith(("\\\\", "//")):
+        raise ValueError("network paths are forbidden")
+    return json.loads(
+        _path(str(Path(path).absolute())).read_text(encoding="utf-8-sig"),
+        object_pairs_hook=unique,
+        parse_constant=finite,
+        parse_float=number,
+    )
+
+
+def _digest(value):
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def _path(value):
+    if not isinstance(value, str) or not value or "\x00" in value:
+        raise ValueError("artifact path must be a local absolute path")
+    path = Path(value)
+    if not path.is_absolute() or value.startswith(("\\\\", "//")):
+        raise ValueError("artifact path must be a local absolute path")
+    for item in (path, *path.parents):
+        if item.is_symlink() or (
+            item.exists() and getattr(item.lstat(), "st_file_attributes", 0) & 0x400
+        ):
+            raise ValueError("reparse/symlink artifact path")
+    return path
+
+
+def _artifact(value):
+    _object(value, "artifact")
+    if set(value) != {"path", "sha256", "size"} or not _digest(value.get("sha256")):
+        raise ValueError("artifact requires path, sha256 and size")
+    if type(value["size"]) is not int or value["size"] < 0:
+        raise ValueError("artifact size must be a nonnegative integer")
+    path = _path(value["path"])
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if path.stat().st_size != value["size"] or digest != value["sha256"]:
+        raise ValueError("artifact hash/size mismatch")
+    return path
+
+
+def _stamp(value):
+    if not isinstance(value, str):
+        raise ValueError("timestamp must be an explicit UTC string")
+    stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if stamp.utcoffset() is None or stamp.utcoffset().total_seconds() != 0:
+        raise ValueError("timestamp must be explicit UTC")
+    if stamp > datetime.now(UTC):
+        raise ValueError("timestamp is in the future")
+    return stamp
+
+
+def _sources(manifest):
+    if manifest.get("schema") != SCHEMA:
+        raise ValueError("unsupported release manifest schema")
+    root = _path(manifest["workspace"])
+    files = _object(manifest["files"], "source inventory")
+    if set(files) != native_sources(root):
+        raise ValueError("source inventory is not the complete current native closure")
+    for name, digest in files.items():
+        path = _path(str(root / name))
+        if not _digest(digest) or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError("source hash mismatch: " + name)
+    closure = "\n".join(name + "=" + files[name] for name in sorted(files, key=str.casefold))
+    if hashlib.sha256(closure.encode()).hexdigest() != manifest["build_hash"]:
+        raise ValueError("build hash does not bind current source closure")
+    floor = _stamp(manifest["not_before_utc"])
+    binding = _object(manifest["binding"], "account binding")
+    if (
+        set(binding) != {"login", "server", "symbol", "currency"}
+        or not all(isinstance(v, str) and v.strip() for v in binding.values())
+        or not binding["login"].isascii()
+        or not binding["login"].isdigit()
+    ):
+        raise ValueError("incomplete typed account binding")
+    registry = _object(read_json(root / "mt5/Tests/AZ03/suites.json"), "native suite registry")
+    if not MINIMUM_CASES.keys() <= registry.keys():
+        raise ValueError("required native suites missing from registry")
+    for name, spec in registry.items():
+        _object(spec, "native suite")
+        if (
+            not isinstance(name, str)
+            or not re.fullmatch(r"[a-z][a-z0-9_]*(?:-red)?", name)
+            or type(spec.get("case_count")) is not int
+            or spec["case_count"] < MINIMUM_CASES.get(name, 1)
+            or type(spec.get("expected_failures")) is not int
+            or spec["expected_failures"] != int(name == "smoke-red")
+        ):
+            raise ValueError("invalid/downgraded native suite registry")
+    return root, floor, registry
+
+
+def _reference(manifest):
+    path = _artifact(manifest["reference_manifest"])
+    if (
+        manifest["reference_hash"] != REFERENCE_HASH
+        or manifest["reference_manifest"]["sha256"] != REFERENCE_HASH
+    ):
+        raise ValueError("reference is not the approved frozen source")
+    config = _object(read_json(path), "frozen reference")
+    files = _object(config["files"], "frozen reference files")
+    if not files or not set(config["loaded_project_files"]) <= files.keys():
+        raise ValueError("incomplete frozen reference import closure")
+    for name in files:
+        _path(str(path.parent / "bytes" / name))
+    verify_files({"files": files}, path.parent / "bytes")
+    return {"manifest": dict(manifest["reference_manifest"]), "files": len(files)}
+
+
+def _native(record, root, floor, manifest):
+    if set(record) != {"kind", "suite", "nonce", "provenance"}:
+        raise ValueError("native record requires suite, nonce and provenance artifact")
+    suite, nonce = record["suite"], record["nonce"]
+    if not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", nonce):
+        raise ValueError("invalid invocation nonce")
+    path = _artifact(record["provenance"])
+    evidence = _object(read_json(path), "native provenance")
+    _stamp(evidence["started_utc"])
+    if evidence.get("accepted") is False:
+        raise ValueError("native provenance was explicitly rejected")
+    if any(type(evidence.get(key)) is not int for key in ("compile_errors", "compile_warnings")):
+        raise ValueError("native compile counts must be integers")
+    if {"protected_before", "protected_after"} & evidence.keys() and (
+        not _digest(evidence.get("protected_before"))
+        or evidence.get("protected_before") != evidence.get("protected_after")
+    ):
+        raise ValueError("native protected-root guard is incomplete or contradictory")
+    for group in (
+        "artifacts",
+        "compiled_inputs",
+        "input_pack",
+        "execution_artifacts",
+        "state_artifacts",
+        "replay_artifacts",
+    ):
+        if group in evidence and evidence[group] is not None:
+            for item in _object(evidence[group], "retained native artifact group").values():
+                _object(item, "retained native artifact")
+                _path(item["path"])
+                if not _digest(item["sha256"]):
+                    raise ValueError("invalid retained native artifact hash")
+    rejected = path.parent / "rejected.json"
+    if rejected.exists() and suite != "smoke-red":
+        raise ValueError("retained runner rejection exists")
+    if evidence["source_hashes"] != manifest["files"]:
+        raise ValueError("native run used a different source closure")
+    # The runner validator hashes actual compiled files, logs, summaries, toolchain,
+    # protected state and suite-specific execution/replay artifacts. No booleans
+    # supplied by the certificate caller substitute for this verification.
+    if not validate_native_evidence(
+        evidence, root, suite=suite, invocation_nonce=nonce, not_before=floor
+    )["accepted"]:
+        raise ValueError("retained native provenance was not accepted")
+    summary = _object(read_json(evidence["artifacts"]["summary"]["path"]), "native summary")
+    if any(type(summary.get(name)) is not int for name in ("case_count", "failed")):
+        raise ValueError("native summary counts must be integers")
+    return evidence
+
+
+def _browser(record, root):
+    if set(record) != {"kind", "report", "source_hashes"}:
+        raise ValueError("browser record requires retained JUnit and source hashes")
+    sources = _object(record["source_hashes"], "browser source hashes")
+    if set(sources) != BROWSER_SOURCES:
+        raise ValueError("incomplete browser source closure")
+    for name, digest in sources.items():
+        if (
+            not _digest(digest)
+            or hashlib.sha256(_path(str(root / name)).read_bytes()).hexdigest() != digest
+        ):
+            raise ValueError("browser source hash mismatch: " + name)
+    raw = _artifact(record["report"]).read_bytes()
+    declarations = raw.replace(b"\x00", b"").upper()
+    if b"<!DOCTYPE" in declarations or b"<!ENTITY" in declarations:
+        raise ValueError("DTD/entities are forbidden in JUnit")
+    try:
+        tree = ET.fromstring(raw)
+    except ET.ParseError as error:
+        raise ValueError("invalid JUnit XML") from error
+    if tree.tag not in ("testsuites", "testsuite"):
+        raise ValueError("invalid JUnit root")
+    suites = [tree] if tree.tag == "testsuite" else list(tree)
+    names = set()
+    for suite in suites:
+        cases = list(suite.findall("testcase"))
+        if (
+            suite.tag != "testsuite"
+            or not cases
+            or int(suite.attrib["tests"]) != len(cases)
+            or any(int(suite.attrib[key]) != 0 for key in ("failures", "errors", "skipped"))
+        ):
+            raise ValueError("incomplete/failed/skipped JUnit suite")
+        for case in cases:
+            if any(case.find(key) is not None for key in ("failure", "error", "skipped")):
+                raise ValueError("failed/skipped browser case")
+            identity = (case.attrib["classname"], case.attrib["name"])
+            if identity in names:
+                raise ValueError("duplicate browser case")
+            names.add(identity)
+    for width in (1280, 390):
+        required = (
+            "test_real_browser_readonly_monitor_csp_positions_filters_and_blockers["
+            + str(width)
+            + "]"
+        )
+        if not any(
+            cls.split(".")[-1] == "test_az03_native_monitor_browser" and name == required
+            for cls, name in names
+        ):
+            raise ValueError("missing real desktop/mobile browser case")
+    return {"report": dict(record["report"]), "source_hashes": dict(sources), "cases": len(names)}
+
+
+def _trace_pair(reference, native, config):
+    tolerances = {
+        key: Decimal(value) for key, value in config.get("raw_float_tolerances", {}).items()
+    }
+    for left, right in zip_longest(_rows(reference, config), _rows(native, config, native=True)):
+        if left is None or right is None or _difference(left, right, tolerances):
+            raise ValueError("synthetic replay mismatch/incomplete trace")
+
+
+def _comparison(record):
+    if set(record) != {"kind", "manifest"}:
+        raise ValueError("parity record requires a retained comparison manifest")
+    path = _artifact(record["manifest"])
+    config = _object(load_json(path.read_text(encoding="utf-8-sig")), "comparison manifest")
+    if config.get("version") != "az03-replay-v1":
+        raise ValueError("unsupported comparison schema")
+    root = path.parent
+    from az03_native.replay_pack import QUALITY, SOURCE, STAGE_FIELDS
+
+    files = _object(config["files"], "comparison file inventory")
+    if (
+        not files
+        or config["stage_fields"] != STAGE_FIELDS
+        or type(config["closes"]) is not int
+        or config["closes"] != 129092
+        or type(config["h1_consumed"]) is not int
+        or config["h1_consumed"] != 10887
+        or config["quality_counts"] != {"M5": 40, "H1": 958}
+        or config["checkpoints"] != [200, 64546, 120000]
+        or not isinstance(config["native_nonce"], str)
+        or not re.fullmatch(r"[0-9a-f]{32}", config["native_nonce"])
+        or not _digest(config["input_manifest_sha256"])
+        or not isinstance(config["restarts"], list)
+    ):
+        raise ValueError("incomplete approved replay scope/stage/quality/count binding")
+    binding = _object(config["binding"], "replay input binding")
+    if (
+        binding["source_sha256"] != SOURCE
+        or binding["quality_archive_sha256"] != QUALITY
+        or binding["frozen_manifest_sha256"] != REFERENCE_HASH
+        or binding["clock_certified"] is not False
+    ):
+        raise ValueError("comparison source/quality/reference/clock claim mismatch")
+    required = {
+        "reference.jsonl",
+        "replay-baseline.jsonl",
+        "input-manifest.json",
+        "synthetic/synthetic-observation.json",
+        "replay-timing.json",
+    }
+    if not required <= files.keys():
+        raise ValueError("incomplete retained comparison inventory")
+    for name in files:
+        _path(str(root / name))
+    verify_files(config, root)
+    return path, config
+
+
+def _parity(record, evidence):
+    path, config = _comparison(record)
+    root = path.parent
+    if (
+        config["native_nonce"] != evidence["nonce"]
+        or config["input_manifest_sha256"] != evidence["input_pack"]["manifest.json"]["sha256"]
+        or config["binding"]["frozen_manifest_sha256"] != REFERENCE_HASH
+    ):
+        raise ValueError("replay provenance/input/reference binding mismatch")
+    for name, item in evidence["input_pack"].items():
+        copied = "input-manifest.json" if name == "manifest.json" else name
+        if config["files"][copied]["sha256"] != item["sha256"]:
+            raise ValueError("replay input pack is not retained losslessly")
+    for name, item in evidence["replay_artifacts"].items():
+        if config["files"][name]["sha256"] != item["sha256"]:
+            raise ValueError("comparison trace differs from retained native runner")
+    if (
+        config["closes"] != 129092
+        or config["h1_consumed"] != 10887
+        or config["quality_counts"] != {"M5": 40, "H1": 958}
+        or config["checkpoints"] != [200, 64546, 120000]
+    ):
+        raise ValueError("comparison does not cover the entire approved recent input window")
+    expected_restarts = [{"path": "replay-incremental.jsonl", "next_sequence": 0}] + [
+        {"path": f"replay-restored-{point}.jsonl", "next_sequence": point}
+        for point in config["checkpoints"]
+    ]
+    if config["restarts"] != expected_restarts:
+        raise ValueError("missing batch/incremental/restart comparison")
+    result = compare_journals(root / "reference.jsonl", root / "replay-baseline.jsonl", path)
+    if result["passed"] is not True:
+        raise ValueError("unresolved parity mismatch: " + result.get("error", "incomplete replay"))
+    synthetic = _object(read_json(root / "synthetic/synthetic-observation.json"), "synthetic cases")
+    from az03_native.strategy_vectors import input_cases
+
+    if set(synthetic["cases"]) != set(input_cases()):
+        raise ValueError("incomplete declared synthetic replay matrix")
+    for name, case in synthetic["cases"].items():
+        reference = root / "synthetic" / (name + ".jsonl")
+        with reference.open(encoding="utf-8-sig") as stream:
+            footer = None
+            for line in stream:
+                footer = load_json(line)
+        local = {
+            **config,
+            "binding": {},
+            "closes": case["closes"],
+            "h1_consumed": footer["h1_consumed"],
+        }
+        _trace_pair(reference, root / f"replay-synthetic-{name}-baseline.jsonl", local)
+        _trace_pair(reference, root / f"replay-synthetic-{name}-restored.jsonl", local)
+    timing = _object(read_json(root / "replay-timing.json"), "replay timing")
+    if (
+        type(timing["count"]) is not int
+        or timing["count"] != config["closes"]
+        or type(timing["eligible_setups"]) is not int
+        or timing["eligible_setups"] <= 0
+        or any(
+            type(timing[key]) not in (int, float) or not 0 <= timing[key] <= 15000000
+            for key in ("eligible_max_delay_us", "step_max_us")
+        )
+    ):
+        raise ValueError("native processing timing gate failed")
+    return {
+        "manifest": dict(record["manifest"]),
+        "compared_closes": result["compared_closes"],
+        "synthetic_cases": len(synthetic["cases"]),
+        "input_binding": dict(config["binding"]),
+    }
 
 
 def certify(manifest, results, observation):
-    """Pure function: inputs are deep-copied, never written."""
-    manifest = copy.deepcopy(manifest or {})
-    results = copy.deepcopy(results or {})
-    observation = copy.deepcopy(observation or {})
-    blockers = []
-    bindings = {
-        "build_hash": manifest.get("build_hash"),
-        "reference_hash": manifest.get("reference_hash"),
-        "binary_hash": manifest.get("binary_hash"),
-        "files": manifest.get("files", {}),
+    """Verify retained artifacts only; missing gates stay pending, contradictions fail.
+
+    ``results`` is an array of typed records, not the old truthy summary object.
+    No observation acceptance adapter exists yet; release v1 therefore cannot
+    return permission to activate Live. See the Task15 interface report.
+    """
+    coverage = {
+        name: {"status": "pending", "reasons": [reason]}
+        for name, reason in {
+            **{f"native:{suite}": "missing retained native report" for suite in MINIMUM_CASES},
+            "sources": "missing release manifest",
+            "reference": "missing frozen reference artifact",
+            "binary": "missing retained EA binary",
+            "parity": "missing native differential replay",
+            "browser": "missing retained desktop/mobile browser JUnit",
+            "isolation": "missing complete isolated toolchain/protected-root proof",
+            **UNIMPLEMENTED,
+        }.items()
     }
-    if not results.get("native_report"):
-        blockers.append("missing native report")
-    if results.get("binary_hash") != manifest.get("binary_hash"):
-        blockers.append("binary hash mismatch")
-    if results.get("parity_mismatches"):
-        blockers.append("unresolved parity mismatch")
-    if results.get("calendar_time_proof_stale"):
-        blockers.append("stale calendar/time proof")
-    if observation.get("synthetic_rollover_only"):
-        blockers.append("synthetic rollover alone does not count")
-    if observation.get("restart_gaps"):
-        blockers.append("restart gap cannot count as continuous coverage")
-    pending = []
-    days = observation.get("complete_server_trading_days", 0)
-    if days < REQUIRED_OBSERVATION_DAYS:
-        pending.append(f"only {days} complete server trading day(s); need 2")
-    if not observation.get("rollover_observed"):
-        pending.append("no observed rollover")
-    if not observation.get("accepted_setup_observed"):
-        pending.append("no accepted setup observed")
-    if blockers:
-        status = "failed"
-    elif pending:
-        status = "pending"
-    else:
-        status = "passed"
+    bindings = {"native_runs": {}}
+
+    def fail(gate, reason):
+        coverage[gate] = {"status": "failed", "reasons": [str(reason)]}
+
+    def passed(gate):
+        if coverage.get(gate, {}).get("status") != "failed":
+            coverage[gate] = {"status": "passed", "reasons": []}
+
+    root = floor = None
+    registry = MINIMUM_CASES
+    if not isinstance(manifest, dict):
+        fail("sources", "manifest must be an object")
+        manifest = {}
+    elif manifest:
+        try:
+            root, floor, registry = _sources(manifest)
+            bindings.update(
+                build_hash=manifest["build_hash"],
+                files=dict(manifest["files"]),
+                binding=dict(manifest["binding"]),
+            )
+            passed("sources")
+        except MALFORMED as error:
+            fail("sources", "invalid release manifest: " + str(error))
+    for suite in registry:
+        coverage.setdefault(
+            "native:" + suite, {"status": "pending", "reasons": ["missing retained native report"]}
+        )
+    if "reference_manifest" in manifest:
+        try:
+            bindings["reference"] = _reference(manifest)
+            passed("reference")
+        except MALFORMED as error:
+            fail("reference", "invalid frozen reference: " + str(error))
+    if "binary" in manifest:
+        try:
+            _artifact(manifest["binary"])
+            if manifest["binary_hash"] != manifest["binary"]["sha256"]:
+                raise ValueError("binary hash mismatch")
+            bindings["binary"] = dict(manifest["binary"])
+            coverage["binary"]["reasons"] = ["EA binary lacks accepted controller-build provenance"]
+        except MALFORMED as error:
+            fail("binary", "invalid EA binary: " + str(error))
+    if not isinstance(results, list):
+        fail("results", "results must be an array")
+        results = []
+    accepted, nonces, seen = {}, set(), set()
+    parity = None
+    for index, record in enumerate(results):
+        gate = "result:" + str(index)
+        try:
+            _object(record, "result")
+            kind = record.get("kind")
+            if kind == "native":
+                suite = record["suite"]
+                if not isinstance(suite, str) or suite not in registry:
+                    raise ValueError("unregistered native suite")
+                if suite not in MINIMUM_CASES:
+                    raise ValueError("native suite has no release coverage adapter")
+                gate = "native:" + suite
+                nonce = record["nonce"]
+                if gate in seen or not isinstance(nonce, str) or nonce in nonces:
+                    raise ValueError("duplicate native suite/invocation nonce")
+                seen.add(gate)
+                nonces.add(nonce)
+                if root is None:
+                    raise ValueError("native provenance requires a valid release source manifest")
+                evidence = _native(record, root, floor, manifest)
+                accepted[suite] = evidence
+                bindings["native_runs"][suite] = {
+                    "nonce": nonce,
+                    "provenance": dict(record["provenance"]),
+                    "case_count": native_suites(root)[suite]["case_count"],
+                }
+                passed(gate)
+            elif kind == "browser_junit":
+                gate = "browser"
+                if gate in seen:
+                    raise ValueError("duplicate browser report")
+                seen.add(gate)
+                if root is None:
+                    raise ValueError("browser report requires a valid release source manifest")
+                bindings["browser"] = _browser(record, root)
+                passed(gate)
+            elif kind == "parity":
+                gate = "parity"
+                if parity is not None or set(record) != {"kind", "manifest"}:
+                    raise ValueError("parity record requires one retained comparison manifest")
+                _comparison(record)
+                parity = record
+            else:
+                raise ValueError("unsupported evidence kind; summary flags are not evidence")
+        except MALFORMED as error:
+            fail(gate, "invalid result: " + str(error))
+    if parity is not None and coverage["parity"]["status"] != "failed":
+        if "replay" not in accepted:
+            coverage["parity"]["reasons"] = [
+                "comparison requires accepted retained native replay provenance"
+            ]
+        else:
+            try:
+                bindings["parity"] = _parity(parity, accepted["replay"])
+                passed("parity")
+            except MALFORMED as error:
+                fail("parity", "invalid replay comparison: " + str(error))
+    if "controller" in accepted and "binary" in bindings:
+        actual = accepted["controller"]["artifacts"]
+        if (
+            actual["ea_binary"]["sha256"] != bindings["binary"]["sha256"]
+            or actual["ea_source_closure"]["sha256"] != manifest["build_hash"]
+            or actual["reference_manifest"]["sha256"] != manifest.get("reference_hash")
+        ):
+            fail("binary", "EA binary/build/reference does not match accepted controller run")
+        elif coverage["binary"]["status"] != "failed":
+            passed("binary")
+    if accepted:
+        isolated = True
+        for evidence in accepted.values():
+            required = (
+                "private_demo",
+                "protected_before",
+                "protected_after",
+                "evaluation_data_roots",
+                "invoked_private_terminal_pids",
+                "remaining_private_agent_count",
+            )
+            if not all(key in evidence for key in required):
+                isolated = False
+            elif (
+                evidence["private_demo"] is not True
+                or not evidence["protected_before"]
+                or evidence["protected_before"] != evidence["protected_after"]
+                or not isinstance(evidence["evaluation_data_roots"], dict)
+                or not evidence["evaluation_data_roots"]
+                or type(evidence["remaining_private_agent_count"]) is not int
+                or evidence["remaining_private_agent_count"] != 0
+                or not isinstance(evidence["invoked_private_terminal_pids"], list)
+                or not evidence["invoked_private_terminal_pids"]
+            ):
+                isolated = False
+                fail("isolation", "native isolation/protected-root proof is contradictory")
+        if isolated:
+            passed("isolation")
+    if not isinstance(observation, dict) or observation:
+        fail(
+            "observation",
+            "unsupported observation evidence; summary counts/flags cannot prove "
+            "continuous same-broker trading days, rollover or accepted setup",
+        )
+    blockers = [
+        reason
+        for row in coverage.values()
+        if row["status"] == "failed"
+        for reason in row["reasons"]
+    ]
+    pending = [
+        gate + ": " + reason
+        for gate, row in coverage.items()
+        if row["status"] == "pending"
+        for reason in row["reasons"]
+    ]
+    spec = {}
+    for section, gates in SPEC_GATES.items():
+        states = [coverage[gate]["status"] for gate in gates]
+        spec[section] = {
+            "status": "failed"
+            if "failed" in states
+            else "pending"
+            if "pending" in states
+            else "passed",
+            "gates": list(gates),
+        }
+    status = "failed" if blockers else "pending" if pending else "passed"
     return {
+        "schema": SCHEMA,
         "status": status,
+        "passed": status == "passed",
+        "pending": status == "pending",
+        "failed": status == "failed",
         "blockers": blockers,
         "pending_reasons": pending,
         "artifact_bindings": bindings,
-        "live_activation_allowed": status == "passed",
-        "observation": observation,
+        "coverage": coverage,
+        "spec_coverage": spec,
+        "live_activation_allowed": False,
+        "limitations": [
+            "Pine/TradingView feed parity is unverified",
+            "historical broker clock and market-data truth are not certified by native replay",
+        ],
     }
