@@ -425,6 +425,14 @@ struct AZEvent
       ticket_basis=""; order_id=""; position_id=""; deal_id=""; reason="";
       setup_id=""; source_id=""; attempt_id=""; proof_basis=""; detail_json=""; }
 };
+// Local notification receipt; remote delivery requires a proven Telegram message ID.
+struct AZDelivery
+{
+   string status,telegram_message_id;
+   int attempts;
+   long next_retry_server;
+   AZDelivery() { status="attempted"; attempts=0; telegram_message_id=""; next_retry_server=0; }
+};
 struct AZEventRecord { long sequence,journal_sequence; AZEvent event; AZEventRecord() { sequence=0; journal_sequence=0; } };
 struct AZLocalConfiguration
 {

@@ -7647,6 +7647,66 @@
         "sha256"
       ],
       "additionalProperties": false
+    },
+    "delivery": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "attempted",
+            "sent",
+            "rejected",
+            "uncertain"
+          ]
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "telegram_message_id": {
+          "type": "string",
+          "pattern": "^(?:[0-9]+)?$(?![\\s\\S])"
+        },
+        "next_retry_server": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "status",
+        "attempts",
+        "telegram_message_id",
+        "next_retry_server"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "sent"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
+          "then": {
+            "properties": {
+              "telegram_message_id": {
+                "type": "string",
+                "pattern": "^[0-9]+$(?![\\s\\S])"
+              },
+              "attempts": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "type": "object"
+          }
+        }
+      ]
     }
   }
 }

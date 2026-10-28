@@ -75,13 +75,23 @@ def test_backoff_capped_and_retry_after_honoured():
     assert backoff_seconds(1) == 1
     assert backoff_seconds(7) == 60
     assert backoff_seconds(2, 30) == 30
-    assert backoff_seconds(2, 999) == 60
+    assert backoff_seconds(2, 999) == 999
 
 
 def test_telegram_ok_result_required_not_http_alone():
     assert telegram_delivery_ok(200, '{"ok":true,"result":{"message_id":1}}')
     assert not telegram_delivery_ok(200, '{"ok":false}')
     assert not telegram_delivery_ok(200, '{"result":{}}')
+    for body in ('{"ok":true}', '{"ok":true,"result":{}}',
+                 '{"ok":true,"result":{"message_id":true}}',
+                 '{"ok":true,"result":{"message_id":"7"}}',
+                 '{"ok":true,"result":{"message_id":1.0}}',
+                 '{"ok":true,"result":{"message_id":0}}',
+                 '{"ok":true,"ok":false,"result":{"message_id":7}}',
+                 '[]'):
+        assert not telegram_delivery_ok(200, body)
+    assert telegram_delivery_ok(
+        200, '{"ok":true,"result":{"message_id":9007199254740993}}')
 
 
 def test_timezone_less_calendar_refused_and_outage_does_not_block_queue():
@@ -191,3 +201,24 @@ def test_provisioner_rejects_invalid_input_without_changing_existing_state(
     assert previous.read_bytes() == b"previous synthetic credentials"
     assert cursor.read_bytes() == b"cursor=17"
     assert not list(home.glob("*.tmp"))
+
+
+def test_shared_delivery_wire_keeps_message_ids_as_strings():
+    """Schema validation only; durable business behavior is asserted natively."""
+    import copy
+    import json
+
+    from az03_native.contracts import SCHEMA, _validate
+
+    schema = json.loads(SCHEMA.read_text())
+    definitions = schema["$defs"]
+    receipt = {"status": "sent", "attempts": 1,
+               "telegram_message_id": "9007199254740993", "next_retry_server": 0}
+    _validate(receipt, definitions["delivery"], definitions, "delivery")
+    for field, value in (("telegram_message_id", 9007199254740993),
+                         ("telegram_message_id", ""), ("attempts", True),
+                         ("status", "http_200"), ("token", "secret")):
+        malformed = copy.deepcopy(receipt)
+        malformed[field] = value
+        with pytest.raises(ValueError):
+            _validate(malformed, definitions["delivery"], definitions, "delivery")

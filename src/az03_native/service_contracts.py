@@ -1,11 +1,8 @@
-"""Offline reference for AZ03 native service contracts (S1-S3).
+"""Offline wire/reference helpers, never native runtime evidence.
 
-This module mirrors the rules in mt5/Include/AZ03/Services/*.mqh so the
-service logic can be verified on a machine without MetaEditor/MT5. It is
-not a second implementation that may drift silently: the MQL files state
-the same rules, and the native `services` suite remains the gated suite
-for a guarded Windows lane. No token, credential or secret is ever
-returned by the public helpers here.
+The legacy in-memory Outbox example does not implement the native disk consumer,
+restart, atomic claim or receipt proof. Only the guarded MQL services suite proves
+native behavior. Calendar/clock references remain S3 placeholders.
 """
 
 import json
@@ -22,9 +19,9 @@ def redact_endpoint(endpoint: str) -> str:
 
 def backoff_seconds(attempts: int, retry_after: int = 0) -> int:
     if retry_after > 0:
-        return min(retry_after, 60)
+        return retry_after
     backoff = 1
-    for _ in range(1, attempts):
+    for _ in range(1, min(attempts, 7)):
         backoff = min(backoff * 2, 60)
     return backoff
 
@@ -54,7 +51,7 @@ def binding_matches(a: dict, b: dict) -> bool:
 
 
 class Outbox:
-    """Durable-queue rules: dedupe, ack, expiry, quarantine."""
+    """Legacy in-memory example; no persistence or native restart evidence."""
 
     def __init__(self):
         self.records = {}
@@ -70,7 +67,7 @@ class Outbox:
         if not event_id:
             raise ValueError("service_outbox_malformed")
         if event_id in self.records:
-            return True  # restart dedupe
+            return True  # same-object duplicate only
         item = dict(
             record, status="pending", attempts=0,
             next_retry_server=record.get("created_server", 0),
@@ -122,12 +119,24 @@ def telegram_text(event_name: str, event_id: str) -> str:
 
 
 def telegram_delivery_ok(http_status: int, body: str) -> bool:
-    """Delivery is proven only by Telegram ok/result, not HTTP 200 alone."""
+    """Wire check: Telegram ok/result and exact positive signed-64 message ID."""
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate JSON key")
+            result[key] = value
+        return result
+
     try:
-        payload = json.loads(body)
-    except ValueError:
+        payload = json.loads(body, object_pairs_hook=unique_object)
+    except (ValueError, TypeError):
         return False
-    return http_status == 200 and payload.get("ok") is True and "result" in payload
+    if (http_status != 200 or type(payload) is not dict
+            or payload.get("ok") is not True or type(payload.get("result")) is not dict):
+        return False
+    message_id = payload["result"].get("message_id")
+    return type(message_id) is int and 0 < message_id <= 9223372036854775807
 
 
 def parse_calendar(body: str, status: int) -> dict:

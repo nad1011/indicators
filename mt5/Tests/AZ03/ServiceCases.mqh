@@ -5,6 +5,7 @@
 #include "Services/Credentials.mqh"
 #include "Services/Telegram.mqh"
 #include "Services/Loop.mqh"
+#include "ServiceDeliveryCases.mqh"
 string AZServiceCases()
 {
    CAZFakeTransport fake; AZHttpReply reply; AZError error;
@@ -69,6 +70,7 @@ string AZServiceCases()
    AZAssert(!AZServiceDecodeResponse(response,"",decoded,error) && decoded.body=="","oversize_rejected_without_truncation");
    ArrayResize(response,1048576);
    AZAssert(AZServiceDecodeResponse(response,"",decoded,error) && StringLen(decoded.body)==1048576,"one_mib_accepted_exactly");
-   return "\"utf8_transport\":{\"body_hex\":\""+hex+"\"},\"wrong_binding_credentials\":{\"loaded\":"+(wrong ? "true" : "false")+"},\"http_failure\":{\"error\":\""+failure_error+"\"},\"service_transport\":{\"passed\":"+(az_failures==0 ? "true" : "false")+"}";
+   string delivery_cases=AZServiceDeliveryCases();
+   return delivery_cases+",\"utf8_transport\":{\"body_hex\":\""+hex+"\"},\"wrong_binding_credentials\":{\"loaded\":"+(wrong ? "true" : "false")+"},\"http_failure\":{\"error\":\""+failure_error+"\"},\"service_transport\":{\"passed\":"+(az_failures==0 ? "true" : "false")+"}";
 }
 #endif
