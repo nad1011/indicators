@@ -348,7 +348,7 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             if (helper["nonce"] != invocation_nonce or helper["helper_refused"] is not True
                     or helper["helper_pid"] != evidence["state_helper_pid"]):
                 return {"accepted": False}
-        if suite in ("execution", "execution_tester", "management", "controller"):
+        if suite in ("execution", "execution_tester", "management", "controller", "services"):
             execution_artifacts = evidence["execution_artifacts"]
             if ("native_summary.json" not in execution_artifacts
                     or evidence["protected_before"] != evidence["protected_after"]):

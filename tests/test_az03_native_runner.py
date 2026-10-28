@@ -82,15 +82,12 @@ def test_runner_rejects_unapproved_private_root_without_starting_it(tmp_path):
     assert "Private demo root is not the authorized isolated root" in result.stderr
 
 
-@pytest.mark.parametrize("suite", ["smoke", "smoke-red"])
-def test_evidence_rejects_self_consistent_stale_and_changed_source(tmp_path, suite):
-    from az03_native.fixtures import validate_native_evidence
-
+def _native_evidence_fixture(tmp_path, suite):
     nonce = "a" * 32
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     now = datetime.now(UTC)
-    from az03_native.fixtures import native_sources
+    from az03_native.fixtures import native_sources, native_suites
 
     sources = sorted(native_sources(ROOT))
     evidence = {"nonce": nonce, "suite": suite, "started_utc": now.isoformat(),
@@ -107,7 +104,8 @@ def test_evidence_rejects_self_consistent_stale_and_changed_source(tmp_path, sui
     for name, content in {
         "summary": json.dumps({"nonce": nonce, "failed": int(suite == "smoke-red"),
             "binding": "AZ03-Test/" + nonce + "/", "execution_context": "tester",
-            "case_count": 1, "cases": {"actual_native_version": 6230}}),
+            "case_count": native_suites(ROOT)[suite]["case_count"],
+            "cases": {"actual_native_version": 6230}}),
         "journal": "AZ03 NATIVE COMPLETE nonce=" + nonce,
         "compile_log": "Result: 0 errors, 0 warnings",
         "binary": "fixture EX5 bytes",
@@ -125,7 +123,8 @@ def test_evidence_rejects_self_consistent_stale_and_changed_source(tmp_path, sui
             "sha256": evidence["source_hashes"][name]}
     header = run / "RunBinding.mqh"
     deliberate = "true" if suite == "smoke-red" else "false"
-    header.write_text(f'#define AZ03_RUN_NONCE "{nonce}"\n'
+    service_header = "#define AZ03_SERVICES_SUITE\n" if suite == "services" else ""
+    header.write_text(service_header + f'#define AZ03_RUN_NONCE "{nonce}"\n'
                       f'#define AZ03_DELIBERATE_FAILURE {deliberate}\n')
     evidence["compiled_inputs"]["RunBinding.mqh"] = {"path": str(header),
         "sha256": hashlib.sha256(header.read_bytes()).hexdigest()}
@@ -135,6 +134,51 @@ def test_evidence_rejects_self_consistent_stale_and_changed_source(tmp_path, sui
         for name, item in evidence["compiled_inputs"].items() if name.endswith(".mqh")))
     evidence["artifacts"]["compile_log"]["sha256"] = hashlib.sha256(
         compile_log.read_bytes()).hexdigest()
+    if suite == "services":
+        def artifact(path):
+            return {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+        summary_path = run / "summary"
+        summary = json.loads(summary_path.read_text())
+        summary["cases"].update({
+            "utf8_transport": {"body_hex":
+                "5669E1BB8774204E616D3A20424520C491C3A3206BC3AD636820686FE1BAA174"},
+            "wrong_binding_credentials": {"loaded": False},
+            "service_transport": {"passed": True},
+        })
+        summary_path.write_text(json.dumps(summary))
+        evidence["artifacts"]["summary"] = artifact(summary_path)
+        evidence["protected_before"] = evidence["protected_after"] = "same-protected-metadata"
+        cursor = run / "delivery.cursor"
+        cursor.write_bytes(b"cursor=17")
+        evidence["execution_artifacts"] = {
+            "native_summary.json": artifact(summary_path), "delivery.cursor": artifact(cursor),
+        }
+        for name in sources:
+            if name.startswith("mt5/Include/AZ03/"):
+                key = "service-include/" + name.removeprefix("mt5/Include/AZ03/")
+                evidence["compiled_inputs"][key] = artifact(workspace / name)
+        service_log = run / "service_compile_log"
+        required = ("Types.mqh", "Services/Transport.mqh", "Services/Credentials.mqh",
+                    "Services/Loop.mqh")
+        service_log.write_text("Result: 0 errors, 0 warnings\n" + "\n".join(
+            "information: including " + str(workspace / "mt5/Include/AZ03" / name)
+            for name in required))
+        evidence["artifacts"]["service_compile_log"] = artifact(service_log)
+        binary = run / "service_binary"
+        binary.write_bytes(b"synthetic validator unit-test binary, not native proof")
+        evidence["artifacts"]["service_binary"] = artifact(binary)
+    return evidence, workspace, now
+
+
+@pytest.mark.parametrize("suite", ["smoke", "smoke-red"])
+def test_evidence_rejects_self_consistent_stale_and_changed_source(tmp_path, suite):
+    from az03_native.fixtures import validate_native_evidence
+
+    evidence, workspace, now = _native_evidence_fixture(tmp_path, suite)
+    nonce = evidence["nonce"]
+    compile_log = Path(evidence["artifacts"]["compile_log"]["path"])
+    run = compile_log.parent
     def validate(floor):
         return validate_native_evidence(
             evidence, workspace, suite=suite, invocation_nonce=nonce, not_before=floor
@@ -206,3 +250,30 @@ def _run_fresh_native(suite):
             green, ROOT, suite="smoke", invocation_nonce=green["nonce"],
             not_before=datetime.fromisoformat(green["started_utc"]),
         )["accepted"] is True
+
+
+@pytest.mark.parametrize("violation", ["protected_after", "cursor_hash", "missing_summary"])
+def test_services_evidence_requires_unchanged_protection_and_retained_artifacts(
+    tmp_path, violation,
+):
+    import copy
+
+    from az03_native.fixtures import validate_native_evidence
+
+    evidence, workspace, now = _native_evidence_fixture(tmp_path, "services")
+
+    def accepted(candidate):
+        return validate_native_evidence(candidate, workspace, suite="services",
+                                        invocation_nonce=evidence["nonce"],
+                                        not_before=now)["accepted"]
+
+    assert accepted(evidence) is True
+    changed = copy.deepcopy(evidence)
+    if violation == "protected_after":
+        changed["protected_after"] = "review-negative-guard-mismatch"
+    elif violation == "cursor_hash":
+        changed["execution_artifacts"]["delivery.cursor"]["sha256"] = "0" * 64
+    else:
+        del changed["execution_artifacts"]["native_summary.json"]
+    assert accepted(changed) is False
+    assert accepted(evidence) is True
