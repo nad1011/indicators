@@ -28,6 +28,7 @@
 #define AZ03_MIGRATION_MQH
 #include "StateCodec.mqh"
 #include "Wire.mqh"
+#include "Services/Json.mqh"
 
 string AZMigrationDirectory(const string directory)
 {
@@ -52,85 +53,48 @@ bool AZMigrationReadText(const string path,string &text,AZError &error)
    uchar bytes[]; if(!AZMigrationReadCommon(path,bytes,error)) return false;
    text=CharArrayToString(bytes,0,ArraySize(bytes),CP_UTF8); return true;
 }
-// Exact-key JSON string extraction (fix round, B2/I1). The previous
-// implementation searched for the compact needle "\"key\":\"" only, and the
-// schema/state/halt gates were plain substring searches, so a marker whose
-// source_home merely contained "az03.migration.v1" or "\"staged\"" passed,
-// and a compact halt field "\"halt\":\"stop\"" was not recognised at all
-// (only an empty halt string was). This helper finds the key itself,
-// then requires ':' and a quoted string value, skipping whitespace, so
-// the returned value is the value OF that field, not a substring found
-// anywhere else in the marker. It scans past occurrences that are not
-// followed by ':' and a quote, so a quoted key/value pair embedded in
-// an earlier string value cannot be mistaken for the field itself when
-// it is not a real key. Values are not unescaped: staged markers use
-// canonical JSON with no quotes inside these scalar fields.
-bool AZMigrationJsonField(const string content,const string key,int &start,int &end)
+// Use the same bounded strict parser as the native services. It decodes Windows
+// paths/escaped strings and rejects duplicate keys and malformed scalar values.
+// Binding fields are taken only from the explicit binding object; unrelated
+// nested metadata and root aliases cannot substitute for that identity.
+int AZMigrationJsonNode(CAZServiceJson &json,const string key)
 {
-   string quoted="\""+key+"\""; int at=-1;
-   while(true)
+   if(key=="server" || key=="login" || key=="symbol" || key=="magic")
    {
-      at=StringFind(content,quoted,at+1);
-      if(at<0) return false;
-      int pos=at+StringLen(quoted);
-      while(pos<StringLen(content) && (StringGetCharacter(content,pos)==' ' || StringGetCharacter(content,pos)==9 ||
-         StringGetCharacter(content,pos)==10 || StringGetCharacter(content,pos)==13)) pos++;
-      if(pos>=StringLen(content) || StringGetCharacter(content,pos)!=':') continue;
-      pos++;
-      while(pos<StringLen(content) && (StringGetCharacter(content,pos)==' ' || StringGetCharacter(content,pos)==9 ||
-         StringGetCharacter(content,pos)==10 || StringGetCharacter(content,pos)==13)) pos++;
-      if(pos>=StringLen(content) || StringGetCharacter(content,pos)!='"') continue;
-      start=pos+1; end=StringFind(content,"\"",start);
-      if(end<0) return false;
-      return true;
+      int binding=json.Find(0,"binding");
+      if(json.Type(binding)!="object") return -1;
+      return json.Find(binding,key);
    }
+   return json.Find(0,key);
 }
 bool AZMigrationJsonText(const string content,const string key,string &value,AZError &error)
 {
-   int start=0,end=0;
-   if(!AZMigrationJsonField(content,key,start,end))
-      return AZFail(error,"migration_field","migration field missing: "+key);
-   value=StringSubstr(content,start,end-start); return true;
+   CAZServiceJson json;
+   if(!json.Parse(content) || json.Type(0)!="object")
+      return AZFail(error,"migration_field","migration JSON object malformed");
+   int node=AZMigrationJsonNode(json,key);
+   if(json.Type(node)!="string") return AZFail(error,"migration_field","migration string field missing: "+key);
+   value=json.Text(node); return true;
 }
-// Optional string field: absent is not an error. A present field whose
-// value is not a quoted string (number, bool, null) is reported present
-// with a non-empty sentinel, so a halt gate treats it as halted
-// (fail-closed) rather than as an absent/empty halt. Like
-// AZMigrationJsonField, it scans past quoted occurrences that are not
-// followed by ':', so an earlier embedded "halt" string cannot mask
-// the real halt field.
+// Absence is allowed; a present non-string halt is explicitly non-empty so
+// the caller fails closed instead of treating invalid evidence as unhalted.
 bool AZMigrationJsonOptionalText(const string content,const string key,string &value,bool &present,AZError &error)
 {
    present=false; value="";
-   string quoted="\""+key+"\""; int at=-1;
-   while(true)
-   {
-      at=StringFind(content,quoted,at+1);
-      if(at<0) return true;
-      int pos=at+StringLen(quoted);
-      while(pos<StringLen(content) && (StringGetCharacter(content,pos)==' ' || StringGetCharacter(content,pos)==9 ||
-         StringGetCharacter(content,pos)==10 || StringGetCharacter(content,pos)==13)) pos++;
-      if(pos>=StringLen(content) || StringGetCharacter(content,pos)!=':') continue;
-      pos++;
-      while(pos<StringLen(content) && (StringGetCharacter(content,pos)==' ' || StringGetCharacter(content,pos)==9 ||
-         StringGetCharacter(content,pos)==10 || StringGetCharacter(content,pos)==13)) pos++;
-      if(pos>=StringLen(content)) return AZFail(error,"migration_field","migration field unterminated: "+key);
-      present=true;
-      if(StringGetCharacter(content,pos)!='"') { value="non-string"; return true; }
-      int start=pos+1,end=StringFind(content,"\"",start);
-      if(end<0) return AZFail(error,"migration_field","migration field unterminated: "+key);
-      value=StringSubstr(content,start,end-start); return true;
-   }
+   CAZServiceJson json;
+   if(!json.Parse(content) || json.Type(0)!="object")
+      return AZFail(error,"migration_field","migration JSON object malformed");
+   int node=AZMigrationJsonNode(json,key);
+   if(node<0) return true;
+   present=true; value=json.Type(node)=="string" ? json.Text(node) : "non-string";
+   return true;
 }
 bool AZMigrationJsonLong(const string content,const string key,long &value,AZError &error)
 {
-   string needle="\""+key+"\":"; int at=StringFind(content,needle);
-   if(at<0) return AZFail(error,"migration_field","migration field missing: "+key);
-   int start=at+StringLen(needle); while(start<StringLen(content) && StringGetCharacter(content,start)==' ') start++;
-   int end=start; if(end<StringLen(content) && StringGetCharacter(content,end)=='-') end++;
-   while(end<StringLen(content) && StringGetCharacter(content,end)>='0' && StringGetCharacter(content,end)<='9') end++;
-   if(end==start) return AZFail(error,"migration_field","migration field not numeric: "+key);
-   value=StringToInteger(StringSubstr(content,start,end-start)); return true;
+   CAZServiceJson json;
+   if(!json.Parse(content) || json.Type(0)!="object" || !json.Integer(0,key,value))
+      return AZFail(error,"migration_field","migration nonnegative integer field invalid: "+key);
+   return true;
 }
 bool AZMigrationCheckpointBytes(const AZMigrationCheckpoint &checkpoint,uchar &bytes[],AZError &error)
 {

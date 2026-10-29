@@ -100,6 +100,18 @@ def test_other_paths_404_and_foreign_host_rejected():
         server.shutdown()
 
 
+def test_repeated_rejected_bodies_receive_405_without_socket_abort():
+    service, server, port = _start()
+    try:
+        for _ in range(64):
+            status, _, data = _request(port, "POST", "/api/command", body=b"x" * 1024)
+            assert status == 405 and json.loads(data)["error"] == "method not allowed"
+        assert service.calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_ui_has_no_forms_or_control_dialogs():
     html = Path(__file__).parents[1].joinpath("src/az03_native/ui/monitor.html").read_text()
     assert "<form" not in html.lower()

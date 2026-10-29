@@ -337,7 +337,7 @@ def test_mql_source_consistency_for_task14():
     # 28 = 27 + 1 bootstrap. Both numbers are asserted distinctly: the
     # native count stays 27 and the registry total is 28.
     assert listed == 27
-    assert suites["migration"]["case_count"] == 28
+    assert suites["migration"]["case_count"] == 33
     assert suites["migration"]["expected_failures"] == 0
 
 

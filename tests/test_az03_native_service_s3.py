@@ -285,7 +285,7 @@ def test_native_s3_runtime_sources_and_suite_arithmetic():
     assert "S3 runtime integration pending" not in read_mqh("mt5/Services/AZ03Network.mq5")
     assert "service-bin" not in loop  # no placeholder wording survives
     for token in ('"delivery","clock","calendar"', "m_collecting", "service-state.json",
-                  "service-status.json", "az03-service-v1", "az03-clockmap-v1",
+                  "service.status.json", "az03-service-v1", "az03-clockmap-v1",
                   "az03-services.config"):
         assert token in loop, token
     network = read_mqh("mt5/Services/AZ03Network.mq5")
@@ -293,10 +293,10 @@ def test_native_s3_runtime_sources_and_suite_arithmetic():
         assert forbidden not in network, forbidden
     assert "TimeCurrent" in network and "IsStopped" in network
     runtime = read_mqh("mt5/Tests/AZ03/ServiceRuntimeCases.mqh")
-    assert runtime.count("AZAssert(") == 123
+    assert runtime.count("AZAssert(") == 131
     suites = json.loads((ROOT / "mt5/Tests/AZ03/suites.json").read_text())
-    # 141 (S2) + 123 (S3 runtime cases: 59 original + 64 fix-round) = 264.
-    assert suites["services"]["case_count"] == 141 + 123 == 264
+    # 141 S2 + 123 S3 + 2 HTTP header + 3 committed monitor status cases.
+    assert suites["services"]["case_count"] == 141 + 131 == 272
     assert suites["services"]["expected_failures"] == 0
     # Fix-round native behaviours must be present in the loop/calendar
     # sources: B1 publish-on-change is unchanged, B2 rebuild attaches

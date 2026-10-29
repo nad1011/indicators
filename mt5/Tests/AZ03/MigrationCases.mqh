@@ -132,6 +132,20 @@ bool AZMigrationBytesEqual(const uchar &a[],const uchar &b[])
 string AZMigrationCases()
 {
    AZError error;
+   string parsed_home="",windows_home="C:\\Users\\Trader\\AZ03";
+   AZAssert(AZMigrationJsonText("{\"source_home\":"+AZJsonString(windows_home)+"}","source_home",parsed_home,error) && parsed_home==windows_home,
+      "migration_json_windows_path_unescaped");
+   string parsed_state="";
+   AZAssert(AZMigrationJsonText("{\"audit\":{\"state\":\"staged\"},\"state\":\"prepared\"}","state",parsed_state,error) && parsed_state=="prepared",
+      "migration_json_nested_decoy_cannot_override_root");
+   AZAssert(!AZMigrationJsonText("{\"state\":\"staged\",\"state\":\"prepared\"}","state",parsed_state,error),
+      "migration_json_duplicate_key_refused");
+   string quoted="source\"name";
+   AZAssert(AZMigrationJsonText("{\"source_home\":"+AZJsonString(quoted)+"}","source_home",parsed_home,error) && parsed_home==quoted,
+      "migration_json_escaped_quote_roundtrip");
+   long parsed_sequence=0;
+   AZAssert(!AZMigrationJsonLong("{\"commit_sequence\":3.5}","commit_sequence",parsed_sequence,error),
+      "migration_json_fractional_sequence_refused");
    // Chain state for MIG-23..MIG-27 (one journal, one receipt).
    AZBinding chain_binding=AZMigrationBinding("9801");
    string chain_dir=""; AZState chain_next; uchar chain_checkpoint[];
@@ -568,7 +582,7 @@ string AZMigrationCases()
       int handle=FileOpen(path,FILE_BIN|FILE_COMMON|FILE_READ);
       uchar last[]; long last_seq=0; bool valid=true;
       if(handle==INVALID_HANDLE) valid=false;
-      while(valid && FileTell(handle)<(long)FileSize(handle))
+      while(valid && FileTell(handle)<FileSize(handle))
       {
          long tag=FileReadLong(handle),seq=FileReadLong(handle),gen=FileReadLong(handle);
          int n=FileReadInteger(handle,INT_VALUE); uchar hashbytes[];

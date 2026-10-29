@@ -63,23 +63,27 @@ bool AZHttpHeaderValue(const string headers,const string name,string &value)
    // another header name (e.g. "Date:" inside "X-Date:") or inside a
    // header value is refused, never treated as the named header. Any
    // failure here refuses the evidence, so this stays fail-closed.
-   value="";
-   int search_from=0;
-   while(true)
+   value=""; string wanted=name; StringToLower(wanted);
+   int line_start=0,length=StringLen(headers);
+   while(line_start<length)
    {
-      int at=StringFind(headers,name+":",search_from);
-      if(at<0) return false;
-      if(at==0 || StringGetCharacter(headers,at-1)==10)
+      int line_end=StringFind(headers,"\n",line_start);
+      if(line_end<0) line_end=length;
+      int colon=StringFind(headers,":",line_start);
+      if(colon>=line_start && colon<line_end)
       {
-         int start=at+StringLen(name)+1,end=StringFind(headers,"\r",start);
-         int lf=StringFind(headers,"\n",start);
-         if(end<0 || (lf>=0 && lf<end)) end=lf;
-         if(end<0) end=StringLen(headers);
-         value=AZClockTrim(StringSubstr(headers,start,end-start));
-         return true;
+         // HTTP field names are ASCII case-insensitive. Preserve value
+         // bytes and exact line boundaries; X-Date is still not Date.
+         string field=StringSubstr(headers,line_start,colon-line_start); StringToLower(field);
+         if(field==wanted)
+         {
+            value=AZClockTrim(StringSubstr(headers,colon+1,line_end-colon-1));
+            return true;
+         }
       }
-      search_from=at+1;
+      line_start=line_end+1;
    }
+   return false;
 }
 int AZClockMonth(const string name)
 {
@@ -92,7 +96,7 @@ int AZClockMonth(const string name)
 bool AZParseHttpDate(const string headers,long &utc,AZError &error)
 {
    utc=0; string value;
-   if(!AZHttpHeaderValue(headers,"Date") && !AZHttpHeaderValue(headers,"date"))
+   if(!AZHttpHeaderValue(headers,"Date",value))
       return AZFail(error,"service_clock_date","clock reference Date header missing");
    string parts[]; int n=StringSplit(value,' ',parts);
    if(n!=6) return AZFail(error,"service_clock_date","clock reference Date header malformed");
@@ -123,7 +127,10 @@ bool AZHttpCached(const string headers)
 bool AZClockSampleFromReply(const string source,const long server_epoch,const AZHttpReply &reply,AZClockSample &sample,AZError &error)
 {
    AZClockSample out; sample=out;
-   if(reply.status!=200) return AZFail(error,"service_clock_http","clock reference fetch did not succeed");
+   if(source!="cloudflare_trace" && source!="google_generate_204")
+      return AZFail(error,"service_clock_source","unknown clock reference source");
+   int expected_status=source=="google_generate_204" ? 204 : 200;
+   if(reply.status!=expected_status) return AZFail(error,"service_clock_http","clock reference fetch did not succeed");
    long duration=reply.end_msc-reply.start_msc;
    if(duration<0) return AZFail(error,"service_clock_duration","clock reference duration is negative");
    if(duration>3000) return AZFail(error,"service_clock_slow","clock sample duration exceeds 3 seconds");
@@ -139,7 +146,7 @@ bool AZValidateClock(const AZClockSample &samples[],AZClockEvidence &evidence,AZ
 {
    AZClockEvidence out; evidence=out;
    int n=ArraySize(samples);
-   if(n<2) return AZFail(error,"service_clock_empty","two independent clock references required");
+   if(n<2) return AZFail(error,"service_clock_source","two independent clock references required");
    bool cloudflare=false,google=false;
    long low_msc=0,high_msc=0; bool have=false;
    for(int i=0;i<n;i++)

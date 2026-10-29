@@ -2,13 +2,12 @@
 a separate explicit activation check.
 
 This module is the *reference* producer and the verifier-side adapter set.
-It runs on this Linux VM only against explicitly labelled test fixtures:
-no MT5, broker, or market data exists here, so no record produced by this
-module on this VM is real Observe evidence, and no fixture set may be
-presented as such. The wire format below is the contract a future MT5
-lane writer must emit byte-for-byte; until that writer runs in a real
-MT5/Windows lane and its records pass these adapters, Live stays disabled
-and the native Controller Tester-only guard must not be relaxed.
+Python fixtures are not real Observe evidence. The wire format below is
+only the contract an MT5 lane writer must emit byte-for-byte;
+until that writer runs in a real MT5/Windows lane and its records pass
+these adapters, Live stays disabled and the native Controller Tester-only
+guard must not be relaxed. The Python verifier's cryptography dependency
+is not a native EA runtime dependency.
 
 Evidence format (directory ``observe/``):
 
@@ -33,7 +32,7 @@ Record kinds: ``start`` (``restarted`` flag), ``heartbeat``,
 ``stop``, ``gap`` (``gap_from_server``, ``gap_to_server``, ``reason``),
 ``rollover``, ``accepted_setup`` (``setup_id``).
 
-Restart handling: reopening a root whose last record is not ``stop``
+Restart handling: reopening a root whose last record is neither ``stop`` nor ``gap``
 appends a ``gap`` record from the last server epoch to the resume
 server epoch with reason ``restart_unclosed`` before the new ``start``
 record, so a restart gap is recorded as a gap and never silently
@@ -64,19 +63,15 @@ following record is refused, and a ``gap`` may not follow another
 ``gap``. A ``gap`` record must be anchored: its
 ``gap_from_server`` must equal the previous record's server epoch.
 
-Gap-ended load limitation (documentation, outstanding work):
-``_verify_chain`` refuses chains ending in a gap, so
-``ObserveProducer.open()`` and ``resume()`` both raise on a
-gap-ended root -- the ``gap_pending`` branch in ``open()`` is
-unreachable -- even though the verifier accepts gap-to-heartbeat
-and gap-to-start as intermediate transitions. Within one live
-producer instance gap-to-heartbeat works; after any restart it
-dead-ends. A gap-ended root must therefore be continued in the
-same producer session (equivalently, the load path does not yet
-tolerate a trailing gap as intermediate state). Suggested future
-fix, not implemented here: give ``open()`` a load path tolerating
-a trailing gap as intermediate state, distinct from final-chain
-validation, which must still refuse a chain ending in a gap.
+Gap-ended recovery: ``open()`` and ``resume()`` verify the complete
+chain while permitting a trailing gap only as intermediate writer state.
+Final evidence validation still refuses a chain ending in a gap.
+Resuming a persisted gap appends one restarted start; coverage treats the
+entire interval from that gap's original beginning through the resumed
+first following coverage record as unavailable, even across server-day
+boundaries and intervening annotations. A reopened trailing gap requires
+``resume()`` before any other producer method. Recovery never rewrites
+prior records or grants the outage heartbeat coverage.
 
 Clock evidence limits (documented, not silently assumed): a record's
 clock proof must be unexpired at its server epoch and must expire
@@ -91,20 +86,24 @@ The MT5 writer must therefore emit, per record, proofs validated by
 the same S3 check; a forged proof id with a conforming expiry
 window is not detected by this module alone.
 
-Coverage rules (encoded in :func:`evaluate_observe`, not asserted by
-an operator): a server-epoch day ``[d*86400, (d+1)*86400)`` counts
+Raw calendar-day coverage rules (encoded in :func:`evaluate_observe`, not
+asserted by an operator): a server-epoch day ``[d*86400, (d+1)*86400)`` counts
 only when start/heartbeat/stop coverage points inside the day start
 within 1800 s of the day start, end within 1800 s of the day end, have
 no internal gap larger than ``2 * heartbeat_interval + 60`` seconds,
-and are not overlapped by any ``gap`` record. Release certification
-requires at least 2 such complete days, at least 1 ``rollover``
+and are not overlapped by any ``gap`` record. This raw coverage check
+requires at least 2 such calendar days, at least 1 ``rollover``
 record, and at least 1 ``accepted_setup`` record whose server epoch
 lies inside a complete day, all under one binding/build/config/
 reference/migration identity. The rollover is deliberately NOT
-required to lie inside a complete day: it marks a server-day
+required to lie inside a covered day: it marks a server-day
 boundary event and may sit on the boundary itself. Odd days, restart
-gaps, and synthetic data do not count; a window without an accepted
-setup must be extended, never backfilled.
+gaps, and synthetic data do not establish trading-day evidence. A window
+without an accepted setup must be extended, never backfilled. Broker/symbol
+sessions, weekends and holiday exceptions require their own genuine native
+evidence adapter. That adapter is unavailable: certification observation and
+broker_trading_days gates remain pending even if raw calendar coverage passes.
+No fixed weekday calendar or caller flag can establish trading-day coverage.
 
 Adapters are read-only and never accept a bare Boolean: each one
 re-reads real evidence files/values and recomputes its checks.
@@ -116,13 +115,24 @@ EA by itself. Passing it is necessary but not sufficient for Live in
 MT5 while the Controller Tester-only guard stands.
 """
 
+import base64
 import hashlib
+import hmac
 import json
 import re
 from datetime import UTC, datetime
 from pathlib import Path
+from types import MappingProxyType
 
-from az03_native.service_contracts import CALENDAR_URL, validate_clock_against_map
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+from az03_native.service_contracts import (
+    CALENDAR_URL,
+    _map_time,
+    parse_calendar,
+    validate_clock_against_map,
+)
 
 SCHEMA = "az03-observe-v1"
 PRODUCER_VERSION = "az03-observe-producer-v1"
@@ -131,6 +141,11 @@ DAY_EDGE_SECONDS = 1800
 KINDS = ("start", "heartbeat", "stop", "gap", "rollover", "accepted_setup")
 _HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 _DIGITS = re.compile(r"[0-9]+\Z")
+# Provision ONLY through independently reviewed verifier code/configuration,
+# never from the observation bundle, review, caller flag, or environment.
+# key_id -> (reviewer identity, raw 32-byte Ed25519 public key).
+# No reviewer key has been independently provisioned for this workspace yet.
+TRUSTED_REVIEW_KEYS = MappingProxyType({})
 
 
 def _canonical(value):
@@ -293,8 +308,8 @@ def _record_fields(record):
     return record
 
 
-def _verify_chain(root):
-    """Read and fully verify manifest + chained records. Read-only."""
+def _verify_chain(root, *, _allow_pending_gap=False):
+    """Verify all chain data; only writer recovery may load a pending gap."""
     root = Path(root)
     if not root.is_dir():
         raise ValueError("observe root is not a directory")
@@ -410,7 +425,7 @@ def _verify_chain(root):
         last_server = record["server_epoch"]
         prev = record["sha256"]
         records.append(record)
-    if session == "gap_pending":
+    if session == "gap_pending" and not _allow_pending_gap:
         raise ValueError("observe chain ends with a gap awaiting a restarted start")
     if records[0]["kind"] != "start" or records[0].get("restarted") is not False:
         raise ValueError("first observe record must be an initial start")
@@ -420,12 +435,24 @@ def _verify_chain(root):
 
 
 def _complete_days(records, interval):
-    """Days whose coverage points satisfy the encoded completeness rule."""
+    """Server calendar days with coverage; broker trading-day validity is unproven."""
     max_gap = 2 * interval + 60
     points = sorted(
         r["server_epoch"] for r in records if r["kind"] in ("start", "heartbeat", "stop")
     )
-    gaps = [(r["gap_from_server"], r["gap_to_server"]) for r in records if r["kind"] == "gap"]
+    gaps = []
+    for index, record in enumerate(records):
+        if record["kind"] != "gap":
+            continue
+        gap_to = record["gap_to_server"]
+        # Recovery can load a gap persisted before a crash and append its
+        # resumed start later. The entire outage remains uncovered, including
+        # any day edge inside the normal heartbeat tolerance.
+        for following in records[index + 1:]:
+            if following["kind"] in ("start", "heartbeat", "stop"):
+                gap_to = following["server_epoch"]
+                break
+        gaps.append((record["gap_from_server"], gap_to))
     complete = []
     if not points:
         return complete
@@ -453,7 +480,10 @@ def evaluate_observe(root, expected):
     """Verify producer records and encoded coverage rules. Read-only.
 
     ``expected`` carries binding, build_hash, config_id, config_version,
-    reference_hash, and migration identity. Any mismatch refuses.
+    reference_hash, and migration identity. Any mismatch refuses. Passing
+    proves only the encoded server calendar-day coverage, not broker
+    trading-day/session validity; certification keeps that gate pending.
+    ``complete_day_*`` details are compatibility names for calendar days.
     """
     try:
         if not isinstance(expected, dict):
@@ -486,9 +516,15 @@ def evaluate_observe(root, expected):
             r for r in setups if (r["server_epoch"] // DAY_SECONDS) in complete_set
         ]
         details = {
+            "identity": {key: manifest[key] for key in (
+                "binding", "build_hash", "config_id", "config_version",
+                "reference_hash", "migration",
+            )},
             "record_count": len(records),
             "complete_days": [day * DAY_SECONDS for day in complete],
             "complete_day_count": len(complete),
+            "covered_calendar_days": [day * DAY_SECONDS for day in complete],
+            "covered_calendar_day_count": len(complete),
             "rollover_count": len(rollovers),
             "accepted_setup_count": len(setups),
             "accepted_setup_in_complete_day_count": len(setups_in_complete),
@@ -498,12 +534,12 @@ def evaluate_observe(root, expected):
         }
         reasons = []
         if len(complete) < 2:
-            reasons.append(f"only {len(complete)} complete server trading day(s); need at least 2")
+            reasons.append(f"only {len(complete)} covered server calendar day(s); need at least 2")
         if not rollovers:
             reasons.append("no rollover record")
         if not setups_in_complete:
             if setups:
-                reasons.append("accepted setup is not inside a complete server trading day")
+                reasons.append("accepted setup is not inside a covered server calendar day")
             else:
                 reasons.append("no accepted setup record")
         if reasons:
@@ -513,7 +549,7 @@ def evaluate_observe(root, expected):
         return _result("failed", [str(error)], {})
 
 
-def evaluate_clock(clock_input, *, now_server=None):
+def evaluate_clock(clock_input, *, now_server=None, now_utc=None):
     """Genuine S3 clock adapter: recompute proof, never trust a flag.
 
     ``clock_input`` must carry raw ``samples`` and ``clock_map``; a bare
@@ -541,6 +577,13 @@ def evaluate_clock(clock_input, *, now_server=None):
                 raise ValueError("clock now_server must be an integer")
             if proof["expires_server"] <= now_server:
                 raise ValueError("clock proof expired at certification server epoch")
+            if now_utc is not None:
+                if type(now_utc) is not int:
+                    raise ValueError("clock now_utc must be an integer")
+                if abs(_map_time(now_server, clock_map) - now_utc) > 2:
+                    raise ValueError("clock server epoch does not map to certification UTC")
+                if proof["observed_server"] > now_server + 2:
+                    raise ValueError("clock proof observation is after certification server epoch")
         return _result(
             "passed",
             [],
@@ -556,37 +599,29 @@ def evaluate_clock(clock_input, *, now_server=None):
 
 
 def evaluate_calendar(calendar_input, *, now_utc):
-    """Genuine S3 calendar adapter: recompute week/windows/freshness.
+    """Reparse the raw feed, compare the entire result, then check freshness.
 
-    ``calendar_input`` must be a parsed calendar evidence object in the
-    shape :func:`parse_calendar` returns. Week id, week span, event
-    windows, and freshness at ``now_utc`` are recomputed; a bare
-    coverage flag refuses. The week start must be a Monday at 00:00
-    UTC. Parsed events carry no ``impact`` field: ``parse_calendar``
-    only emits USD High events, and that filtering is re-checked
-    here through the emitted shape itself -- each event must be
-    exactly the ``parse_calendar`` event shape, its id must be the
-    ``ff-usd-high-<event_utc>-<index>`` id that shape assigns only
-    to USD High rows, and its window must be exactly that event's
-    +/-120 s window clamped to the week. A crafted USD Medium/Low
-    window, or any event with an extra field, cannot pass as a
-    parsed USD High event without minting a conforming id: a
-    hand-crafted event minting a
-    ``ff-usd-high-<medium-event-utc>-<any digits>`` id with the
-    matching +/-120 s window PASSES ``evaluate_calendar``, because
-    the parsed shape (``{id, currency, from_utc, until_utc}``, no
-    impact field) carries no impact to re-derive from, and the id
-    suffix is unchecked (only prefix + event epoch checked). That
-    id-minting is operator forgery outside the adapter trust
-    boundary, not a certification bypass within it, and shape
-    enforcement itself is met. Future hardening (not implemented
-    here, documentation only): have ``evaluate_calendar`` take the
-    raw feed body and call ``parse_calendar`` internally instead of
-    trusting pre-parsed input.
+    Input is the exact :func:`parse_calendar` result plus ``raw_body``
+    (unaltered response text) and ``http_status`` (integer). The parser
+    independently derives USD High filtering, raw-row ids, week coverage,
+    event windows, and count. Missing raw input, any parsed discrepancy,
+    malformed response, or stale certification week fails closed.
+    This proves consistency with the supplied response, not authenticity
+    of its transport; the native feed collector is still required.
     """
     try:
         if not isinstance(calendar_input, dict):
             raise ValueError("calendar evidence must be an object")
+        raw_body = calendar_input.get("raw_body")
+        http_status = calendar_input.get("http_status")
+        if not isinstance(raw_body, str) or type(http_status) is not int:
+            raise ValueError("calendar evidence requires raw_body and integer http_status")
+        if type(calendar_input.get("verified_utc")) is not int:
+            raise ValueError("calendar verified time must be an integer")
+        parsed = parse_calendar(raw_body, calendar_input["verified_utc"], status=http_status)
+        supplied = {k: v for k, v in calendar_input.items() if k not in ("raw_body", "http_status")}
+        if _canonical(supplied) != _canonical(parsed):
+            raise ValueError("calendar evidence differs from reparsed raw feed")
         if calendar_input.get("verified") is not True:
             raise ValueError("calendar evidence is not marked verified")
         from_utc = calendar_input.get("from_utc")
@@ -617,9 +652,8 @@ def evaluate_calendar(calendar_input, *, now_utc):
                 raise ValueError("calendar event must be an object")
             if set(event) != {"id", "currency", "from_utc", "until_utc"}:
                 raise ValueError("calendar event is not the parsed USD High event shape")
-            # The row index suffix is the index in the raw feed rows,
-            # not the position in the filtered event list, so only the
-            # prefix and the event epoch are checked here.
+            # The full id, including its raw-row suffix, was compared
+            # against parse_calendar above; recheck window shape below.
             match = re.fullmatch(r"ff-usd-high-([0-9]+)-([0-9]+)", event.get("id") or "")
             if match is None:
                 raise ValueError("calendar event id is not a parsed USD High event id")
@@ -650,23 +684,67 @@ def evaluate_calendar(calendar_input, *, now_utc):
         return _result("failed", [str(error)], {})
 
 
-def evaluate_migration(root, artifact, *, now=None):
-    """Genuine Task 14 adapter: journal-bound receipt, never self-declared."""
+def evaluate_migration(root, artifact, *, now=None, observe_root=None, expected_migration=None):
+    """Verify the current commit and, for Observe, its immutable original receipt.
+
+    Certification supplies observe_root and expected_migration. The archived
+    receipt digest is fixed; rolling current owner/journal identities may
+    advance, while static commit/build/reference/artifact identity must agree.
+    The archive's original publication must still match a retained journal row.
+    """
     try:
-        from az03_native.migration import verify_native_commit
+        from az03_native.migration import _journal_records, verify_native_commit
 
         receipt = verify_native_commit(root, artifact, now=now)
+        details = {key: receipt[key] for key in (
+            "commit_sequence", "commit_generation", "owner_generation", "journal_sequence",
+            "state", "mode",
+        )}
+        details["current_receipt"] = receipt
+        if observe_root is not None:
+            expected_migration = _check_migration(expected_migration)
+            archive_root = Path(observe_root)
+            raw = (archive_root / "migration.receipt.json").read_bytes()
+            archived = _strict_json(raw, "archived migration receipt")
+            marker = _strict_json(
+                (archive_root / "migration.receipt.commit.json").read_bytes(),
+                "archived receipt marker",
+            )
+            digest = _digest(raw)
+            if (_canonical(marker) != _canonical({"schema": 1, "sha256": digest})
+                    or digest != expected_migration["receipt_sha256"]):
+                raise ValueError("Observe archived migration receipt hash/marker mismatch")
+            static = {
+                "schema", "state", "mode", "binding", "build_hash", "reference_sha256",
+                "artifact_hash", "source_home", "source_archive_sha256", "projection_sha256",
+                "checkpoint_sha256", "commit_sequence", "commit_generation",
+            }
+            dynamic = {"owner_generation", "journal_sequence", "journal_payload_sha256"}
+            if not isinstance(archived, dict) or set(archived) != static | dynamic:
+                raise ValueError("archived migration receipt schema mismatch")
+            if any(archived[key] != receipt[key] for key in static):
+                raise ValueError("archived/current migration static identity mismatch")
+            for key in ("commit_sequence", "commit_generation"):
+                if type(archived[key]) is not int or archived[key] != expected_migration[key]:
+                    raise ValueError("Observe migration commit identity mismatch")
+            for key in ("owner_generation", "journal_sequence"):
+                if type(archived[key]) is not int or not 0 < archived[key] <= receipt[key]:
+                    raise ValueError("archived migration generation/sequence invalid")
+            if (archived["owner_generation"] < archived["commit_generation"]
+                    or archived["journal_sequence"] < archived["commit_sequence"]):
+                raise ValueError("archived migration precedes its original commit")
+            historical = _journal_records(
+                (Path(root) / "journal.bin").read_bytes(), artifact["binding"],
+            )
+            row = historical.get(archived["journal_sequence"])
+            if (row is None or row[0] != archived["owner_generation"]
+                    or row[1] != archived["journal_payload_sha256"]):
+                raise ValueError("archived migration receipt lacks retained journal binding")
+            details.update(archived_receipt=archived, receipt_sha256=digest)
         return _result(
             "passed",
             [],
-            {
-                "commit_sequence": receipt["commit_sequence"],
-                "commit_generation": receipt["commit_generation"],
-                "owner_generation": receipt["owner_generation"],
-                "journal_sequence": receipt["journal_sequence"],
-                "state": receipt["state"],
-                "mode": receipt["mode"],
-            },
+            details,
         )
     except (ValueError, OSError, TypeError, KeyError) as error:
         return _result("failed", [str(error)], {})
@@ -699,8 +777,12 @@ def evaluate_monitor(root, binding, *, now):
             "passed",
             [],
             {
+                "identity": {key: data.get(key) for key in (
+                    "binding", "build_hash", "reference_hash", "config_id", "config_version",
+                )},
                 "sequence": data.get("sequence"),
                 "owner_generation": data.get("owner_generation"),
+                "currency": (data.get("account") or {}).get("currency"),
                 "age_seconds": snapshot["age_seconds"],
             },
         )
@@ -708,24 +790,39 @@ def evaluate_monitor(root, binding, *, now):
         return _result("failed", [str(error)], {})
 
 
-def evaluate_review(review, expected_files, *, now=None):
-    """Genuine final-review adapter: identity, date, scope, verdict,
-    signature presence, and exact source hashes reviewed.
+def evaluate_review(review, expected_files, *, now=None, expected_identity_sha256=None):
+    """Verify a final review against independently pinned Ed25519 trust.
 
-    A missing, unsigned, or undated review refuses, as does any review
-    whose source hashes differ from the current source closure. A bare
-    ``{"reviewed": true}`` has none of these fields and refuses.
-    Signature *presence* is checked here; cryptographic signature
-    verification against a reviewer key is outstanding operator work
-    and must not be claimed from this check alone.
-    ``expected_files=None`` means no source closure is available to
-    compare against (the caller has no passed sources gate); it is
-    NOT a verification that the hashes are correct, and a
-    certificate with a failed sources gate fails overall regardless.
+    ``az03-final-review-v1`` signs the entire canonical JSON review except
+    ``signature``, prefixed with ``b"az03-final-review-v1\\n"``. Signature
+    is canonical base64 of 64 Ed25519 bytes. Algorithm and key id are
+    signed fields; the pinned key also binds the reviewer identity.
+    The current independently checked source closure is mandatory.
+    Certification also supplies the retained target artifact hash; its
+    ``observation_identity_sha256`` is then a required signed review field.
+
+    ``TRUSTED_REVIEW_KEYS`` is deliberately empty until an independently
+    authenticated reviewer public key is provisioned through reviewed
+    verifier source. Evidence cannot supply trust, keys, or a verification
+    Boolean. Legacy presence-only signatures fail closed. Test keys are
+    injected only by test fixtures, never shipped as production trust.
     """
     try:
         if not isinstance(review, dict):
             raise ValueError("review must be an object")
+        required = {
+            "schema", "reviewer", "date", "scope", "verdict", "source_hashes",
+            "signature_algorithm", "key_id", "signature",
+        }
+        if expected_identity_sha256 is not None:
+            required.add("observation_identity_sha256")
+        if set(review) != required or review.get("schema") != "az03-final-review-v1":
+            raise ValueError("review schema has missing or unknown fields")
+        if expected_identity_sha256 is not None and (
+            not _is_hex64(expected_identity_sha256)
+            or review["observation_identity_sha256"] != expected_identity_sha256
+        ):
+            raise ValueError("review target identity hash does not match retained release target")
         if not isinstance(review.get("reviewer"), str) or not review["reviewer"].strip():
             raise ValueError("review reviewer identity required")
         date_text = review.get("date")
@@ -756,12 +853,40 @@ def evaluate_review(review, expected_files, *, now=None):
             raise ValueError("review source hashes required")
         if any(not _is_hex64(v) for v in hashes.values()):
             raise ValueError("review source hashes must be 64 lowercase hex")
-        if expected_files is not None and hashes != expected_files:
+        if not isinstance(expected_files, dict) or not expected_files:
+            raise ValueError("review requires an independently checked current source closure")
+        if hashes != expected_files:
             raise ValueError("review source hashes do not match current source closure")
+        if review["signature_algorithm"] != "ed25519":
+            raise ValueError("review signature algorithm must be ed25519")
+        key_id = review["key_id"]
+        if not isinstance(key_id, str) or key_id not in TRUSTED_REVIEW_KEYS:
+            raise ValueError("review signing key is not independently pinned")
+        reviewer, public_key = TRUSTED_REVIEW_KEYS[key_id]
+        if review["reviewer"] != reviewer:
+            raise ValueError("reviewer identity differs from pinned signing key")
+        if not isinstance(public_key, bytes) or len(public_key) != 32:
+            raise ValueError("pinned review key must be a raw 32-byte Ed25519 public key")
+        try:
+            signature = base64.b64decode(review["signature"], validate=True)
+        except (ValueError, UnicodeError) as error:
+            raise ValueError("review signature must be canonical base64") from error
+        if len(signature) != 64 or not hmac.compare_digest(
+            base64.b64encode(signature).decode("ascii"), review["signature"],
+        ):
+            raise ValueError("review signature must be a canonical 64-byte Ed25519 signature")
+        signed = {key: value for key, value in review.items() if key != "signature"}
+        try:
+            Ed25519PublicKey.from_public_bytes(public_key).verify(
+                signature, b"az03-final-review-v1\n" + _canonical(signed),
+            )
+        except InvalidSignature as error:
+            raise ValueError("review cryptographic signature verification failed") from error
         return _result(
             "passed",
             [],
-            {"reviewer": review["reviewer"], "date": date_text, "files_reviewed": len(hashes)},
+            {"reviewer": review["reviewer"], "date": date_text, "files_reviewed": len(hashes),
+             "key_id": key_id, "signature_algorithm": "ed25519"},
         )
     except (ValueError, TypeError, KeyError) as error:
         return _result("failed", [str(error)], {})
@@ -770,7 +895,7 @@ def evaluate_review(review, expected_files, *, now=None):
 class ObserveProducer:
     """Append-only producer for the format verified by :func:`_verify_chain`.
 
-    On this VM this class is exercised only with test fixtures. In the
+    This reference class is exercised only with test fixtures. In the
     MT5 lane the same record schema must be emitted by the native
     writer; the Python producer must never be pointed at a real
     account and its output must never be labelled real Observe evidence
@@ -836,7 +961,7 @@ class ObserveProducer:
     @classmethod
     def open(cls, root, *, expected=None):
         root = Path(root)
-        manifest, records = _verify_chain(root)
+        manifest, records = _verify_chain(root, _allow_pending_gap=True)
         if expected is not None:
             if not isinstance(expected, dict):
                 raise ValueError("observe expected identity must be an object")
@@ -856,6 +981,7 @@ class ObserveProducer:
         producer._session = (
             "closed" if last_kind == "stop" else "gap_pending" if last_kind == "gap" else "open"
         )
+        producer._requires_resume = last_kind == "gap"
         return producer
 
     def _write_manifest(self):
@@ -869,6 +995,8 @@ class ObserveProducer:
 
     def _append(self, kind, server_epoch, clock, extra=None, _resume_start=False):
         clock = _check_clock(clock, server_epoch)
+        if getattr(self, "_requires_resume", False) and not _resume_start:
+            raise ValueError("reopened gap requires resume() before further records")
         first_record = not getattr(self, "_manifest_written", False)
         if first_record:
             if kind != "start":
@@ -944,6 +1072,7 @@ class ObserveProducer:
         self._last = record
         if kind == "start":
             self._session = "open"
+            self._requires_resume = False
         elif kind == "stop":
             self._session = "closed"
         elif kind == "gap":
@@ -988,11 +1117,11 @@ class ObserveProducer:
 
     def resume(self, server_epoch, clock):
         """Restart: record the unclosed gap, never silently fill it."""
-        _, records = _verify_chain(self.root)
+        _, records = _verify_chain(self.root, _allow_pending_gap=True)
         last = records[-1]
-        if last["kind"] != "stop":
-            if server_epoch < last["server_epoch"]:
-                raise ValueError("observe resume server epoch moved backwards")
+        if server_epoch < last["server_epoch"]:
+            raise ValueError("observe resume server epoch moved backwards")
+        if last["kind"] not in ("stop", "gap"):
             self.record_gap(last["server_epoch"], server_epoch, "restart_unclosed", clock)
         return self._append(
             "start", server_epoch, clock, {"restarted": True}, _resume_start=True

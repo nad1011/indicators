@@ -1,8 +1,8 @@
 """Fail-closed, read-only verification of retained AZ03 release evidence.
 
-Release v1 deliberately has no forward-observation acceptance adapter. The
-current native producer has no auditable continuous server-day coverage proof.
-An absent producer is pending; caller-authored summary flags are failed input.
+Release v1 verifies retained Observe calendar-day records and common native
+identity. Broker/symbol trading-day/session evidence has no acceptance adapter
+and stays pending; calendar-day heartbeats and caller flags cannot satisfy it.
 This verifier cannot activate an EA and never executes a runner or an account API.
 """
 
@@ -82,6 +82,7 @@ SPEC_GATES = {
         "native:services",
         "current_time_calendar",
         "observation",
+        "broker_trading_days",
     ),
     "8": ("native:management", "parity"),
     "9": ("native:state", "native:execution", "native:management", "isolation"),
@@ -93,6 +94,7 @@ SPEC_GATES = {
         "browser",
         "native:services",
         "observation",
+        "broker_trading_days",
         "final_review",
     ),
     "12": ("native:migration", "migration_audit", "launcher", "observation"),
@@ -107,6 +109,8 @@ UNIMPLEMENTED = {
     "final_review": "independent final review acceptance adapter is not implemented",
     "observation": "bound continuous Observe producer is not implemented; need two complete "
     "server trading days, real rollover and accepted setup",
+    "broker_trading_days": "bound native broker/symbol trading-day/session evidence producer "
+    "and verification adapter unavailable; calendar-day heartbeats do not prove trading days",
 }
 MALFORMED = (
     OSError,
@@ -255,6 +259,29 @@ def _reference(manifest):
         _path(str(path.parent / "bytes" / name))
     verify_files({"files": files}, path.parent / "bytes")
     return {"manifest": dict(manifest["reference_manifest"]), "files": len(files)}
+
+
+def _observation_identity(manifest):
+    """Read a retained declared target; actual native evidence must corroborate it."""
+    target = _object(read_json(_artifact(manifest["observation_identity"])), "observation target")
+    if set(target) != {
+        "schema", "binding", "build_hash", "reference_hash", "config_id", "config_version",
+    } or target["schema"] != "az03-certification-identity-v1":
+        raise ValueError("strict observation target schema required")
+    binding = _object(target["binding"], "target binding")
+    if (set(binding) != {"server", "login", "symbol", "magic"}
+            or any(not isinstance(v, str) or not v.strip() for v in binding.values())
+            or any(re.fullmatch(r"[0-9]+", binding[k]) is None for k in ("login", "magic"))):
+        raise ValueError("complete typed observation target binding required")
+    if any(binding[k] != manifest["binding"][k] for k in ("server", "login", "symbol")):
+        raise ValueError("observation target differs from release account binding")
+    if (target["build_hash"] != manifest["build_hash"]
+            or target["reference_hash"] != manifest["reference_hash"]):
+        raise ValueError("observation target differs from release source/reference closure")
+    if any(not isinstance(target[k], str) or not target[k].strip()
+           for k in ("config_id", "config_version")):
+        raise ValueError("observation target configuration identity required")
+    return {k: v for k, v in target.items() if k != "schema"}
 
 
 def _native(record, root, floor, manifest):
@@ -681,6 +708,7 @@ def certify(manifest, results, observation, *, now=None):
         # time, so an absent/non-integer value fails the clock gate
         # outright instead of silently passing an expired proof.
         cert_now = now or datetime.now(UTC)
+        cert_utc = int(cert_now.timestamp())
         bundle = observation
         expected = bundle.get("expected")
         observe_result = evaluate_observe(bundle.get("observe_root"), expected)
@@ -692,23 +720,81 @@ def certify(manifest, results, observation, *, now=None):
             }
         else:
             clock_result = evaluate_clock(
-                bundle.get("clock"), now_server=bundle.get("now_server")
+                bundle.get("clock"), now_server=bundle.get("now_server"), now_utc=cert_utc,
             )
-        calendar_now = bundle.get("now_utc")
-        if calendar_now is None:
-            calendar_now = int(cert_now.timestamp())
-        calendar_result = evaluate_calendar(bundle.get("calendar"), now_utc=calendar_now)
+        calendar_result = evaluate_calendar(bundle.get("calendar"), now_utc=cert_utc)
+        if "now_utc" in bundle and (
+            type(bundle["now_utc"]) is not int or bundle["now_utc"] != cert_utc
+        ):
+            calendar_result["status"] = "failed"
+            calendar_result["reasons"].append(
+                "caller now_utc differs from actual certification UTC",
+            )
         migration_input = bundle.get("migration") or {}
+        if not isinstance(migration_input, dict):
+            migration_input = {}
         migration_result = evaluate_migration(
-            migration_input.get("root"), migration_input.get("artifact"), now=cert_now
+            migration_input.get("root"), migration_input.get("artifact"), now=cert_now,
+            observe_root=bundle.get("observe_root"),
+            expected_migration=expected.get("migration") if isinstance(expected, dict) else None,
         )
         monitor_input = bundle.get("monitor") or {}
+        if not isinstance(monitor_input, dict):
+            monitor_input = {}
         monitor_result = evaluate_monitor(
             monitor_input.get("root"), monitor_input.get("binding"), now=cert_now
         )
         sources_passed = coverage["sources"]["status"] == "passed"
         expected_files = manifest.get("files") if sources_passed else None
-        review_result = evaluate_review(bundle.get("review"), expected_files, now=cert_now)
+        identity_hash = (manifest.get("observation_identity") or {}).get("sha256") if isinstance(
+            manifest.get("observation_identity"), dict
+        ) else None
+        review_result = evaluate_review(
+            bundle.get("review"), expected_files, now=cert_now,
+            expected_identity_sha256=identity_hash,
+        )
+        if not _digest(identity_hash):
+            review_result["status"] = "failed"
+            review_result["reasons"].append("review requires retained release target identity hash")
+        try:
+            if not sources_passed or coverage["reference"]["status"] != "passed":
+                raise ValueError(
+                    "common identity requires passed release sources and frozen reference",
+                )
+            target = _observation_identity(manifest)
+            if not all(r["status"] == "passed" for r in (
+                observe_result, migration_result, monitor_result,
+            )):
+                raise ValueError(
+                    "common identity requires accepted Observe/migration/monitor evidence",
+                )
+            actual = observe_result["details"]["identity"]
+            if {k: actual[k] for k in target} != target:
+                raise ValueError("actual Observe identity differs from retained release target")
+            receipt = migration_result["details"]["current_receipt"]
+            if (receipt["binding"] != target["binding"]
+                    or receipt["build_hash"] != target["build_hash"]
+                    or receipt["reference_sha256"] != target["reference_hash"]):
+                raise ValueError("actual migration identity differs from retained release target")
+            monitor = monitor_result["details"]
+            if monitor["identity"] != target:
+                raise ValueError("actual monitor identity differs from retained release target")
+            monitor_root = _path(monitor_input["root"]).resolve()
+            migration_root = _path(migration_input["root"]).resolve()
+            if (monitor_input.get("binding") != target["binding"]
+                    or monitor_root != migration_root
+                    or monitor["owner_generation"] != receipt["owner_generation"]
+                    or monitor["sequence"] < receipt["journal_sequence"]):
+                raise ValueError("monitor is not the current migration owner/root/sequence")
+            if monitor["currency"] != manifest["binding"]["currency"]:
+                raise ValueError("actual monitor account currency differs from release binding")
+            bindings["certification_identity"] = {
+                "target": copy.deepcopy(target), "artifact": dict(manifest["observation_identity"]),
+            }
+        except MALFORMED as error:
+            for result in (observe_result, migration_result, monitor_result):
+                result["status"] = "failed"
+                result["reasons"].append("common identity refused: " + str(error))
         adapters = {
             "observation": observe_result,
             "clock": clock_result,
@@ -730,7 +816,16 @@ def certify(manifest, results, observation, *, now=None):
             ("final_review", review_result),
         ):
             if result["status"] == "passed":
-                passed(gate)
+                if gate == "observation":
+                    coverage[gate] = {
+                        "status": "pending",
+                        "reasons": [
+                            "raw server calendar-day coverage verified; broker trading-day/session "
+                            "evidence producer and adapter remain unavailable",
+                        ],
+                    }
+                else:
+                    passed(gate)
             else:
                 fail(gate, "; ".join(result["reasons"]) or "adapter refused evidence")
         if clock_result["status"] == "passed" and calendar_result["status"] == "passed":

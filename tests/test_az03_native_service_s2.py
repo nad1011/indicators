@@ -144,7 +144,7 @@ def test_services_suite_count_reflects_new_native_assertions():
     # 138 (WIP RED baseline) + 3 new undated-rejection assertions (S2)
     # + 123 S3 runtime assertions in ServiceRuntimeCases.mqh
     # (59 original S3 + 64 S3 fix-round).
-    assert suites["services"]["case_count"] == 264
+    assert suites["services"]["case_count"] == 272
     assert suites["services"]["expected_failures"] == 0
     # Execution suite is untouched by the S2 guard (no new assertions).
     assert suites["execution"]["case_count"] == 197

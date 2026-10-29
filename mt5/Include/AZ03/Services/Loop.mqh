@@ -58,7 +58,9 @@
 //   service.bin           AZReadCommittedBinary wrapper, format
 //                         "az03-service-v1", payload = AZServiceCode bytes
 //                         (field order in ServiceInputs.mqh, frozen).
-//   service-status.json   envelope JSON, schema "az03.service.status.v1".
+//   service.status.json   M1 monitor JSON, schema 1, positive sequence,
+//                         exact binding; .json.commit carries schema 1,
+//                         sequence and SHA256 of the exact body bytes.
 struct AZServiceLoopStatus
 {
    string outbox_status;
@@ -219,13 +221,13 @@ private:
    }
    AZCalendarEvidence CalendarEvidence()
    {
-      AZCalendarEvidence e; e.binding=m_binding;
+      AZCalendarEvidence e; e.binding=m_binding; e.id=""; e.source_id="";
       if(StringLen(m_calendar.week_id)>0) { e.id=m_calendar.week_id; e.source_id=m_calendar.source_id; e.from_utc=m_calendar.from_utc; e.until_utc=m_calendar.until_utc; ArrayResize(e.events,ArraySize(m_calendar.events)); for(int i=0;i<ArraySize(m_calendar.events);i++) e.events[i]=m_calendar.events[i]; }
       return e;
    }
    AZServiceSnapshot BuildSnapshot(const long now_server)
    {
-      AZServiceSnapshot s; s.binding=m_binding; s.id="az03-service-v1"; s.sequence=m_sequence;
+      AZServiceSnapshot s; s.binding=m_binding; s.id="az03-service-v1"; s.sequence=m_sequence; s.clock_proof_id="";
       s.produced_server=m_snapshot.produced_server; s.expires_server=m_snapshot.expires_server;
       s.clock_status=ClockStatusNow(now_server); s.calendar_status=CalendarStatusNow(now_server);
       if(m_map_loaded) s.clock=m_map;
@@ -240,14 +242,23 @@ private:
    }
    bool WriteStatus(const long now_server)
    {
-      string json="{\"schema\":\"az03.service.status.v1\",\"binding\":"+AZServiceBindingJSON(m_binding)+
+      // Before the first committed service publication, status remains
+      // unavailable. The monitor requires a positive committed sequence.
+      if(m_sequence<=0) return true;
+      string json="{\"schema\":1,\"producer_schema\":\"az03.service.status.v1\",\"binding\":"+AZServiceBindingJSON(m_binding)+
          ",\"sequence\":"+IntegerToString(m_sequence)+",\"clock_status\":"+AZJsonString(ClockStatusNow(now_server))+
          ",\"calendar_status\":"+AZJsonString(CalendarStatusNow(now_server))+",\"outbox\":"+AZJsonString(m_outbox_status)+
          ",\"config_id\":"+AZJsonString(m_config.loaded ? m_config.config_id : "")+",\"config_version\":"+AZJsonString(m_config.loaded ? m_config.config_version : "")+
          ",\"clock_proof_id\":"+AZJsonString(m_evidence.proof_id)+",\"calendar_id\":"+AZJsonString(m_calendar.week_id)+
          ",\"produced_server\":"+IntegerToString(m_snapshot.produced_server)+",\"expires_server\":"+IntegerToString(m_snapshot.expires_server)+
          ",\"last_error\":"+AZJsonString(m_last_error)+",\"stopping\":"+(m_stop ? "true" : "false")+",\"action\":"+AZJsonString(m_last_action)+"}";
-      return AZServiceWrite(m_home+"service-status.json",json);
+      string digest;
+      if(!AZServiceHash(json,digest) || !AZServiceWrite(m_home+"service.status.json",json)) return false;
+      // Each replacement is atomic; publish the commit marker last. A
+      // crash between them leaves a checksum mismatch for the reader,
+      // never a partly published status accepted as current evidence.
+      string marker="{\"schema\":1,\"sequence\":"+IntegerToString(m_sequence)+",\"sha256\":"+AZJsonString(digest)+"}";
+      return AZServiceWrite(m_home+"service.status.json.commit",marker);
    }
    string CheckpointJson()
    {
@@ -270,7 +281,12 @@ private:
          ",\"clock_expires_server\":"+IntegerToString(m_evidence.expires_server)+",\"clock_map_digest\":"+AZJsonString(m_evidence_map_digest)+
          ",\"calendar_events\":"+events+"}";
    }
-   bool SaveCheckpoint() { return AZServiceWrite(m_home+"service-state.json",CheckpointJson()); }
+   bool SaveCheckpoint()
+   {
+      string body=CheckpointJson(),digest;
+      return AZServiceHash(body,digest) && AZServiceWrite(m_home+"service-state.json",
+         "{\"schema\":1,\"sha256\":"+AZJsonString(digest)+",\"state_json\":"+AZJsonString(body)+"}");
+   }
    bool LoadCheckpoint(AZError &error)
    {
       string body; CAZServiceJson j;

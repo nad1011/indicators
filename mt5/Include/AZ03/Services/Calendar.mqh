@@ -135,7 +135,7 @@ bool AZParseCalendar(const AZHttpReply &reply,const long verified_utc,AZCalendar
    long monday=AZCalendarWeekMonday(verified_utc);
    if(monday<0) return AZFail(error,"service_calendar_malformed","verified UTC basis required for calendar week");
    long week_end=monday+604800;
-   out.week_id="ff-week-"+AZCivilDateText(monday);
+   out.week_id="ff-week-"+AZCivilDateText(monday/86400);
    out.source_id=AZ03_CALENDAR_URL;
    out.from_utc=monday; out.until_utc=week_end; out.verified_utc=verified_utc;
    if(rows==0) { out.status="empty"; calendar=out; return AZFail(error,"service_calendar_coverage","empty response without verifiable coverage metadata stays unverified"); }

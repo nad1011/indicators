@@ -1,0 +1,86 @@
+{
+  "synthetic_fixture_only": true,
+  "literal_native_observe_verified": true,
+  "services": [
+    {
+      "binding": {
+        "server": "delivery-fixture",
+        "login": "1",
+        "symbol": "NAS100",
+        "magic": "9814"
+      },
+      "valid": true,
+      "stale": true,
+      "errors": []
+    },
+    {
+      "binding": {
+        "server": "delivery-fixture",
+        "login": "1",
+        "symbol": "NAS100",
+        "magic": "9815"
+      },
+      "valid": true,
+      "stale": true,
+      "errors": []
+    },
+    {
+      "binding": {
+        "server": "delivery-fixture",
+        "login": "1",
+        "symbol": "NAS100",
+        "magic": "9816"
+      },
+      "valid": true,
+      "stale": true,
+      "errors": []
+    }
+  ],
+  "controller_monitor": {
+    "synthetic_fixture_only": true,
+    "native_controller_nonce": "e5e4dcacb434449db5a082f55c4eb186",
+    "source_binding": {
+      "server": "fixture-e5e4dcacb434449db5a082f55c4eb186",
+      "login": "1",
+      "symbol": "NAS100",
+      "magic": "9728"
+    },
+    "source_files": {
+      "snapshot.json": {
+        "sha256": "b749d178edca4fd9dd59c61cd5298d81217cbdbe58eb0b806ec30ac023ad54a7",
+        "size": 4360
+      },
+      "snapshot.commit.json": {
+        "sha256": "75c2c4aed7ae41a7ed0e74df7fd13c95f8e6bf919cea281bce119524468397b5",
+        "size": 148
+      },
+      "events.jsonl": {
+        "sha256": "b93a3839ce5bba1ce5274d23dc369ab172c90bcb599622ada6f8fd22b7defdf0",
+        "size": 29711
+      }
+    },
+    "browser": [
+      {
+        "width": 1280,
+        "valid_native_snapshot": true,
+        "stale_display_verified": true,
+        "effective_mode": "Observe",
+        "page_errors": [],
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "width": 390,
+        "valid_native_snapshot": true,
+        "stale_display_verified": true,
+        "effective_mode": "Observe",
+        "page_errors": [],
+        "methods": [
+          "GET"
+        ]
+      }
+    ],
+    "release_authorized": false
+  }
+}

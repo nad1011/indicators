@@ -203,6 +203,31 @@ def validate_risk_cases(cases):
         return False
 
 
+def validate_observe_artifacts(evidence):
+    """Read the fixed run-local native fixture files, never caller-selected evidence roots."""
+    from az03_native.observe import _canonical, _verify_chain
+
+    try:
+        names = {"manifest.json", "manifest.commit.json", "records.jsonl",
+                 "migration.receipt.json", "migration.receipt.commit.json"}
+        artifacts = evidence["observe_artifacts"]
+        root = Path(evidence["artifacts"]["summary"]["path"]).resolve().parent / "observe-fixture"
+        if set(artifacts) != names:
+            return False
+        for name, item in artifacts.items():
+            path = Path(item["path"])
+            if path.resolve() != root / name or path.is_symlink():
+                return False
+            if hashlib.sha256(path.read_bytes()).hexdigest() != item["sha256"]:
+                return False
+        manifest, records = _verify_chain(root)
+        return (root.joinpath("manifest.json").read_bytes() == _canonical(manifest)
+                and root.joinpath("records.jsonl").read_bytes() == b"".join(
+                    _canonical(record) + b"\n" for record in records))
+    except (KeyError, OSError, TypeError, ValueError):
+        return False
+
+
 def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, not_before):
     """Bind a newly requested native invocation to current complete compiled sources."""
     try:
@@ -274,6 +299,8 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             return {"accepted": False}
         if ("#define AZ03_MIGRATION_SUITE" in header.splitlines()) != (suite == "migration"):
             return {"accepted": False}
+        if ("#define AZ03_OBSERVE_SUITE" in header.splitlines()) != (suite == "observe"):
+            return {"accepted": False}
         tester_lane = suite == "execution_tester"
         if ("#define AZ03_EXECUTION_TESTER" in header.splitlines()) != tester_lane:
             return {"accepted": False}
@@ -325,6 +352,12 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
                 return {"accepted": False}
         if suite == "controller":
             if not validate_ea_compile(evidence, sources):
+                return {"accepted": False}
+        if suite == "observe":
+            if (not validate_observe_artifacts(evidence)
+                    or summary["cases"].get("observe_writer") != {
+                        "synthetic_fixture": True, "retained": "observe-fixture", "passed": True,
+                    } or evidence["protected_before"] != evidence["protected_after"]):
                 return {"accepted": False}
         if evidence.get("input_pack"):
             for item in evidence["input_pack"].values():

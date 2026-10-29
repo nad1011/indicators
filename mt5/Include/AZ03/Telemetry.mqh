@@ -230,6 +230,7 @@ public:
       string body="{\"schema\":1,\"sequence\":"+IntegerToString(state.journal.sequence)+",\"owner_generation\":"+IntegerToString(generation)+
          ",\"publication_sequence\":"+IntegerToString(publication)+",\"published_uptime_msc\":"+IntegerToString(uptime)+",\"ea_version\":\"1.00\",\"build_hash\":"+AZJsonString(m_build)+",\"reference_hash\":"+AZJsonString(m_reference)+
          ",\"binding\":"+AZTelemetryBinding(state.envelope.binding)+",\"requested_mode\":"+AZJsonString(state.controls.requested_mode)+",\"effective_mode\":"+AZJsonString(health.effective_mode)+
+         ",\"config_id\":"+AZJsonString(state.controls.configuration.id)+",\"config_version\":"+AZJsonString(state.controls.configuration.version)+
          ",\"pause_entries\":"+(state.controls.pause_entries ? "true" : "false")+",\"release_ready\":"+(health.release_ready ? "true" : "false")+",\"server_epoch\":"+IntegerToString(health.server_epoch)+
          ",\"utc\":"+utc+",\"time_basis\":"+AZJsonString(utc=="null" ? "broker" : "broker_epoch_and_explicit_mapped_utc")+",\"clock_id\":"+AZJsonString(state.controls.configuration.clock.id)+",\"clock_version\":"+AZJsonString(state.controls.configuration.clock.map_version)+
          ",\"latest_m5_server\":"+IntegerToString(m5)+",\"latest_h1_server\":"+IntegerToString(h1)+",\"callback_ms\":"+AZTelemetryNumber(health.callback_ms)+",\"startup_ms\":"+AZTelemetryNumber(health.startup_ms)+

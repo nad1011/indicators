@@ -83,6 +83,8 @@ void AZServiceExecutorRequestCases()
    long through=0; AZAssert(telemetry.Pump(through,error) && through==2,"service_executor_actual_telemetry_commit");
    AZEvent next; bool found=false;
    for(int i=0;i<4;i++) if(box.Next(broker.account.server_epoch,next,error) && next.id==unknown_id) { found=true; break; }
+   if(!found || next.name!="entry_result" || next.reason!="unknown" || next.proof_basis!="request" || next.ticket!="" || next.position_id!="")
+      Print("AZ03 SERVICE DIAGNOSTIC unknown found=",found," id=",next.id," expected=",unknown_id," name=",next.name," reason=",next.reason," proof=",next.proof_basis," ticket=[",next.ticket,"] position=[",next.position_id,"] error=",error.code);
    AZAssert(found && next.name=="entry_result" && next.reason=="unknown" && next.proof_basis=="request" && next.ticket=="" && next.position_id=="", "service_executor_unknown_consumable_without_fill_identity");
    CAZCredentials credentials; CAZAttemptTransport http; http.box=GetPointer(box); http.event_id=unknown_id; CAZTelegram telegram;
    AZAssert(AZServiceCredentials(owner.Directory(),shared.value.envelope.binding,credentials,error) &&
@@ -138,7 +140,10 @@ void AZServiceManualRequestCase()
    }
    AZAssert(broker.sends==1 && ArraySize(shared.value.positions)==0 && StringLen(event_id)>0 && timestamped,"service_manual_pending_observed_broker_timestamp");
    long through=0; AZEvent next;
-   AZAssert(telemetry.Pump(through,error) && through==1 && AZServiceDue(box,close,next,error) && next.id==event_id && next.name=="BE_pending" && next.proof_basis=="request" && next.position_id=="" && next.ticket==live.ticket,"service_manual_pending_consumed_with_exact_ticket");
+   bool manual_consumed=telemetry.Pump(through,error) && through==1 && AZServiceDue(box,close,next,error);
+   if(!manual_consumed || next.id!=event_id || next.name!="BE_pending" || next.proof_basis!="request" || next.position_id!="" || next.ticket!=live.ticket)
+      Print("AZ03 SERVICE DIAGNOSTIC manual consumed=",manual_consumed," through=",through," id=",next.id," expected=",event_id," name=",next.name," proof=",next.proof_basis," ticket=[",next.ticket,"] expected_ticket=",live.ticket," position=[",next.position_id,"] error=",error.code);
+   AZAssert(manual_consumed && next.id==event_id && next.name=="BE_pending" && next.proof_basis=="request" && next.position_id=="" && next.ticket==live.ticket,"service_manual_pending_consumed_with_exact_ticket");
    CAZCredentials credentials; CAZAttemptTransport http; http.box=GetPointer(box); http.event_id=event_id; CAZTelegram telegram;
    AZServiceCredentials(owner.Directory(),shared.value.envelope.binding,credentials,error);
    telegram.Configure(GetPointer(http),GetPointer(credentials),GetPointer(box),shared.value.envelope.binding,error);

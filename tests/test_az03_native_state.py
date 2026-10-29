@@ -2,6 +2,9 @@
 
 import json
 import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -45,6 +48,31 @@ def test_state_result_rejects_missing_or_failed_observed_boundaries():
             changed = {k: dict(v) for k, v in valid.items()}
             changed[name][field] = not value if type(value) is bool else []
             assert not validate_state_cases(changed)
+
+
+def test_state_regeneration_requires_no_shipped_oracle_or_production_codec(tmp_path):
+    """A circular fixture reader or shared codec cannot independently regenerate."""
+    for relative in (
+        "scripts/regenerate_az03_state_vectors.py",
+        "tests/az03_native_state_vectors.py",
+        "tests/fixtures/az03_native_full_state_fields.json",
+    ):
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / relative, target)
+    output = tmp_path / "mt5/Tests/AZ03/StateVectors.mqh"
+    output.parent.mkdir(parents=True)
+    environment = dict(os.environ, PYTHONPATH="")
+    command = [sys.executable, str(tmp_path / "scripts/regenerate_az03_state_vectors.py")]
+    first = subprocess.run(command, cwd=tmp_path, env=environment, capture_output=True, text=True)
+    assert first.returncode == 0, first.stdout + first.stderr
+    generated = output.read_bytes()
+    assert generated == (ROOT / "mt5/Tests/AZ03/StateVectors.mqh").read_bytes()
+    # Replacing the output with garbage must not feed garbage back into the oracle.
+    output.write_bytes(b"not a state fixture\r\n")
+    second = subprocess.run(command, cwd=tmp_path, env=environment, capture_output=True, text=True)
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert output.read_bytes() == generated
 
 
 @pytest.mark.skipif(os.environ.get("AZ03_NATIVE_INTEGRATION") != "1",

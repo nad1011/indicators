@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester','management','controller','services','migration')][string]$Suite,
+    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester','management','controller','services','migration','observe')][string]$Suite,
     [Parameter(Mandatory=$true)][string]$RunRoot,
     [string]$MetaEditor = 'C:\Program Files\Five Percent Online MetaTrader 5\MetaEditor64.exe',
     [string]$Terminal = 'C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe',
@@ -243,6 +243,7 @@ try {
     if ($Suite -eq 'management') { $header+="#define AZ03_MANAGEMENT_SUITE`r`n" }
     if ($Suite -eq 'controller') { $header+="#define AZ03_CONTROLLER_SUITE`r`n" }
     if ($Suite -eq 'migration') { $header+="#define AZ03_MIGRATION_SUITE`r`n" }
+    if ($Suite -eq 'observe') { $header+="#define AZ03_OBSERVE_SUITE`r`n" }
     if ($Suite -eq 'execution') { $header+="#define AZ03_EXECUTION_SUITE`r`n" }
     if ($Suite -eq 'risk') { $header+="#define AZ03_RISK_SUITE`r`n" }
     if ($Suite -eq 'replay') {
@@ -437,7 +438,7 @@ ShutdownTerminal=1
     Copy-Item -LiteralPath $journal[0].FullName -Destination $journalSnapshot
     $replayArtifacts=Retain-Replay
     $stateArtifacts=@{}
-    if ($Suite -in @('state','execution','execution_tester','management','controller','services')) {
+    if ($Suite -in @('state','execution','execution_tester','management','controller','services','observe')) {
         $stateDirectory=Join-Path $run 'state'
         New-Item -ItemType Directory -Path $stateDirectory|Out-Null
         foreach ($file in @(Get-ChildItem -LiteralPath $common -Recurse -File)) {
@@ -503,6 +504,15 @@ ShutdownTerminal=1
     $evidence['invoked_private_terminal_pids']=$invokedPids
     $evidence['remaining_private_agent_count']=$remainingAgents.Count
     if ($Suite -in @('execution','execution_tester','management','controller','services')) { $evidence['execution_artifacts']=$stateArtifacts }
+    if ($Suite -eq 'observe') {
+        # Fixed nonce-scoped fixture paths only. Caller-provided evidence paths
+        # cannot stand in for bytes emitted by this guarded MQL5 invocation.
+        $observed=@{}
+        foreach ($name in @('manifest.json','manifest.commit.json','records.jsonl','migration.receipt.json','migration.receipt.commit.json')) {
+            $observed[$name]=$stateArtifacts['observe-fixture/'+$name]
+        }
+        $evidence['observe_artifacts']=$observed
+    }
     if ($ExecutionTestTrading) {
         $evidence['execution_mode']='custom-real-ticks-v1'; $evidence['tick_model']=4; $evidence['custom_symbol']=$testSymbol
         $evidence['execution_manifest']=Artifact (Join-Path $stateDirectory 'execution-capability.txt')

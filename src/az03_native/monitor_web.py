@@ -79,6 +79,22 @@ def make_server(service, port=8780):
 
         def _method_not_allowed(self):
             self.close_connection = True
+            # Closing a Windows TCP socket with an unread request body can
+            # reset it before the client receives the refusal. Consume only a
+            # bounded ordinary body; never parse it or dispatch any command.
+            length = self.headers.get("Content-Length", "0")
+            if (not self.headers.get("Transfer-Encoding")
+                    and length.isascii() and length.isdecimal()):
+                count = int(length) if len(length) <= 4 else 1025
+                if 0 < count <= 1024:
+                    timeout = self.connection.gettimeout()
+                    try:
+                        self.connection.settimeout(1)
+                        self.rfile.read(count)
+                    except OSError:
+                        pass
+                    finally:
+                        self.connection.settimeout(timeout)
             self._headers(405, "application/json")
             self.wfile.write(b'{"error":"method not allowed"}')
 

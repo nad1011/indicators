@@ -2,23 +2,36 @@
 #define AZ03_TESTS_SERVICE_RUNTIME_CASES_MQH
 #include "Services/Loop.mqh"
 #include "ServiceDeliveryCases.mqh"
-// S3 native runtime cases. 123 straight-line assertions, no assertion
-// inside a loop, so the services suite grows by exactly 123
-// (141 -> 264): 59 original S3 assertions + 64 fix-round assertions
+// S3 native runtime cases. 131 straight-line assertions, no assertion
+// inside a loop, so the services suite grows by exactly 131
+// (141 -> 272): 59 original S3 assertions + 64 fix-round assertions
 // (B2 rebuild 43, I1 credential reload 17, I2 boundary calendar 1,
-// M4 line-anchored header 1, M5 config id/version 2).
+// M4 line-anchored header 1, M5 config id/version 2) + 2 header-case
+// assertions + 3 native status publication/monitor-contract assertions
+// + 3 source-specific HTTP response assertions.
 // Pure calendar/clock cases use reply structs directly; the loop section
 // drives a real producer/outbox/credentials/telegram stack with the fake
 // transport only (no real HTTP, no trading). Broker server epochs use
 // 2026-01-06 with a provisioned GMT+3-style offset of 10800 seconds:
 // server 1767672000 == UTC 1767661200; the UTC week starts Monday
 // 2026-01-05 (1767571200) and ends 1768176000.
+class CAZRuntimeTransport : public CAZFakeTransport
+{
+public:
+   bool Request(const string method,const string endpoint,const uchar &body[],const int timeout_ms,AZHttpReply &reply,AZError &error) override
+   {
+      bool ok=CAZFakeTransport::Request(method,endpoint,body,timeout_ms,reply,error);
+      // Model the actual endpoint response; other replies retain their script.
+      if(ok && scripted_status==200 && StringFind(endpoint,"https://www.google.com/generate_204?")==0) reply.status=204;
+      return ok;
+   }
+};
 bool AZRuntimeWriteCommitted(const string name,const string format,const uchar &payload[])
 {
    string digest; if(!AZBinaryDigest(payload,digest)) return false;
    string hex=""; for(int i=0;i<ArraySize(payload);i++) hex+=StringFormat("%02x",payload[i]);
-   CAZBinaryIO wrap; int n=ArraySize(payload);
-   if(!wrap.Text(format) || !wrap.Int(n) || !wrap.Text(hex) || !wrap.Text(digest) || !wrap.Text("COMMITTED")) return false;
+   CAZBinaryIO wrap; int n=ArraySize(payload); string wire_format=format,marker="COMMITTED";
+   if(!wrap.Text(wire_format) || !wrap.Int(n) || !wrap.Text(hex) || !wrap.Text(digest) || !wrap.Text(marker)) return false;
    uchar bytes[]; if(!wrap.Bytes(bytes)) return false;
    int h=FileOpen(name,FILE_COMMON|FILE_WRITE|FILE_BIN);
    if(h==INVALID_HANDLE) return false;
@@ -93,9 +106,17 @@ string AZServiceRuntimeCases()
    // Clock pure cases.
    long date_utc=0;
    AZAssert(AZParseHttpDate("Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n",date_utc,error) && date_utc==utc0,"runtime_clock_date_valid");
+   AZAssert(AZParseHttpDate("date: Tue, 06 Jan 2026 01:00:00 GMT\r\n",date_utc,error) && date_utc==utc0,"runtime_clock_date_lowercase_valid");
+   AZAssert(AZParseHttpDate("dAtE: Tue, 06 Jan 2026 01:00:00 GMT\r\n",date_utc,error) && date_utc==utc0,"runtime_clock_date_mixedcase_valid");
    AZAssert(!AZParseHttpDate("X-Foo: bar\r\n",date_utc,error) && error.code=="service_clock_date","runtime_clock_date_missing");
    AZAssert(!AZParseHttpDate("Date: Tue, 06 Jan 2026 01:00:00 EST\r\n",date_utc,error) && error.code=="service_clock_date","runtime_clock_date_zone_refused");
    AZAssert(!AZParseHttpDate("X-Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n",date_utc,error) && error.code=="service_clock_date","runtime_clock_date_substring_refused");
+   AZClockSample http_sample; AZHttpReply clock_reply;
+   clock_reply.status=204; clock_reply.headers="Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n"; clock_reply.start_msc=0; clock_reply.end_msc=100;
+   AZAssert(AZClockSampleFromReply("google_generate_204",t0,clock_reply,http_sample,error) && http_sample.reference_utc==utc0,"runtime_clock_google_204_accepted");
+   AZAssert(!AZClockSampleFromReply("cloudflare_trace",t0,clock_reply,http_sample,error) && error.code=="service_clock_http","runtime_clock_cloudflare_204_refused");
+   clock_reply.status=200;
+   AZAssert(!AZClockSampleFromReply("untrusted",t0,clock_reply,http_sample,error) && error.code=="service_clock_source","runtime_clock_unknown_source_refused");
    AZClockSample samples[]; AZClockEvidence evidence;
    ArrayResize(samples,2);
    samples[0].source="cloudflare_trace"; samples[0].server_epoch=t0; samples[0].reference_utc=utc0; samples[0].local_msc=t0*1000; samples[0].reference_msc=utc0*1000; samples[0].duration_msc=100; samples[0].cached=true;
@@ -106,7 +127,7 @@ string AZServiceRuntimeCases()
    samples[0].duration_msc=100; ArrayResize(samples,1);
    AZAssert(!AZValidateClock(samples,evidence,error) && error.code=="service_clock_source","runtime_clock_single_source_refused");
    ArrayResize(samples,2);
-   samples[1].server_epoch=t0; samples[1].reference_utc=utc0+10; samples[1].local_msc=t0*1000; samples[1].reference_msc=(utc0+10)*1000; samples[1].duration_msc=100; samples[1].cached=false;
+   samples[1].source="google_generate_204"; samples[1].server_epoch=t0; samples[1].reference_utc=utc0+10; samples[1].local_msc=t0*1000; samples[1].reference_msc=(utc0+10)*1000; samples[1].duration_msc=100; samples[1].cached=false;
    AZAssert(!AZValidateClock(samples,evidence,error) && error.code=="service_clock_skew","runtime_clock_skew_refused");
    samples[1].reference_utc=utc0; samples[1].reference_msc=utc0*1000;
    samples[0].server_epoch=t0; samples[1].server_epoch=t0+1; samples[1].local_msc=(t0+1)*1000;
@@ -134,10 +155,11 @@ string AZServiceRuntimeCases()
    AZAssert(AZRuntimeWriteClockMap(producer.home,producer.binding,t0),"runtime_loop_clockmap_written");
    CAZOutbox box;
    AZAssert(box.Configure(producer.root,producer.binding,(datetime)t0,error),"runtime_loop_outbox_configured");
-   CAZFakeTransport fake; CAZTelegram telegram;
+   CAZRuntimeTransport fake; CAZTelegram telegram;
    AZAssert(telegram.Configure(GetPointer(fake),GetPointer(credentials),GetPointer(box),producer.binding,error),"runtime_loop_telegram_configured");
    CAZServiceLoop loop;
    AZAssert(loop.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials),GetPointer(box),GetPointer(telegram),producer.home,producer.binding,error),"runtime_loop_configured");
+   AZAssert(!FileIsExist(producer.home+"service.status.json",FILE_COMMON) && !FileIsExist(producer.home+"service.status.json.commit",FILE_COMMON),"runtime_service_status_unavailable_before_publication");
    fake.scripted_status=200; fake.scripted_body="{}"; fake.scripted_error=""; fake.scripted_headers="Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n";
    int requests=fake.requests; AZServiceSnapshot snap;
    AZAssert(loop.Step((datetime)t0,snap,error) && fake.requests==requests+1 && loop.LastAction()=="clock","runtime_loop_clock_sample_one");
@@ -153,6 +175,19 @@ string AZServiceRuntimeCases()
    CAZServiceInputs inputs; AZServiceSnapshot loaded;
    AZAssert(inputs.Configure(producer.home,producer.binding,error) && inputs.Load(loaded,error) && loaded.sequence==3 && loaded.calendar_status=="ready" && loaded.clock_status=="ready","runtime_loop_service_bin_loads");
    AZAssert(loaded.config_id=="cfg-v1" && loaded.config_version=="1","runtime_loop_service_bin_config");
+   // Independent M1 monitor contract: read the actual producer bytes,
+   // require the public filename, schema, same binding and positive
+   // sequence; then verify the separately committed marker against them.
+   string status_json,status_marker,status_digest,status_actual,clock_status,calendar_status;
+   CAZServiceJson status_body,status_commit; long status_schema=0,status_sequence=0,marker_schema=0,marker_sequence=0;
+   bool status_read=AZServiceRead(producer.home+"service.status.json",status_json);
+   AZAssert(status_read && status_body.Parse(status_json) && status_body.Integer(0,"schema",status_schema) && status_schema==1 &&
+      status_body.Integer(0,"sequence",status_sequence) && status_sequence==3 && AZServiceBindingJSONMatches(status_body,status_body.Find(0,"binding"),producer.binding) &&
+      status_body.String(0,"clock_status",clock_status) && clock_status=="ready" && status_body.String(0,"calendar_status",calendar_status) && calendar_status=="ready","runtime_service_status_matches_monitor_contract");
+   AZAssert(status_read && AZServiceRead(producer.home+"service.status.json.commit",status_marker) && status_commit.Parse(status_marker) &&
+      status_commit.Only(0,"schema|sequence|sha256") && status_commit.Integer(0,"schema",marker_schema) && marker_schema==1 &&
+      status_commit.Integer(0,"sequence",marker_sequence) && marker_sequence==3 && status_commit.String(0,"sha256",status_digest) &&
+      AZServiceHash(status_json,status_actual) && status_digest==status_actual,"runtime_service_status_committed_digest_matches_bytes");
    AZAssert(AZServiceWrite(producer.home+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9814\nconfig_id=cfg-v2\nconfig_version=2\n"),"runtime_loop_config_rewritten");
    AZAssert(loop.ReloadConfig(error) && loop.ConfigId()=="cfg-v2" && loop.ConfigVersion()=="2","runtime_loop_config_reloaded");
    requests=fake.requests;

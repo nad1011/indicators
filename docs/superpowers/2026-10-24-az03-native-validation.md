@@ -1,3 +1,8 @@
+> Latest Windows continuation (29 October 2026): see
+> [ROUND3 handoff](../handoffs/2026-10-28-az03-native/CONTINUE-HERE-ROUND3.md)
+> and its source-bound results. The Linux results below are historical;
+> they do not describe the new Windows verification or grant release approval.
+
 # AZ03 native validation — actual results (2026-10-28 continuation)
 
 This document records only results actually produced. Saved

@@ -45,7 +45,21 @@ def test_h1_export_uses_frozen_timeline_and_preserves_prefix(tmp_path):
         assert hashlib.sha256((FROZEN / "bytes" / name).read_bytes()).hexdigest() == expected
         if (name.startswith(("src/indicators/", "src/az03_mt5/"))
                 and name not in MIGRATION_OPERATIONAL_FILES):
-            assert hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == expected
+            current = (ROOT / name).read_bytes()
+            if name == "src/az03_mt5/manual_be.py":
+                # Task14's fourth legacy send boundary adds only the ownership
+                # import and guard. Strip that exact overlay, then retain the
+                # full frozen-byte comparison for every management decision.
+                overlay = b"from .ownership import python_write_guard\n"
+                wrapper = b"        with python_write_guard(self.home):\n"
+                assert current.count(overlay) == current.count(wrapper) == 1
+                current = current.replace(overlay, b"")
+                start = current.index(wrapper)
+                end = current.index(b"        observed = e.api.positions_get()\n", start)
+                guarded = current[start + len(wrapper):end].splitlines(keepends=True)
+                assert guarded and all(line.startswith(b"    ") for line in guarded)
+                current = current[:start] + b"".join(line[4:] for line in guarded) + current[end:]
+            assert hashlib.sha256(current).hexdigest() == expected
     assert json.loads((tmp_path / "vectors/h1-vectors.json").read_text()) == result
     assert (tmp_path / "vectors/H1ExpectedVectors.mqh").read_bytes() == (
         ROOT / "mt5/Tests/AZ03/H1ExpectedVectors.mqh"

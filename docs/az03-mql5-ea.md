@@ -11,7 +11,8 @@ execution state, bot BE and explicitly adopted manual BE. The frozen reference
 manifest is `.tmp/az03-native-reference-final/manifest.json`, SHA256
 `84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a`.
 No dashboard or Python process owns trading. Network/calendar acquisition and
-notification delivery belong to separate companion services, outside Task13.
+notification delivery belong to the separate native `AZ03Network` companion
+service. They never run in the EA Tick callback.
 
 ## Controls and evidence
 
@@ -41,14 +42,16 @@ Current clock readiness is a separate typed acquisition from
 confirmed configuration and complete clock-map bytes. The acquisition expires
 within600seconds; a calendar export cannot renew it. Missing, stale or
 mismatched proof keeps effective Observe and blocks entry/BE. Historical map
-rows remain available for read-only broker-event lineage. No producer or
-network acquisition is implemented in this task.
+rows remain available for read-only broker-event lineage. The native companion
+implements acquisition; actual endpoints, broker clock and forward operation
+still require on-terminal verification. Google `generate_204` requires HTTP204;
+Cloudflare requires HTTP200. Unknown sources are refused.
 
 
 The local input wrapper is binary: declared format, byte count, lowercase hex
 payload, SHA256 and `COMMITTED`, with no trailing bytes. Control and service
 formats are `az03-control-v1` and `az03-service-v1`. Payloads are limited
-to1MiB. The companion producer is not implemented here; partial, missing,
+to1MiB. The native companion publishes this wrapper; partial, missing,
 wrong-binding and checksum-invalid inputs never grant a new capability.
 The last accepted service sequence, exact payload digest and configuration
 scope commit before adoption and survive restart. Equal sequence requires
@@ -230,11 +233,27 @@ migration. Live stays DISABLED.
 
 Release certification is `src/az03_native/certificate.py` plus
 `scripts/verify_az03_native_release.py` (exit 0 passed, 2 pending,
-1 failed). It is read-only and never activates Live: a passed
-certificate only permits the user to activate Live explicitly in
-MT5. Actual results are recorded in
-`docs/superpowers/2026-10-24-az03-native-validation.md`. As of
-2026-10-28 the real release certificate is **pending**: full
-pytest, native suites, 2 complete server trading days in Observe,
-a rollover, and an accepted setup have not been produced on this
-Linux VM. Live stays DISABLED.
+1 failed). It is read-only and never activates Live. Production activation
+evidence installation is still unavailable; a JSON certificate cannot toggle
+the current EA. Live stays DISABLED.
+
+The latest Windows verification and remaining work are in
+`docs/handoffs/2026-10-28-az03-native/CONTINUE-HERE-ROUND3.md` and its linked
+results. Successful native suites, actual PowerShell scripts in temporary
+targets and Edge over actual native fixture telemetry are not real-account
+installation, forward observation or a release certificate.
+
+The native EA now records `observe/manifest.json`, `manifest.commit.json`,
+`records.jsonl` and an immutable original migration receipt/marker. Collection
+requires confirmed exact Observe configuration, owned committed state, actual
+`committed_native` migration and current native clock evidence. Missing evidence
+reports `observe_collection` waiting; it does not grant Live. Retain original
+files across restart; gaps cannot be relabeled continuous coverage.
+
+Task15 remains incomplete: native broker/symbol trading-day/session evidence
+and its verifier are absent, so `broker_trading_days` stays pending even when
+raw calendar-day coverage passes. Genuine same-broker observation must cover
+at least two complete trading days, a rollover and an accepted setup. A trusted
+independent final-review signature, current migration/monitor evidence and
+production activation integration remain prerequisites. Real Telegram testing
+requires separate permission. Credentials stay local.

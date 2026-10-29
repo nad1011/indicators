@@ -6,6 +6,7 @@ presented as a real trading day, rollover, or accepted setup. Real
 Observe evidence can only come from a real MT5/Windows lane.
 """
 
+import base64
 import copy
 import hashlib
 import json
@@ -15,7 +16,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+import az03_native.observe as observe_module
 from az03_native.certificate import certify
 from az03_native.observe import (
     DAY_SECONDS,
@@ -39,6 +42,17 @@ CONFIG_ID = "cfg-1"
 CONFIG_VERSION = "1"
 BASE = 20000 * 86400  # a server-epoch day boundary, for day-bucket tests
 NOW = datetime(2026, 10, 28, 10, tzinfo=UTC)
+# Public, deterministic TEST FIXTURE key. Never a production reviewer key.
+REVIEW_FIXTURE_KEY = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
+
+
+@pytest.fixture(autouse=True)
+def fixture_reviewer_pin(monkeypatch):
+    monkeypatch.setattr(observe_module, "TRUSTED_REVIEW_KEYS", {
+        "fixture-key-1": (
+            "independent-reviewer-fixture", REVIEW_FIXTURE_KEY.public_key().public_bytes_raw(),
+        ),
+    }, raising=False)
 
 
 def clock(server_epoch):
@@ -49,15 +63,11 @@ def clock(server_epoch):
     }
 
 
-def producer(tmp_path, interval=900):
+def producer(tmp_path, interval=900, identity=None):
+    identity = identity or expected()
     return ObserveProducer.create(
         tmp_path / "observe",
-        binding=BINDING,
-        build_hash=BUILD,
-        config_id=CONFIG_ID,
-        config_version=CONFIG_VERSION,
-        reference_hash=REFERENCE,
-        migration=MIGRATION,
+        **identity,
         heartbeat_interval_seconds=interval,
     )
 
@@ -73,9 +83,9 @@ def expected():
     }
 
 
-def complete_fixture(tmp_path):
+def complete_fixture(tmp_path, identity=None):
     """TEST FIXTURE: 2 complete server days, 1 rollover, 1 accepted setup."""
-    prod = producer(tmp_path)
+    prod = producer(tmp_path, identity=identity)
     prod.start(BASE, clock(BASE))
     for step in range(1, 193):
         epoch = BASE + step * 900
@@ -142,6 +152,61 @@ def test_producer_clean_restart_has_no_gap_record(tmp_path):
     _, records = _verify_chain(tmp_path / "observe")
     assert [r["kind"] for r in records] == ["start", "stop", "start"]
     assert records[2]["restarted"] is True
+
+
+def test_gap_ended_root_reopens_but_never_gains_restart_gap_coverage(tmp_path):
+    prod = producer(tmp_path)
+    prod.start(BASE, clock(BASE))
+    prod.record_gap(BASE, BASE + 900, "interrupted", clock(BASE + 900))
+    # A trailing gap is resumable state, never final certification evidence.
+    with pytest.raises(ValueError, match="ends with a gap"):
+        _verify_chain(tmp_path / "observe")
+    reopened = ObserveProducer.open(tmp_path / "observe", expected=expected())
+    resumed_epoch = BASE + DAY_SECONDS + 60
+    reopened.resume(resumed_epoch, clock(resumed_epoch))
+    for step in range(1, 193):
+        epoch = resumed_epoch + step * 900
+        reopened.heartbeat(epoch, clock(epoch))
+        if step == 96:
+            reopened.record_rollover(epoch, clock(epoch))
+        if step == 4:
+            reopened.record_accepted_setup(epoch, clock(epoch), "gap-day-setup")
+    _, records = _verify_chain(tmp_path / "observe")
+    assert [record["kind"] for record in records[:3]] == ["start", "gap", "start"]
+    assert records[2]["restarted"] is True
+    result = evaluate_observe(tmp_path / "observe", expected())
+    assert result["status"] == "failed"
+    # The first resumed day overlaps the outage, even though its first
+    # heartbeat is within the normal 1800-second day-edge tolerance.
+    assert result["details"]["complete_days"] == [BASE + 2 * DAY_SECONDS]
+    assert result["details"]["accepted_setup_in_complete_day_count"] == 0
+
+
+def test_reopened_pending_gap_requires_resume_and_hostile_chain_keeps_outage(tmp_path):
+    prod = producer(tmp_path)
+    prod.start(BASE - 1800, clock(BASE - 1800))
+    prod.record_gap(BASE - 1800, BASE - 300, "persisted", clock(BASE - 300))
+    reopened = ObserveProducer.open(tmp_path / "observe")
+    with pytest.raises(ValueError, match="resume"):
+        reopened.heartbeat(BASE + 600, clock(BASE + 600))
+    # The verifier cannot trust API discipline. A hostile chain can put
+    # annotations before its first recovered heartbeat, without resume().
+    specs = [
+        ("start", BASE - 1800, {"restarted": False}),
+        ("gap", BASE - 300, {"gap_from_server": BASE - 1800,
+                             "gap_to_server": BASE - 300, "reason": "persisted"}),
+        ("rollover", BASE - 300, {}),
+    ]
+    for day in range(2):
+        for offset in range(600, DAY_SECONDS, 900):
+            specs.append(("heartbeat", BASE + day * DAY_SECONDS + offset, {}))
+            if day == 1 and offset == 600:
+                specs.append(("accepted_setup", BASE + DAY_SECONDS + 600,
+                              {"setup_id": "after-outage"}))
+    specs.append(("stop", BASE + 2 * DAY_SECONDS, {}))
+    result = evaluate_observe(_craft_observe(tmp_path, specs, "hostile-gap"), expected())
+    assert result["status"] == "failed"
+    assert result["details"]["complete_days"] == [BASE + DAY_SECONDS]
 
 
 def test_producer_chain_tamper_and_wrong_identity_refuse(tmp_path):
@@ -265,7 +330,7 @@ def calendar_evidence():
             {"title": "EUR event", "country": "EUR", "date": event_time, "impact": "High"},
         ]
     )
-    return parse_calendar(body, monday + 1000)
+    return dict(parse_calendar(body, monday + 1000), raw_body=body, http_status=200)
 
 
 def test_calendar_adapter_passes_and_refuses_stale_and_flag():
@@ -278,6 +343,21 @@ def test_calendar_adapter_passes_and_refuses_stale_and_flag():
     assert evaluate_calendar(tampered, now_utc=evidence["from_utc"] + 2000)["status"] == "failed"
 
 
+def test_calendar_requires_raw_feed_and_rejects_minted_high_event():
+    evidence = calendar_evidence()
+    parsed_only = {k: v for k, v in evidence.items() if k not in ("raw_body", "http_status")}
+    assert evaluate_calendar(parsed_only, now_utc=evidence["from_utc"] + 2000)["status"] == "failed"
+    # Keep a genuine parsed High window, but the actual feed says Medium.
+    # A conforming event id and +/-120s window cannot substitute for parsing.
+    body = json.dumps([{
+        "country": "USD", "impact": "Medium",
+        "date": datetime.fromtimestamp(evidence["from_utc"] + 3600, UTC).isoformat(),
+    }])
+    forged = dict(evidence, raw_body=body, http_status=200)
+    result = evaluate_calendar(forged, now_utc=evidence["from_utc"] + 2000)
+    assert result["status"] == "failed"
+
+
 # --- Migration adapter (real verify_native_commit over fixture files) ---
 
 def _text(value):
@@ -285,7 +365,7 @@ def _text(value):
     return struct.pack("<i", len(raw)) + raw
 
 
-def migration_fixture(tmp_path):
+def migration_fixture(tmp_path, *, build_hash=None):
     from test_az03_native_migration_receipt import checkpoint as receipt_checkpoint
     from test_az03_native_migration_receipt import record as receipt_record
     from test_az03_native_migration_receipt import save as receipt_save
@@ -327,7 +407,7 @@ def migration_fixture(tmp_path):
         "reference_sha256": migration_module.REFERENCE_SHA256,
         "source_archive_sha256": artifact["source_archive_sha256"],
         "projection_sha256": artifact["projection_sha256"],
-        "build_hash": "b" * 64,
+        "build_hash": build_hash or "b" * 64,
         "owner_generation": 1,
         "journal_sequence": 2,
         "commit_sequence": 2,
@@ -348,7 +428,7 @@ def migration_fixture(tmp_path):
         "publication_sequence": 1,
         "published_uptime_msc": 100,
         "binding": dict(STRICT_BINDING),
-        "build_hash": "b" * 64,
+        "build_hash": build_hash or "b" * 64,
         "reference_hash": migration_module.REFERENCE_SHA256,
         "effective_mode": "Observe",
         "positions": [],
@@ -384,26 +464,26 @@ def test_migration_adapter_passes_real_receipt_and_refuses_tamper(tmp_path):
 
 # --- Monitor adapter ---
 
-def monitor_fixture(tmp_path):
+def monitor_fixture(tmp_path, identity=None, *, root=None):
     from test_az03_native_migration_receipt import save as receipt_save
 
-    root = tmp_path / "monitor-root"
-    root.mkdir(parents=True)
+    identity = identity or expected()
+    root = root or tmp_path / "monitor-root"
+    root.mkdir(parents=True, exist_ok=True)
     snapshot = {
         "schema": 1,
         "sequence": 2,
         "owner_generation": 1,
         "publication_sequence": 1,
         "published_uptime_msc": 100,
-        "binding": dict(BINDING),
-        "build_hash": BUILD,
-        "reference_hash": REFERENCE,
+        **{k: v for k, v in identity.items() if k != "migration"},
         "effective_mode": "Observe",
         "positions": [],
         "account_positions": [],
         "orders": [],
         "intents": [],
-        "account": {"complete": True, "connected": True, "snapshot_digest": "c" * 64},
+        "account": {"complete": True, "connected": True, "snapshot_digest": "c" * 64,
+                    "currency": "USD"},
     }
     digest = receipt_save(root, "snapshot.json", snapshot)
     receipt_save(
@@ -412,7 +492,7 @@ def monitor_fixture(tmp_path):
         {"schema": 1, "sha256": digest, "sequence": 2, "owner_generation": 1,
          "publication_sequence": 1},
     )
-    status = {"schema": 1, "sequence": 3, "binding": dict(BINDING), "services": {}}
+    status = {"schema": 1, "sequence": 3, "binding": identity["binding"], "services": {}}
     raw = json.dumps(status, sort_keys=True).encode()
     (root / "service.status.json").write_bytes(raw)
     marker = {"schema": 1, "sequence": 3, "sha256": hashlib.sha256(raw).hexdigest()}
@@ -437,15 +517,24 @@ def test_monitor_adapter_passes_fresh_and_refuses_stale_and_tamper(tmp_path):
 
 # --- Review adapter ---
 
-def review(files):
-    return {
+def review(files, identity_sha256=None):
+    document = {
+        "schema": "az03-final-review-v1",
         "reviewer": "independent-reviewer-fixture",
         "date": "2026-10-28",
         "scope": "Task 15 producer, adapters, certificate, activation",
         "verdict": "approved",
-        "signature": "sig-fixture-1",
+        "signature_algorithm": "ed25519",
+        "key_id": "fixture-key-1",
         "source_hashes": dict(files),
     }
+    if identity_sha256 is not None:
+        document["observation_identity_sha256"] = identity_sha256
+    signed = b"az03-final-review-v1\n" + json.dumps(
+        document, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+    ).encode()
+    document["signature"] = base64.b64encode(REVIEW_FIXTURE_KEY.sign(signed)).decode("ascii")
+    return document
 
 
 def test_review_adapter_passes_and_refuses_unsigned_mismatch_and_flag():
@@ -463,6 +552,43 @@ def test_review_adapter_passes_and_refuses_unsigned_mismatch_and_flag():
     future = review(files)
     future["date"] = "2099-01-01"
     assert evaluate_review(future, files, now=NOW)["status"] == "failed"
+
+
+def test_review_rejects_noncryptographic_signature_and_self_supplied_trust():
+    files = {"a.mqh": "a" * 64}
+    unsigned_trust = review(files)
+    unsigned_trust["public_key"] = "attacker-provided"
+    unsigned_trust["signature_valid"] = True
+    assert evaluate_review(unsigned_trust, files, now=NOW)["status"] == "failed"
+    fake_signature = dict(review(files), signature="sig-fixture-1")
+    assert evaluate_review(fake_signature, files, now=NOW)["status"] == "failed"
+
+
+@pytest.mark.parametrize("field,value", [
+    ("reviewer", "another-reviewer"),
+    ("date", "2026-10-27"),
+    ("scope", "other scope"),
+    ("key_id", "untrusted-key"),
+    ("signature_algorithm", "none"),
+    ("signature", base64.b64encode(bytes(64)).decode("ascii")),
+])
+def test_review_signature_binds_entire_review(field, value):
+    files = {"a.mqh": "a" * 64}
+    tampered = dict(review(files), **{field: value})
+    assert evaluate_review(tampered, files, now=NOW)["status"] == "failed"
+
+
+def test_review_requires_independent_pin_and_source_closure(monkeypatch):
+    files = {"a.mqh": "a" * 64}
+    signed = review(files)
+    assert evaluate_review(signed, None, now=NOW)["status"] == "failed"
+    monkeypatch.setattr(observe_module, "TRUSTED_REVIEW_KEYS", {})
+    assert evaluate_review(signed, files, now=NOW)["status"] == "failed"
+    attacker = Ed25519PrivateKey.from_private_bytes(bytes(range(1, 33)))
+    monkeypatch.setattr(observe_module, "TRUSTED_REVIEW_KEYS", {
+        "fixture-key-1": (signed["reviewer"], attacker.public_key().public_bytes_raw()),
+    })
+    assert evaluate_review(signed, files, now=NOW)["status"] == "failed"
 
 
 # --- Activation ---
@@ -590,6 +716,57 @@ def bundle(tmp_path, manifest_files):
     }
 
 
+def matching_bundle(tmp_path, manifest, files):
+    """All bytes remain fixtures; declared target and actual adapters now agree."""
+    from test_az03_native_migration_strict import BINDING as migration_binding
+
+    from az03_native.migration import REFERENCE_SHA256
+
+    def descriptor(path):
+        return {"path": str(path.resolve()),
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "size": path.stat().st_size}
+
+    manifest["binding"] = {k: migration_binding[k] for k in ("server", "login", "symbol")}
+    manifest["binding"]["currency"] = "USD"
+    reference = Path(__file__).parents[1] / ".tmp/az03-native-reference-final/manifest.json"
+    manifest.update(reference_manifest=descriptor(reference), reference_hash=REFERENCE_SHA256)
+    target = {"schema": "az03-certification-identity-v1", "binding": dict(migration_binding),
+              "build_hash": manifest["build_hash"], "reference_hash": REFERENCE_SHA256,
+              "config_id": CONFIG_ID, "config_version": CONFIG_VERSION}
+    target_path = tmp_path / "identity.json"
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(json.dumps(target), encoding="utf-8")
+    manifest["observation_identity"] = descriptor(target_path)
+    migration_root, artifact, _ = migration_fixture(
+        tmp_path / "mig", build_hash=manifest["build_hash"],
+    )
+    raw = (migration_root / "migration.commit.json").read_bytes()
+    identity = {k: v for k, v in target.items() if k != "schema"}
+    identity["migration"] = {"receipt_sha256": hashlib.sha256(raw).hexdigest(),
+                             "commit_sequence": 2, "commit_generation": 1}
+    observe_root = complete_fixture(tmp_path / "obs", identity)
+    (observe_root / "migration.receipt.json").write_bytes(raw)
+    (observe_root / "migration.receipt.commit.json").write_text(json.dumps({
+        "schema": 1, "sha256": identity["migration"]["receipt_sha256"],
+    }), encoding="utf-8")
+    monitor_fixture(tmp_path / "mon", identity, root=migration_root)
+    samples = clock_samples()
+    for sample in samples:
+        sample.update(server_epoch=int(NOW.timestamp()) + 7200,
+                      reference_utc=int(NOW.timestamp()), local_msc=int(NOW.timestamp()) * 1000,
+                      reference_msc=int(NOW.timestamp()) * 1000)
+    return {
+        "schema": "az03-observe-v1", "observe_root": str(observe_root), "expected": identity,
+        "clock": {"samples": samples, "clock_map": CLOCK_MAP},
+        "now_server": int(NOW.timestamp()) + 7200, "now_utc": int(NOW.timestamp()),
+        "calendar": calendar_evidence_for_now(),
+        "migration": {"root": str(migration_root), "artifact": artifact},
+        "monitor": {"root": str(migration_root), "binding": dict(migration_binding)},
+        "review": review(files, manifest["observation_identity"]["sha256"]),
+    }
+
+
 def calendar_evidence_for_now():
     monday = int(NOW.timestamp()) - ((NOW.weekday()) * 86400) - (10 * 3600)
     # Monday 00:00 UTC of the week containing NOW (2026-10-28 is Wednesday).
@@ -599,13 +776,16 @@ def calendar_evidence_for_now():
     body = json.dumps(
         [{"title": "USD event", "country": "USD", "date": event_time, "impact": "High"}]
     )
-    return parse_calendar(body, int(NOW.timestamp()))
+    return dict(parse_calendar(body, int(NOW.timestamp())), raw_body=body, http_status=200)
 
 
 def test_certificate_wiring_passes_adapter_gates_but_stays_pending(tmp_path):
     manifest, results, files = release_fixture(tmp_path)
-    certificate = certify(manifest, results, bundle(tmp_path, files), now=NOW)
-    assert certificate["coverage"]["observation"]["status"] == "passed"
+    certificate = certify(manifest, results, matching_bundle(tmp_path, manifest, files), now=NOW)
+    assert certificate["coverage"]["observation"]["status"] == "pending"
+    assert certificate["coverage"]["broker_trading_days"]["status"] == "pending"
+    raw_observe = certificate["artifact_bindings"]["observation"]["adapters"]["observation"]
+    assert raw_observe["status"] == "passed"
     assert certificate["coverage"]["current_time_calendar"]["status"] == "passed"
     assert certificate["coverage"]["migration_audit"]["status"] == "passed"
     assert certificate["coverage"]["monitor_native_integration"]["status"] == "passed"
@@ -618,7 +798,7 @@ def test_certificate_wiring_passes_adapter_gates_but_stays_pending(tmp_path):
 
 def test_certificate_wiring_tampered_observe_fails_observation(tmp_path):
     manifest, results, files = release_fixture(tmp_path)
-    data = bundle(tmp_path, files)
+    data = matching_bundle(tmp_path, manifest, files)
     root = Path(data["observe_root"])
     lines = (root / "records.jsonl").read_bytes().splitlines()
     record = json.loads(lines[3])
@@ -634,8 +814,170 @@ def test_certificate_wiring_tampered_observe_fails_observation(tmp_path):
 
 def test_certificate_pending_bundle_still_refuses_activation(tmp_path):
     manifest, results, files = release_fixture(tmp_path)
-    certificate = certify(manifest, results, bundle(tmp_path, files), now=NOW)
+    certificate = certify(manifest, results, matching_bundle(tmp_path, manifest, files), now=NOW)
     assert request_activation(certificate, capability())["allowed"] is False
+
+
+def test_certificate_rejects_unrelated_actual_observe_migration_monitor(tmp_path):
+    manifest, results, files = release_fixture(tmp_path)
+    certificate = certify(manifest, results, bundle(tmp_path, files), now=NOW)
+    assert certificate["coverage"]["observation"]["status"] == "failed"
+    assert certificate["coverage"]["migration_audit"]["status"] == "failed"
+    assert certificate["coverage"]["monitor_native_integration"]["status"] == "failed"
+
+
+def test_two_calendar_days_never_certify_broker_trading_days_from_flags(tmp_path):
+    manifest, results, files = release_fixture(tmp_path)
+    evidence = matching_bundle(tmp_path, manifest, files)
+    raw = evaluate_observe(evidence["observe_root"], evidence["expected"])
+    assert raw["details"]["complete_day_count"] == 2
+    # These epoch days happen to include Saturday. A weekday guess is
+    # equally invalid: only actual broker/symbol schedule evidence can
+    # establish trading days, including holiday/session exceptions.
+    assert datetime.fromtimestamp(BASE + DAY_SECONDS, UTC).weekday() == 5
+    evidence["broker_trading_days"] = {
+        "verified": True, "trading_days": raw["details"]["complete_days"],
+    }
+    certificate = certify(manifest, results, evidence, now=NOW)
+    assert certificate["coverage"]["observation"]["status"] == "pending"
+    assert certificate["coverage"].get("broker_trading_days", {}).get("status") == "pending"
+    assert certificate["live_activation_allowed"] is False
+
+
+def test_certificate_rejects_caller_calendar_time_and_unrelated_server_time(tmp_path):
+    manifest, results, files = release_fixture(tmp_path)
+    evidence = bundle(tmp_path, files)
+    evidence["calendar"] = calendar_evidence()
+    evidence["now_utc"] = evidence["calendar"]["verified_utc"]
+    certificate = certify(manifest, results, evidence, now=NOW)
+    assert certificate["coverage"]["current_time_calendar"]["status"] == "failed"
+    evidence["calendar"] = calendar_evidence_for_now()
+    evidence["now_utc"] = int(NOW.timestamp())
+    certificate = certify(manifest, results, evidence, now=NOW)
+    assert certificate["coverage"]["current_time_calendar"]["status"] == "failed"
+
+
+def _save_pair(root, name, marker_name, document):
+    raw = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
+    (root / name).write_bytes(raw)
+    marker = json.loads((root / marker_name).read_bytes())
+    marker["sha256"] = hashlib.sha256(raw).hexdigest()
+    for key in ("sequence", "owner_generation", "publication_sequence"):
+        if key in marker:
+            marker[key] = document.get(key, document.get("journal_sequence"))
+    (root / marker_name).write_text(json.dumps(marker), encoding="utf-8")
+    for path in (root / name, root / marker_name):
+        os.utime(path, (NOW.timestamp(), NOW.timestamp()))
+
+
+def _replace_observe_identity(root, identity):
+    document = json.loads((root / "manifest.json").read_bytes())
+    document.update(identity)
+    _save_pair(root, "manifest.json", "manifest.commit.json", document)
+    records = [json.loads(line) for line in (root / "records.jsonl").read_bytes().splitlines()]
+    prior = "0" * 64
+    lines = []
+    for record in records:
+        record.update(identity, prev_sha256=prior)
+        record.pop("sha256")
+        record["sha256"] = hashlib.sha256(json.dumps(
+            record, sort_keys=True, separators=(",", ":"),
+        ).encode()).hexdigest()
+        prior = record["sha256"]
+        lines.append(json.dumps(record, sort_keys=True, separators=(",", ":")).encode())
+    (root / "records.jsonl").write_bytes(b"\n".join(lines) + b"\n")
+
+
+@pytest.mark.parametrize("change", [
+    "observe_config", "monitor_config", "monitor_currency", "archive_static", "archive_missing",
+    "target_hash", "target_config", "review_target", "clock_server", "calendar_time",
+])
+def test_certificate_common_identity_checks_actual_artifacts(tmp_path, change):
+    manifest, results, files = release_fixture(tmp_path)
+    evidence = matching_bundle(tmp_path, manifest, files)
+    observe_root = Path(evidence["observe_root"])
+    native_root = Path(evidence["migration"]["root"])
+    if change == "observe_config":
+        # Rechain a self-consistent Observe set and caller expected together.
+        # Only comparison to the independently retained target detects this.
+        evidence["expected"]["config_id"] = "other-config"
+        _replace_observe_identity(observe_root, evidence["expected"])
+        assert evaluate_observe(observe_root, evidence["expected"])["status"] == "passed"
+    elif change in ("monitor_config", "monitor_currency"):
+        snapshot = json.loads((native_root / "snapshot.json").read_bytes())
+        if change == "monitor_config":
+            snapshot["config_id"] = "other-config"
+        else:
+            snapshot["account"]["currency"] = "EUR"
+        _save_pair(native_root, "snapshot.json", "snapshot.commit.json", snapshot)
+        checked = evaluate_monitor(native_root, evidence["monitor"]["binding"], now=NOW)
+        assert checked["status"] == "passed"
+    elif change == "archive_static":
+        receipt = json.loads((observe_root / "migration.receipt.json").read_bytes())
+        receipt["artifact_hash"] = "0" * 64
+        _save_pair(observe_root, "migration.receipt.json", "migration.receipt.commit.json", receipt)
+        evidence["expected"]["migration"]["receipt_sha256"] = hashlib.sha256(
+            (observe_root / "migration.receipt.json").read_bytes(),
+        ).hexdigest()
+        _replace_observe_identity(observe_root, evidence["expected"])
+        assert evaluate_observe(observe_root, evidence["expected"])["status"] == "passed"
+        checked = evaluate_migration(
+            native_root, evidence["migration"]["artifact"], now=NOW, observe_root=observe_root,
+            expected_migration=evidence["expected"]["migration"],
+        )
+        assert checked["status"] == "failed"
+        assert "static identity mismatch" in checked["reasons"][0]
+    elif change == "archive_missing":
+        (observe_root / "migration.receipt.json").unlink()
+    elif change == "target_hash":
+        Path(manifest["observation_identity"]["path"]).write_bytes(b"{}")
+    elif change == "target_config":
+        target_path = Path(manifest["observation_identity"]["path"])
+        target = json.loads(target_path.read_bytes())
+        target["config_id"] = "another-declared-config"
+        raw = json.dumps(target).encode()
+        target_path.write_bytes(raw)
+        identity_hash = hashlib.sha256(raw).hexdigest()
+        manifest["observation_identity"].update(sha256=identity_hash, size=len(raw))
+        evidence["review"] = review(files, identity_hash)
+    elif change == "review_target":
+        evidence["review"] = review(files)
+    elif change == "clock_server":
+        evidence["now_server"] += 60
+    else:
+        evidence["now_utc"] -= 7 * DAY_SECONDS
+    certificate = certify(manifest, results, evidence, now=NOW)
+    gate = ("current_time_calendar" if change in ("clock_server", "calendar_time")
+            else "final_review" if change == "review_target" else "observation")
+    assert certificate["coverage"][gate]["status"] == "failed"
+    assert certificate["live_activation_allowed"] is False
+
+
+def test_certificate_stable_archive_survives_current_owner_receipt_rollover(tmp_path):
+    from test_az03_native_migration_receipt import record as receipt_record
+
+    manifest, results, files = release_fixture(tmp_path)
+    evidence = matching_bundle(tmp_path, manifest, files)
+    native_root = Path(evidence["migration"]["root"])
+    original = evidence["expected"]["migration"]["receipt_sha256"]
+    tail = (native_root / "migration.checkpoint.bin").read_bytes()
+    third, payload = receipt_record(3, 2, tail)
+    with (native_root / "journal.bin").open("ab") as stream:
+        stream.write(third)
+    receipt = json.loads((native_root / "migration.commit.json").read_bytes())
+    receipt.update(owner_generation=2, journal_sequence=3,
+                   journal_payload_sha256=hashlib.sha256(payload).hexdigest())
+    _save_pair(native_root, "migration.commit.json", "migration.commit.json.commit", receipt)
+    snapshot = json.loads((native_root / "snapshot.json").read_bytes())
+    snapshot.update(owner_generation=2, sequence=3)
+    _save_pair(native_root, "snapshot.json", "snapshot.commit.json", snapshot)
+    current = hashlib.sha256((native_root / "migration.commit.json").read_bytes()).hexdigest()
+    assert current != original
+    certificate = certify(manifest, results, evidence, now=NOW)
+    assert certificate["coverage"]["observation"]["status"] == "pending"
+    assert certificate["coverage"]["migration_audit"]["status"] == "passed"
+    assert certificate["coverage"]["monitor_native_integration"]["status"] == "passed"
+    assert certificate["status"] == "pending"
 
 
 # --- Fix-round tests: session state machine (B1), now_server (B2),
@@ -762,7 +1104,7 @@ def test_session_closed_chain_cannot_count(tmp_path):
 def test_clock_gate_and_activation_require_now_server(tmp_path):
     manifest, results, files = release_fixture(tmp_path)
     for case, bad_now in enumerate((None, "1728000010")):
-        data = bundle(tmp_path / f"case{case}", files)
+        data = matching_bundle(tmp_path / f"case{case}", manifest, files)
         if bad_now is None:
             data.pop("now_server")
         else:
@@ -891,14 +1233,14 @@ def test_gap_anchor_and_manifest_strictness(tmp_path):
 
 def test_certificate_observation_expected_is_copied(tmp_path):
     manifest, results, files = release_fixture(tmp_path)
-    data = bundle(tmp_path, files)
+    data = matching_bundle(tmp_path, manifest, files)
     certificate = certify(manifest, results, data, now=NOW)
     stored = certificate["artifact_bindings"]["observation"]["expected"]
     data["expected"]["config_id"] = "mutated"
     data["expected"]["binding"]["login"] = "999"
     try:
         assert stored["config_id"] == CONFIG_ID
-        assert stored["binding"]["login"] == "123"
+        assert stored["binding"]["login"] == "1"
     finally:
         # expected() shares the module-level BINDING dict; restore it
         # so later tests in this session see the original binding.

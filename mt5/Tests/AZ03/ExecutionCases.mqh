@@ -431,6 +431,9 @@ bool AZNativeExecutorStart()
    Print("AZ03 native executor spec raw_min=",DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MIN),8)," raw_max=",DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MAX),8)," raw_step=",DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP),8)," captured_min=",DoubleToString(native_e.spec.volume_min,8)," captured_step=",DoubleToString(native_e.spec.volume_step,8)," contract=",DoubleToString(native_e.spec.contract_size,8)," tick=",DoubleToString(native_e.spec.tick_size,8));
    AZAssert(native_e.spec.volume_min==0.01 && native_e.spec.volume_step==0.01 && native_e.spec.volume_max==100 && native_e.spec.contract_size==100 && native_e.spec.tick_size==0.01,"native_custom_execution_spec_exact");
    long now=snapshot.server_epoch; AZReadiness ready; ready.envelope.binding=snapshot.envelope.binding; ready.observe=false;
+   // Explicit simulation-only acquisition, matching the existing injected
+   // calendar/map. No external clock certification is claimed by this fixture.
+   ready.live_clock_id="synthetic-tester-clock-acquisition"; ready.live_clock_expires_server=now+600;
    ready.clock.envelope.binding=snapshot.envelope.binding; ready.clock.id="tester-explicit-utc-assumption"; ready.clock.map_version="fixture-v1"; ready.clock.verified=true;
    ready.clock.evidence_id.present=true; ready.clock.evidence_id.value="synthetic-clock-assumption-only";
    ArrayResize(ready.clock.rows,1); ready.clock.rows[0].server_from=(long)D'2025.12.31'; ready.clock.rows[0].server_until=(long)D'2026.01.03';
@@ -462,7 +465,8 @@ bool AZNativeExecutorStart()
    AZDecision tight_decision; az_execution_enters++;
    bool tight_entered=az_execution_executor.Enter(tight,(datetime)now,tight_decision,error);
    bool margin_denied=!tight_entered && error.code=="aggregate_margin_headroom" && ArraySize(az_execution_shared.value.attempts)==0 && ArraySize(az_execution_shared.value.intents)==0 && PositionsTotal()==0 && OrdersTotal()==0;
-   AZAssert(margin_denied,"native_tight_fixture_structure_denied_by_real_margin"); if(!margin_denied) return false;
+   AZAssert(margin_denied,"native_tight_fixture_structure_denied_by_real_margin");
+   if(!margin_denied) { Print("AZ03 native tight fixture denied reason=",error.code," entered=",tight_entered); return false; }
    az_execution_margin_denials++;
    AZDecision decision; az_execution_enters++; bool entered=az_execution_executor.Enter(az_execution_setup,(datetime)now,decision,error);
    AZAssert(entered,"actual_native_executor_durable_Enter"); if(!entered) Print("AZ03 executor enter reason=",error.code);

@@ -5,6 +5,7 @@
 #include "Panel.mqh"
 #include "Telemetry.mqh"
 #include "Migration.mqh"
+#include "Observe.mqh"
 class CAZController
 {
 private:
@@ -13,7 +14,7 @@ private:
    CAZFeed m_feed; CAZStrategy m_strategy; CAZRateSource *m_rates;
    CAZExecutor *m_executor; CAZManagement *m_bot; CAZManualBE *m_manual;
    CAZServiceInputs m_local_service; CAZServiceInputs *m_services; AZServiceSnapshot m_service;
-   CAZTelemetry m_telemetry; CAZPanel m_panel; AZHealth m_health;
+   CAZTelemetry m_telemetry; CAZObserveWriter m_observe; CAZPanel m_panel; AZHealth m_health;
    AZActivationCapability m_activation; AZReadiness m_ready; AZAccountSnapshot m_account;
    AZEvent m_status_events[]; string m_root,m_build,m_reference; long m_last_drive,m_last_service;
    bool m_initialized,m_busy,m_poisoned,m_feed_ready,m_trade_dirty,m_status_changed;
@@ -256,6 +257,16 @@ private:
       // quote/account boundary and the original15second source-close window.
       long utc=0; bool eligible=bar.server_close>m_state.value.controller.startup_server && MappedNow(utc,error) &&
          utc>=AZH1Epoch(bar.utc_close.value) && utc-AZH1Epoch(bar.utc_close.value)<=15;
+      // Only newly observed committed selections qualify. Backfill/replay cannot
+      // manufacture the accepted setup needed by the forward Observe gate.
+      if(eligible && m_state.value.controls.requested_mode=="Observe")
+      {
+         for(int i=0;i<ArraySize(setups);i++)
+         {
+            AZError observation; bool recorded=m_observe.AcceptedSetup(m_service,m_account,setups[i].id,observation);
+            Status("observe_collection","release_evidence",recorded ? "ready" : "waiting",recorded ? "native_bound_chain" : observation.code,"retain original evidence; restore confirmed clock/config/migration; never backfill coverage");
+         }
+      }
       if(ArraySize(setups)>0)
       {
          AZError rec; Reconcile(rec); AZError ready; RefreshReadiness(ready);
@@ -346,7 +357,8 @@ public:
       m_executor=new CAZExecutor(m_broker,GetPointer(m_journal),GetPointer(m_state));
       m_bot=new CAZManagement(m_broker,GetPointer(m_journal),GetPointer(m_state),m_executor);
       m_manual=new CAZManualBE(m_broker,GetPointer(m_journal),GetPointer(m_state),m_executor);
-      if(!m_local_service.Configure(m_owner.Directory(),binding,error) || !m_telemetry.Configure(root,binding,GetPointer(m_state),GetPointer(m_owner),build,reference,error)) return false;
+      if(!m_local_service.Configure(m_owner.Directory(),binding,error) || !m_telemetry.Configure(root,binding,GetPointer(m_state),GetPointer(m_owner),build,reference,error) ||
+         !m_observe.Configure(GetPointer(m_state),GetPointer(m_owner),build,reference,error)) return false;
       m_services=services==NULL ? GetPointer(m_local_service) : services;
       m_panel.Configure(binding,m_owner.Directory(),visible); FolderCreate(m_owner.Directory()+"inputs",FILE_COMMON);
       ArrayResize(m_health.components,ArraySize(m_state.value.components)); for(int i=0;i<ArraySize(m_health.components);i++) m_health.components[i]=m_state.value.components[i];
@@ -507,6 +519,10 @@ public:
          else Status("service","calendar","waiting",service.code,"start independent native service; Tick never loads it");
       }
       bool ok=Tick(error); AZError heartbeat; if(!m_owner.Heartbeat(heartbeat)) { error=heartbeat; return false; }
+      AZError observation; bool collecting=false;
+      if(m_waiting_account || m_poisoned) { m_observe.Suspend(); observation.code="observe_account_unavailable"; }
+      else collecting=m_observe.Pump(m_service,m_account,observation);
+      Status("observe_collection","release_evidence",collecting ? "ready" : "waiting",collecting ? "native_bound_chain" : observation.code,"retain original evidence; restore confirmed clock/config/migration; never backfill coverage");
       long through=m_state.value.published_sequence; AZError publication; bool published=m_telemetry.Pump(through,publication);
       if(through>m_state.value.published_sequence)
       {
@@ -530,6 +546,14 @@ public:
    long OwnerGeneration() { return m_owner.Generation(); }
    void Shutdown()
    {
+      // No stop timestamp from cached state or machine time. If the fresh
+      // bound broker/clock evidence is absent, leave an unclosed session for
+      // restart-gap handling. A stop never manufactures the missing interval.
+      if(m_initialized && m_owner.Held() && !m_poisoned && CheckPointer(m_broker)!=POINTER_INVALID)
+      {
+         AZAccountSnapshot current; AZError observation;
+         if(m_broker.Snapshot(current,observation)) m_observe.Stop(m_service,current,observation);
+      }
       m_panel.Shutdown();
       if(CheckPointer(m_manual)==POINTER_DYNAMIC) delete m_manual; m_manual=NULL;
       if(CheckPointer(m_bot)==POINTER_DYNAMIC) delete m_bot; m_bot=NULL;

@@ -1,4 +1,4 @@
-> **Checkpoint mới nhất:** đọc [CONTINUE-HERE.md](CONTINUE-HERE.md) trước. Phần dưới là handoff lịch sử trước lượt triển khai tiếp theo; bảng tiến độ 12/9 và trạng thái services/monitoring ở đây đã cũ. WIP mới có test lỗi được ghi đầy đủ trong tài liệu mới.
+> **Checkpoint mới nhất (29/10/2026):** đọc [CONTINUE-HERE-ROUND3.md](CONTINUE-HERE-ROUND3.md) trước. Có kết quả Windows/MT5 và danh sách phần cần máy kia tiếp tục. Phần dưới là handoff lịch sử; không dùng bảng tiến độ cũ để kết luận release-ready.
 
 # AZ03 MQL5 — handoff sang thiết bị khác
 

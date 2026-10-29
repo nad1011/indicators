@@ -44,7 +44,11 @@ bool AZServiceDecodeEvent(const string json,const AZBinding &binding,AZEvent &ev
    if(j.Type(t)!="string" && j.Type(t)!="null") return false; e.ticket=j.Text(t);
    if(j.Type(money)!="number") return false; e.money=StringToDouble(j.Text(money));
    string fields[]={"ticket_basis","position_id","reason","order_id","deal_id","proof_basis","setup_id","source_id","attempt_id","detail_json"}; string values[]; ArrayResize(values,10);
-   for(int i=0;i<10;i++) if(j.Find(0,fields[i])>=0 && (!j.String(0,fields[i],values[i]) || StringLen(values[i])==0)) return false;
+   for(int i=0;i<10;i++)
+   {
+      values[i]="";
+      if(j.Find(0,fields[i])>=0 && (!j.String(0,fields[i],values[i]) || StringLen(values[i])==0)) return false;
+   }
    e.ticket_basis=values[0]; e.position_id=values[1]; e.reason=values[2]; e.order_id=values[3]; e.deal_id=values[4]; e.proof_basis=values[5]; e.setup_id=values[6]; e.source_id=values[7]; e.attempt_id=values[8]; e.detail_json=values[9];
    if(j.Find(0,"server_msc")>=0 && !j.Integer(0,"server_msc",e.server_msc)) return false;
    if(e.time_basis=="broker" && j.Type(u)!="null") return false;
