@@ -1,9 +1,12 @@
 """Fail-closed, read-only verification of retained AZ03 release evidence.
 
 Release v1 verifies retained Observe calendar-day records and common native
-identity. Broker/symbol trading-day/session evidence has no acceptance adapter
-and stays pending; calendar-day heartbeats and caller flags cannot satisfy it.
-This verifier cannot activate an EA and never executes a runner or an account API.
+identity. Broker/symbol trading-day/session evidence is verified by the
+broker_sessions adapter (native writer plus recomputing verifier); the
+broker_trading_days gate stays pending when that evidence is missing and
+fails when it is invalid. Calendar-day heartbeats and caller flags alone
+cannot satisfy it. This verifier cannot activate an EA and never executes
+a runner or an account API.
 """
 
 import copy
@@ -17,6 +20,7 @@ from decimal import Decimal
 from itertools import zip_longest
 from pathlib import Path
 
+from az03_native.broker_sessions import evaluate_broker_sessions
 from az03_native.compare import _difference, _rows, compare_journals, load_json, verify_files
 from az03_native.fixtures import native_sources, native_suites, validate_native_evidence
 from az03_native.observe import (
@@ -109,8 +113,6 @@ UNIMPLEMENTED = {
     "final_review": "independent final review acceptance adapter is not implemented",
     "observation": "bound continuous Observe producer is not implemented; need two complete "
     "server trading days, real rollover and accepted setup",
-    "broker_trading_days": "bound native broker/symbol trading-day/session evidence producer "
-    "and verification adapter unavailable; calendar-day heartbeats do not prove trading days",
 }
 MALFORMED = (
     OSError,
@@ -544,6 +546,15 @@ def certify(manifest, results, observation, *, now=None):
             **UNIMPLEMENTED,
         }.items()
     }
+    # The broker_trading_days gate has a real adapter (see broker_sessions);
+    # it is pending only while its evidence is missing, never a bare flag.
+    coverage["broker_trading_days"] = {
+        "status": "pending",
+        "reasons": [
+            "missing bound native broker/symbol trading-day/session evidence; "
+            "calendar-day heartbeats do not prove trading days",
+        ],
+    }
     bindings = {"native_runs": {}}
 
     def fail(gate, reason):
@@ -688,6 +699,12 @@ def certify(manifest, results, observation, *, now=None):
                 fail("isolation", "native isolation/protected-root proof is contradictory")
         if isolated:
             passed("isolation")
+    # Stage 4: the certification time actually used, for audit. It is set
+    # only inside the observation branch below, from certify(now=...) or
+    # system UTC -- never from the bundle's caller now_utc (a conflicting
+    # bundle value fails the calendar gate instead). None when no
+    # observation bundle was supplied at all.
+    certification_utc = None
     if not isinstance(observation, dict):
         fail(
             "observation",
@@ -709,6 +726,7 @@ def certify(manifest, results, observation, *, now=None):
         # outright instead of silently passing an expired proof.
         cert_now = now or datetime.now(UTC)
         cert_utc = int(cert_now.timestamp())
+        certification_utc = cert_utc
         bundle = observation
         expected = bundle.get("expected")
         observe_result = evaluate_observe(bundle.get("observe_root"), expected)
@@ -753,9 +771,54 @@ def certify(manifest, results, observation, *, now=None):
             bundle.get("review"), expected_files, now=cert_now,
             expected_identity_sha256=identity_hash,
         )
+        # Broker session evidence is a separate bundle root, not a flag:
+        # a "broker_trading_days": {"verified": true} caller value is
+        # ignored and leaves the gate pending. Only a real sessions
+        # root is evaluated, against the same expected identity and
+        # the same certification server epoch as the clock gate.
+        broker_result = None
+        if "broker_sessions_root" in bundle:
+            if type(bundle.get("now_server")) is not int:
+                broker_result = {
+                    "status": "failed",
+                    "reasons": ["broker sessions now_server must be an integer server epoch"],
+                    "details": {},
+                }
+            else:
+                broker_result = evaluate_broker_sessions(
+                    bundle.get("broker_sessions_root"), bundle.get("observe_root"),
+                    expected, now_server=bundle["now_server"],
+                )
         if not _digest(identity_hash):
             review_result["status"] = "failed"
             review_result["reasons"].append("review requires retained release target identity hash")
+        # Stage 4 (F1): a review that passed against a descriptor hash must
+        # not keep passing when the descriptor does not name a valid
+        # retained target artifact (hash/size mismatch, unparsable target,
+        # or target binding/build/reference differing from the release).
+        # The common-identity block below already fails the certificate
+        # overall in that case, but the final_review gate itself must not
+        # report a pass on an unverified target hash. This check is a
+        # no-op when the target artifact validates, and it does not change
+        # the review outcome when the target is valid but the Observe /
+        # migration / monitor adapters disagree with it (those legs fail
+        # on their own while a genuinely anchored review still passes).
+        if review_result["status"] == "passed":
+            try:
+                _observation_identity(manifest)
+            except MALFORMED as error:
+                review_result["status"] = "failed"
+                review_result["reasons"].append(
+                    "review target artifact invalid: " + str(error),
+                )
+        # The release target is only available once sources/reference
+        # pass and the target artifact parses; until then the broker
+        # adapter result stands on its own (its adapter already checks
+        # the bundle against caller expected identity), and the
+        # overall certificate still fails/pends on the release
+        # evidence. When the target IS available, anchor the broker
+        # leg to it as well (see below).
+        target = None
         try:
             if not sources_passed or coverage["reference"]["status"] != "passed":
                 raise ValueError(
@@ -795,6 +858,34 @@ def certify(manifest, results, observation, *, now=None):
             for result in (observe_result, migration_result, monitor_result):
                 result["status"] = "failed"
                 result["reasons"].append("common identity refused: " + str(error))
+        # Broker anchoring: the broker adapter verifies sessions
+        # against caller expected identity only, so a bundle whose
+        # Observe/sessions agree with each other (and with expected)
+        # but differ from the retained release target would otherwise
+        # leave broker_trading_days "passed" while the common
+        # identity refusal fails the certificate through the other
+        # legs. That cannot pass the certificate (overall status is
+        # still failed), but the broker gate itself must not report
+        # a pass on an identity the release target does not carry.
+        # When the target is available, a passing broker result whose
+        # binding/build/config/reference differs from it fails here.
+        # (When observe/migration/monitor all pass, their common
+        # identity check already forces expected == target, so a
+        # passing broker result matches the target by construction
+        # and this check is a no-op; it bites only in the refusal
+        # path above, where the target was assigned before the raise.)
+        if (
+            broker_result is not None
+            and broker_result["status"] == "passed"
+            and target is not None
+        ):
+            broker_identity = broker_result["details"].get("identity") or {}
+            if {key: broker_identity.get(key) for key in target} != target:
+                broker_result["status"] = "failed"
+                broker_result["reasons"].append(
+                    "common identity refused: broker session identity "
+                    "differs from retained release target",
+                )
         adapters = {
             "observation": observe_result,
             "clock": clock_result,
@@ -803,6 +894,8 @@ def certify(manifest, results, observation, *, now=None):
             "monitor": monitor_result,
             "review": review_result,
         }
+        if broker_result is not None:
+            adapters["broker_trading_days"] = broker_result
         bindings["observation"] = {
             # Copied, not stored by reference: later mutation of the
             # caller's bundle must not rewrite certified bindings.
@@ -810,24 +903,50 @@ def certify(manifest, results, observation, *, now=None):
             "adapters": adapters,
         }
         for gate, result in (
-            ("observation", observe_result),
             ("migration_audit", migration_result),
             ("monitor_native_integration", monitor_result),
             ("final_review", review_result),
         ):
             if result["status"] == "passed":
-                if gate == "observation":
-                    coverage[gate] = {
-                        "status": "pending",
-                        "reasons": [
-                            "raw server calendar-day coverage verified; broker trading-day/session "
-                            "evidence producer and adapter remain unavailable",
-                        ],
-                    }
-                else:
-                    passed(gate)
+                passed(gate)
             else:
                 fail(gate, "; ".join(result["reasons"]) or "adapter refused evidence")
+        if broker_result is not None:
+            if broker_result["status"] == "passed":
+                passed("broker_trading_days")
+            else:
+                fail(
+                    "broker_trading_days",
+                    "; ".join(broker_result["reasons"]) or "adapter refused evidence",
+                )
+        # Observation means two complete server TRADING days, not two
+        # calendar days: raw calendar coverage passes only together
+        # with verified broker session evidence. Calendar coverage
+        # without session evidence stays pending (never a pass on
+        # calendar days alone); session evidence that fails fails
+        # the observation claim with it.
+        if observe_result["status"] == "passed":
+            if broker_result is None:
+                coverage["observation"] = {
+                    "status": "pending",
+                    "reasons": [
+                        "raw server calendar-day coverage verified; broker trading-day/session "
+                        "evidence missing",
+                    ],
+                }
+            elif broker_result["status"] == "passed":
+                passed("observation")
+            else:
+                fail(
+                    "observation",
+                    "; ".join(broker_result["reasons"])
+                    or "broker session adapter refused evidence",
+                )
+        else:
+            fail(
+                "observation",
+                "; ".join(observe_result["reasons"]) or "adapter refused evidence",
+            )
         if clock_result["status"] == "passed" and calendar_result["status"] == "passed":
             passed("current_time_calendar")
         else:
@@ -869,6 +988,7 @@ def certify(manifest, results, observation, *, now=None):
         "blockers": blockers,
         "pending_reasons": pending,
         "artifact_bindings": bindings,
+        "certification_utc": certification_utc,
         "coverage": coverage,
         "spec_coverage": spec,
         # True only when every gate passed, including all Task 15 adapters.

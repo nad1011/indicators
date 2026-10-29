@@ -101,8 +101,11 @@ boundary event and may sit on the boundary itself. Odd days, restart
 gaps, and synthetic data do not establish trading-day evidence. A window
 without an accepted setup must be extended, never backfilled. Broker/symbol
 sessions, weekends and holiday exceptions require their own genuine native
-evidence adapter. That adapter is unavailable: certification observation and
-broker_trading_days gates remain pending even if raw calendar coverage passes.
+evidence adapter: ``az03_native.broker_sessions.evaluate_broker_sessions``,
+backed by the native writer in ``mt5/Include/AZ03/BrokerSessions.mqh``.
+Certification passes observation only when raw calendar coverage AND broker
+session evidence both pass, so the broker_trading_days gate stays pending
+while session evidence is missing and fails when it is invalid.
 No fixed weekday calendar or caller flag can establish trading-day coverage.
 
 Adapters are read-only and never accept a bare Boolean: each one
@@ -365,6 +368,7 @@ def _verify_chain(root, *, _allow_pending_gap=False):
     records = []
     prev = "0" * 64
     last_server = 0
+    setup_ids = set()
     # Session state machine (mirrors ObserveProducer): "closed" before
     # the first start and after every stop; "open" inside a session;
     # "gap_pending" after a gap. A gap does not close the session: a
@@ -397,6 +401,14 @@ def _verify_chain(root, *, _allow_pending_gap=False):
         if record["server_epoch"] < last_server:
             raise ValueError("observe record server epoch moved backwards")
         kind = record["kind"]
+        # Native Recover refuses a repeated accepted-setup identity and
+        # the native writer is idempotent for it (one annotation per
+        # setup); the verifier must refuse it too, or a Python-built
+        # chain could carry a duplicate the native lane would reject.
+        if kind == "accepted_setup":
+            if record["setup_id"] in setup_ids:
+                raise ValueError("observe accepted setup identity is duplicated")
+            setup_ids.add(record["setup_id"])
         if kind == "start":
             if index == 0:
                 if record.get("restarted") is not False:
@@ -482,7 +494,8 @@ def evaluate_observe(root, expected):
     ``expected`` carries binding, build_hash, config_id, config_version,
     reference_hash, and migration identity. Any mismatch refuses. Passing
     proves only the encoded server calendar-day coverage, not broker
-    trading-day/session validity; certification keeps that gate pending.
+    trading-day/session validity; certification additionally requires
+    the broker_sessions adapter to pass before observation passes.
     ``complete_day_*`` details are compatibility names for calendar days.
     """
     try:
@@ -806,6 +819,16 @@ def evaluate_review(review, expected_files, *, now=None, expected_identity_sha25
     verifier source. Evidence cannot supply trust, keys, or a verification
     Boolean. Legacy presence-only signatures fail closed. Test keys are
     injected only by test fixtures, never shipped as production trust.
+
+    WARNING (Stage 4): when ``expected_identity_sha256`` is None, this
+    function verifies the signature and the source closure but does NOT
+    bind the review to any release target -- a caller omitting the
+    parameter gets no target check. Only ``certify()`` (which always
+    supplies the retained target hash from the release manifest, and
+    since Stage 4 also requires that hash to name a valid retained
+    target artifact) or a caller passing the retained hash explicitly
+    gets target binding. A standalone ``evaluate_review`` call without
+    it must not be relied on as target evidence on its own.
     """
     try:
         if not isinstance(review, dict):
@@ -906,6 +929,7 @@ class ObserveProducer:
         self.root = Path(root)
         self.manifest = manifest
         self._records = None
+        self._setup_ids = set()
         # Session state machine, mirroring _verify_chain: "closed"
         # before the first start and after every stop, "open" inside
         # a session, "gap_pending" after a gap awaiting its restart.
@@ -977,6 +1001,9 @@ class ObserveProducer:
         producer = cls(root, manifest)
         producer._manifest_written = True
         producer._last = records[-1]
+        producer._setup_ids = {
+            r["setup_id"] for r in records if r["kind"] == "accepted_setup"
+        }
         last_kind = records[-1]["kind"]
         producer._session = (
             "closed" if last_kind == "stop" else "gap_pending" if last_kind == "gap" else "open"
@@ -1047,6 +1074,10 @@ class ObserveProducer:
             raise ValueError(f"observe {kind} requires an open session")
         if server_epoch < last_server:
             raise ValueError("observe server epoch moved backwards")
+        if kind == "accepted_setup":
+            setup_id = (extra or {}).get("setup_id")
+            if setup_id in self._setup_ids:
+                raise ValueError("observe accepted setup identity is duplicated")
         record = {
             "schema": SCHEMA,
             "sequence": sequence,
@@ -1070,6 +1101,8 @@ class ObserveProducer:
         with (self.root / "records.jsonl").open("ab") as stream:
             stream.write(_canonical(record) + b"\n")
         self._last = record
+        if kind == "accepted_setup":
+            self._setup_ids.add(record["setup_id"])
         if kind == "start":
             self._session = "open"
             self._requires_resume = False
