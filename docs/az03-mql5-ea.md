@@ -412,6 +412,14 @@ wrong account, expired daily evidence, or a changed artifact hash.
 No halt/ledger file is deleted and no order is closed to force
 migration.
 
+Step 6 prerequisite — the bound EA must already be running in Observe
+under a separately authorized, reviewed MT5 attachment procedure. Step 1
+only copies files; it does not provide that running instance. For a fresh
+installation without one, stop before Step 5 (`apply-observe` fences the
+legacy owner) and hand off for the operator's explicit Observe attachment.
+Do not leave the legacy owner fenced while waiting for an undocumented EA
+startup step. This document does not authorize attachment or AlgoTrading.
+
 Step 6 — The user, in MT5 only, imports the staged handoff in
 Observe mode and then explicitly confirms `committed_native`.
 No script performs this commit. Verification: the EA's own
@@ -528,10 +536,11 @@ satisfy first, including its own Windows/MT5 verification.
    current migration owner/root/sequence, not last-good data).
 6. A real PowerShell installer run (preview, then apply, with
    installed hashes re-checked and originals kept).
-7. A real Telegram send only with separate permission (never part
-   of the default path; absence keeps the certificate pending on
-   that leg only if the release record requires it — it is not a
-   substitute for any other leg).
+7. A real Telegram send only with separate permission. Telegram and
+   installer runs are out-of-band release-record checks, not gates
+   implemented by `certify()`. Certificate exit 0 does not prove either
+   one. Retain actual results separately; without Telegram permission,
+   mark NOT RUN and make no end-to-end notification claim.
 8. User-only MT5 `committed_native` confirmation after Observe
    import (no script commits it; `finalize-observe` only mirrors an
    existing MT5 commit and stays fail-closed without journal-bound
@@ -637,6 +646,35 @@ satisfy first, including its own Windows/MT5 verification.
   change, because the review schema is strict (unknown fields are
   rejected).
 
+### Verifier-source trust record (future activation design; not implemented)
+
+The native build hash does not cover Python verification. The future,
+separately reviewed activation design must retain an out-of-band record
+with `verifier_files` (relative path, exact byte SHA256 and size) and
+`verifier_source_sha256`. Scope: every `.py` under `src/az03_native/`,
+`scripts/verify_az03_native_release.py`,
+`contracts/az03-native-v1.schema.json`, and `pyproject.toml`.
+The aggregate uses the existing native-closure convention: SHA256 of UTF-8
+`path=sha256` rows sorted by relative POSIX path and joined with LF, without
+a trailing LF. Do not normalize source bytes. Retain interpreter and
+installed dependency versions separately; the source digest does not pin
+runtime packages. Reviewer key pins are included through `observe.py`.
+
+The Windows release lane must recompute the complete file map and aggregate
+before certification and again before consuming its result, compare them
+with an independently approved current verifier-source pin, and bind the
+certificate bytes/hash to that record. A hash supplied only by the same
+untrusted bundle is not a trust anchor. Removal of a reviewer pin requires
+an updated approved verifier pin and a fresh certification; an old verifier
+must refuse at that independent comparison even if its own review passes.
+
+No current CLI, certificate schema or native activation reader implements
+this record or the independent verifier pin. Do not add these fields to a
+strict current manifest and assume they are checked. Review max-age and
+revocation distribution remain an explicit activation-design blocker:
+current review signatures have no expiry. A separately approved policy and
+Windows tests must settle these before activation code is implemented.
+
 ### Exact replacement condition for InstallActivationEvidence
 
 In order, with failure at any step meaning Observe is retained and
@@ -647,7 +685,10 @@ no activation evidence is installed:
    (`certificate["status"] == "passed"`, hence
    `live_activation_allowed` true). Exit 2 (pending) or 1 (failed)
    stops the sequence.
-2. A separate explicit activation check
+2. The release reviewer also checks the out-of-band installer record,
+   the Telegram result/permission disposition, and the verifier-source
+   trust record in the preceding section. These are not inferred from certificate exit 0.
+   A separate explicit activation check
    (`observe.py` `request_activation()`) passes: exact
    `activate_live` operator action, explicit operator confirmation,
    capability binding/build/config/reference equal to the

@@ -455,3 +455,47 @@ Installed MT5 remains open by user instruction. No current native run, productio
 installation, ownership cutover, real Telegram send, order or Live activation done
 while closing this checkpoint. Next worker: finish all remaining plans, independent
 reviews and regression fixes, preserve real Observe/activation evidence gates.
+
+
+## ROUND5 RESUME — 2026-10-29, Windows continuation from ee1bcd2
+
+User resumed ROUND4 and requested Windows-specific review/verification, then
+handoff to the other machine. This supersedes the older STOP checkpoint above.
+Authority: docs/handoffs/2026-10-28-az03-native/CONTINUE-HERE-ROUND5.md and its
+continuation/round5-windows-results.json. Preserve Tasks1–12 implementation.
+
+Task15 continuation: permanent broker_sessions native suite (35 assertions),
+fixed same-day double count, ninth-session truncation, unconfigured/backward
+writer state, cross-machine HEAD test dependency, and exact suite-macro proof.
+Native RED→GREEN and Python regressions recorded in round5-review-and-fixes.md.
+Full Python final2493passed/22skipped/0failed. Full current-source native
+acceptance, nonce/source hashes/compiler/isolation results in ROUND5 JSON;
+never reuse historical source evidence for a changed closure.
+
+Ruling: user requested this machine's Windows work and handoff; production
+broker-session driver remains for the other machine to implement with the
+same Observe ownership/config/migration/clock Gate. No raw writer invocation
+may stand in for that driver. Cost if wrong: another Windows integration
+round, never an account order or automatic activation.
+Ruling: misleading Telegram certificate-gate wording fixed; installer and
+Telegram are explicitly out-of-band release records, not certify gates.
+Minor deferred: separate bootstrap setter return/error diagnostics; actual
+API result assertions still fail when provisioned sessions are wrong.
+
+Fresh independent reviewer gpt-6.1-sol (not Astra) found missing broker-suite
+macro validation; missing/extra macro tests both RED→GREEN, final full suite
+passed. This review is not a trusted signed production final review.
+
+Task13 native operational regressions rerun on current closure; operator
+acceptance/release evidence remain separate. Task14 actual committed_native
+still user-only in MT5. Task15/release remain incomplete: production driver,
+actual account Observe/monitor/install, trust ceremony/verifier-source and
+revocation policy, separately reviewed activation path and actual evidence
+are still owed. Native EffectiveLive Tester-only/refusal unchanged. No
+production attach/AlgoTrading change/migration commit/Telegram send/trade.
+
+ROUND5 final Windows acceptance:19 suites accepted,2964 assertions including
+smoke-red expected1; all other suites zero failures, compile0/0 and isolation
+metadata equal. Fresh accepted replay129092closes/zero unexplained mismatch,
+29synthetic/694closes, incremental and checkpoint200/64546/120000 pass.
+Historical rejected Task8 run is not reused. Final reports/hashes in ROUND5.

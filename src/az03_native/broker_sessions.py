@@ -204,6 +204,8 @@ def _record_fields(record):
         raise ValueError("broker session record sequence must be a positive integer")
     if type(record.get("day_start_server")) is not int or record["day_start_server"] <= 0:
         raise ValueError("broker session day start must be a positive integer")
+    if record["day_start_server"] % DAY_SECONDS or record["day_start_server"] >= 2**53:
+        raise ValueError("broker session day start must be a server-calendar midnight")
     if type(record.get("weekday")) is not int or not 0 <= record["weekday"] <= 6:
         raise ValueError("broker session weekday must be 0..6")
     date = record.get("date")

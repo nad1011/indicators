@@ -158,18 +158,16 @@ def _certify_with_broker(tmp_path, monkeypatch, *, evidence_config_id):
         release_fixture,
     )
 
-    from az03_native import contracts as contracts_module
     from az03_native.migration import REFERENCE_SHA256
 
     assert BROKER_BASE == BASE and BROKER_NOW == NOW
-    snapshot = Path(__file__).resolve().parents[2] / "HEAD"
+    snapshot = Path(__file__).resolve().parents[1]
     schema_path = snapshot / "contracts" / "az03-native-v1.schema.json"
     reference_path = snapshot / ".tmp" / "az03-native-reference-final" / "manifest.json"
     assert schema_path.is_file() and reference_path.is_file(), (
-        "fetch-scope snapshot files missing: contracts schema and frozen "
+        "checkout files missing: contracts schema and frozen "
         "reference are required for the valid-manifest identity branch"
     )
-    monkeypatch.setattr(contracts_module, "SCHEMA", schema_path)
 
     def descriptor(path):
         return {

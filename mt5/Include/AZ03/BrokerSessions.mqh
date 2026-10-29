@@ -62,41 +62,16 @@
 // bundle itself rests on the native lane running against the real
 // bound broker account, as with Observe.
 //
-// WINDOWS COMPILE/RUN (NOT done on Linux; no native result is claimed
-// from Linux): copy this file with the rest of the native closure into
-// the terminal's MQL5\\Include\\AZ03\\ directory, then create a
-// TEMPORARY, UNCOMMITTED harness script on the Windows machine only,
-// e.g. MQL5\\Scripts\\AZ03BrokerSessionsCheck.mq5:
-//   #property strict
-//   #include <AZ03/BrokerSessions.mqh>
-//   void OnStart() {
-//      AZError error; long day_start=0; int weekday=0; string date="";
-//      if(!AZBrokerServerDay((long)TimeTradeServer(),day_start,weekday,date,error)) { Print(error.code,": ",error.message); return; }
-//      AZBrokerSession trade[], quote[];
-//      if(!AZBrokerSessionCollect(_Symbol,weekday,day_start,trade,quote,error)) { Print(error.code,": ",error.message); return; }
-//      CAZBrokerSessionsWriter writer;
-//      if(!writer.Configure("AZ03-Test\\broker-sessions\\","{...binding json...}","<build sha256>","<reference sha256>","<config id>","<config version>","{...migration json...}",error)) { Print(error.code,": ",error.message); return; }
-//      if(!writer.BeginDay(day_start,error)) { Print(error.code,": ",error.message); return; }
-//      MqlTick tick; if(SymbolInfoTick(_Symbol,tick)) writer.NoteTick((long)tick.time,error);
-//      // Call AppendDay only after the day's sessions have ended, with
-//      // the live service clock proof/map/expiry; then run the Python
-//      // adapter over the produced directory (see broker_sessions.py).
-//      Print("trade=",ArraySize(trade)," quote=",ArraySize(quote));
-//   }
-// Compile it with:
-//   MetaEditor64.exe /portable /compile:"<terminal data>\\MQL5\\Scripts\\AZ03BrokerSessionsCheck.mq5" /log:"<log path>"
-// and confirm 0 errors / 0 warnings. A permanent native suite case for
-// this writer is a follow-up item: this file is not yet exercised by
-// any committed native suite, and its Windows behaviour (including
-// the SymbolInfoSession* end-of-list convention used by Collect: the
-// first false return ends the list) still needs confirmation on the
-// Windows lane before any native PASS is claimed.
+// Native regression lane: scripts/test_az03_mql5.ps1 -Suite broker_sessions
+// with a private demo binding. BrokerSessionsCases.mqh exercises actual custom
+// symbol session API results and retains literal native collection bytes.
+// Synthetic Tester output never substitutes for real broker Observe evidence.
 #include "Observe.mqh"
 struct AZBrokerSession { long raw_from; long raw_to; long start_server; long end_server; };
 bool AZBrokerSessionCanonical(const long day_start,const long raw_from,const long raw_to,long &start,long &end,AZError &error)
 {
    start=0; end=0;
-   if(day_start<=0 || raw_from<0 || raw_to<0 || raw_from>=9007199254740992 || raw_to>=9007199254740992)
+   if(day_start<=0 || day_start%86400!=0 || day_start>=9007199254740992 || raw_from<0 || raw_to<0 || raw_from>=9007199254740992 || raw_to>=9007199254740992)
       return AZFail(error,"broker_session_raw","session raw epoch out of range");
    long from_sod=raw_from-(raw_from/86400)*86400;
    long to_sod=raw_to-(raw_to/86400)*86400;
@@ -118,12 +93,14 @@ bool AZBrokerServerDay(const long epoch,long &day_start,int &weekday,string &dat
 bool AZBrokerSessionQuery(const string symbol,const int weekday,const bool trade,const long day_start,AZBrokerSession &out[],AZError &error)
 {
    ArrayResize(out,0);
-   for(int i=0;i<8;i++)
+   if(!SymbolInfoInteger(symbol,SYMBOL_EXIST)) return AZFail(error,"broker_session_symbol","bound symbol unavailable");
+   for(int i=0;i<=8;i++)
    {
       datetime from=0,to=0; ResetLastError();
       bool ok=trade ? SymbolInfoSessionTrade(symbol,(ENUM_DAY_OF_WEEK)weekday,i,from,to)
                     : SymbolInfoSessionQuote(symbol,(ENUM_DAY_OF_WEEK)weekday,i,from,to);
       if(!ok) break;
+      if(i==8) { ArrayResize(out,0); return AZFail(error,"broker_session_bound","more than 8 broker sessions; never truncate"); }
       long start=0,end=0;
       if(!AZBrokerSessionCanonical(day_start,(long)from,(long)to,start,end,error)) return false;
       if(i>0 && start<out[i-1].end_server) return AZFail(error,"broker_session_overlap","broker sessions overlap");
@@ -176,7 +153,7 @@ private:
    CAZObserveFile m_native; CAZObserveFile *m_file;
    string m_directory,m_binding,m_build,m_reference,m_config_id,m_config_version,m_migration,m_previous;
    long m_sequence,m_last_day,m_count,m_day_start,m_tick_first,m_tick_last,m_tick_count;
-   bool m_ready,m_failed,m_day_started;
+   bool m_ready,m_failed,m_day_started,m_configured;
    string Marker(const string digest) { return "{\"schema\":1,\"sha256\":"+AZObserveString(digest)+"}"; }
    string Manifest()
    {
@@ -234,11 +211,11 @@ private:
       return true;
    }
 public:
-   CAZBrokerSessionsWriter() { m_file=NULL; m_sequence=0; m_last_day=0; m_count=0; m_day_start=0; m_tick_first=-1; m_tick_last=-1; m_tick_count=0; m_ready=false; m_failed=false; m_day_started=false; }
+   CAZBrokerSessionsWriter() { m_file=NULL; m_sequence=0; m_last_day=0; m_count=0; m_day_start=0; m_tick_first=-1; m_tick_last=-1; m_tick_count=0; m_ready=false; m_failed=false; m_day_started=false; m_configured=false; }
    bool Configure(const string directory,const string binding,const string build,const string reference,
       const string config_id,const string config_version,const string migration,AZError &error,CAZObserveFile *file=NULL)
    {
-      if(m_ready || StringLen(directory)==0 || StringLen(binding)==0 || !AZObserveHash(build) || !AZObserveHash(reference) ||
+      if(m_configured || StringLen(directory)==0 || StringLen(binding)==0 || !AZObserveHash(build) || !AZObserveHash(reference) ||
          StringLen(config_id)==0 || StringLen(config_version)==0 || StringLen(migration)==0)
          return AZFail(error,"broker_session_configuration","bound writer identity and directory required");
       m_directory=directory; m_binding=binding; m_build=build; m_reference=reference;
@@ -246,22 +223,25 @@ public:
       m_file=file==NULL ? GetPointer(m_native) : file;
       m_previous="0000000000000000000000000000000000000000000000000000000000000000";
       m_sequence=0; m_last_day=0; m_count=0; m_day_started=false; m_tick_first=-1; m_tick_last=-1; m_tick_count=0;
-      m_failed=false; FolderCreate(m_directory,FILE_COMMON); return true;
+      m_failed=false; m_configured=true; FolderCreate(m_directory,FILE_COMMON); return true;
    }
    long Sequence() { return m_sequence; }
    long DayCount() { return m_count; }
    bool BeginDay(const long day_start,AZError &error)
    {
+      if(!m_configured) return AZFail(error,"broker_session_configuration","Configure required");
       if(m_failed) return AZFail(error,"broker_session_uncertain","failed writer requires restart verification");
       if(m_day_started) return AZFail(error,"broker_session_day","day already started; append it before starting another");
-      if(day_start<=0 || day_start<=m_last_day) return AZFail(error,"broker_session_day","day start must strictly increase");
+      if(day_start<=0 || day_start%86400!=0 || day_start>=9007199254740992 || day_start<=m_last_day) return AZFail(error,"broker_session_day","day start must strictly increase");
       m_day_started=true; m_day_start=day_start; m_tick_first=-1; m_tick_last=-1; m_tick_count=0; return true;
    }
    bool NoteTick(const long epoch,AZError &error)
    {
+      if(!m_configured) return AZFail(error,"broker_session_configuration","Configure required");
       if(m_failed) return AZFail(error,"broker_session_uncertain","failed writer requires restart verification");
       if(!m_day_started) return AZFail(error,"broker_session_day","BeginDay required before tick accumulation");
       if(epoch<m_day_start || epoch>=m_day_start+86400) return AZFail(error,"broker_session_tick","tick outside the started server day");
+      if(m_tick_count>0 && epoch<m_tick_last) return AZFail(error,"broker_session_tick","backward tick cannot extend evidence");
       if(m_tick_count==LONG_MAX) return AZFail(error,"broker_session_tick","tick count overflow");
       if(m_tick_count==0) m_tick_first=epoch; m_tick_last=epoch; m_tick_count++; return true;
    }
@@ -269,8 +249,9 @@ public:
       const AZBrokerSession &trade[],const AZBrokerSession &quote[],
       const long captured,const string proof,const string map,const long expires,AZError &error)
    {
+      if(!m_configured) return AZFail(error,"broker_session_configuration","Configure required");
       if(m_failed) return AZFail(error,"broker_session_uncertain","failed writer requires restart verification");
-      if(day_start<=0 || day_start<=m_last_day || weekday<0 || weekday>6 || StringLen(date)!=10)
+      if(day_start<=0 || day_start%86400!=0 || day_start>=9007199254740992 || day_start<=m_last_day || weekday<0 || weekday>6 || StringLen(date)!=10)
          return AZFail(error,"broker_session_day","day identity out of range or not increasing");
       if(ArraySize(trade)>8 || ArraySize(quote)>8)
          return AZFail(error,"broker_session_bound","more than 8 sessions per kind");
@@ -303,6 +284,7 @@ public:
    }
    bool Recover(AZError &error)
    {
+      if(!m_configured) return AZFail(error,"broker_session_configuration","Configure required");
       if(m_failed) return AZFail(error,"broker_session_uncertain","failed writer requires restart verification");
       string manifest,marker,raw,digest;
       if(!m_file.Read(m_directory+"manifest.json",manifest) || !m_file.Read(m_directory+"manifest.commit.json",marker) ||
@@ -319,7 +301,7 @@ public:
          string proof,map,hash,prev,date;
          AZBrokerSession trade[],quote[];
          if(!AZObserveLong(line,"sequence",sequence) || sequence!=count+1 ||
-            !AZObserveLong(line,"day_start_server",day_start) || day_start<=last_day ||
+            !AZObserveLong(line,"day_start_server",day_start) || day_start<=last_day || day_start%86400!=0 ||
             !AZObserveLong(line,"captured_server",captured) || captured<day_start+82800 ||
             !AZObserveLong(line,"clock_expires_server",expires) || expires<=captured || expires>captured+600 ||
             !AZObserveText(line,"clock_proof_id",proof) || proof=="" || !AZObserveText(line,"clock_map_id",map) || map=="" ||

@@ -12,6 +12,8 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from az03_native import broker_sessions as bs
 from az03_native.certificate import certify
 from az03_native.observe import ObserveProducer
@@ -578,15 +580,8 @@ def test_certify_observe_passed_broker_absent_is_pending_with_valid_manifest(
     the only reason observation is pending is the missing broker
     evidence. Nothing here is real Observe evidence.
 
-    Fetch-scope note for this VM: the bd34aee tree itself lacks
-    ``contracts/az03-native-v1.schema.json`` and the frozen reference
-    directory, so the migration/monitor adapters cannot pass from this
-    tree alone. This test reads those two files read-only from the
-    older snapshot tree next to this tree (it never modifies that
-    tree) and monkeypatches only the contracts schema path for this
-    test. That workaround is confined to this test; it does not fix
-    the fetch-scope gap in the tree, and the gap is still recorded
-    with the pre-existing environmental failures.
+    The checked-out contracts schema and provisioned frozen reference are
+    required. No sibling checkout or schema-path override is used.
     """
     from test_az03_native_migration_strict import BINDING as migration_binding
     from test_az03_native_observe import (
@@ -599,17 +594,15 @@ def test_certify_observe_passed_broker_absent_is_pending_with_valid_manifest(
         release_fixture,
     )
 
-    from az03_native import contracts as contracts_module
     from az03_native.migration import REFERENCE_SHA256
 
-    snapshot = Path(__file__).resolve().parents[2] / "HEAD"
+    snapshot = Path(__file__).resolve().parents[1]
     schema_path = snapshot / "contracts" / "az03-native-v1.schema.json"
     reference_path = snapshot / ".tmp" / "az03-native-reference-final" / "manifest.json"
     assert schema_path.is_file() and reference_path.is_file(), (
-        "fetch-scope snapshot files missing: contracts schema and frozen "
+        "checkout files missing: contracts schema and frozen "
         "reference are required for the valid-manifest pending branch"
     )
-    monkeypatch.setattr(contracts_module, "SCHEMA", schema_path)
 
     def descriptor(path):
         return {
@@ -679,3 +672,24 @@ def test_certify_observe_passed_broker_absent_is_pending_with_valid_manifest(
     assert certificate["coverage"]["broker_trading_days"]["status"] == "pending"
     assert "broker_trading_days" not in adapters
     assert certificate["live_activation_allowed"] is False
+
+
+def test_shifted_day_cannot_count_same_calendar_day_twice(tmp_path):
+    """A valid SHA chain must not turn minute-offset copies into trading days."""
+    root = write_sessions(tmp_path / "sessions", two_trading_days())
+
+    def shift(records):
+        day = records[1]
+        shift = -86400 + 60
+        for key in ("day_start_server", "captured_server", "clock_expires_server",
+                    "tick_first_server", "tick_last_server"):
+            day[key] += shift
+        for kind in ("trade_sessions", "quote_sessions"):
+            for session in day[kind]:
+                session["start_server"] += shift
+                session["end_server"] += shift
+        day["date"] = records[0]["date"]
+
+    rewrite_sessions(root, shift)
+    with pytest.raises(ValueError, match="midnight"):
+        bs._verify_sessions_chain(root)

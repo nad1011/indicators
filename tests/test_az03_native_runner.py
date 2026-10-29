@@ -277,3 +277,75 @@ def test_services_evidence_requires_unchanged_protection_and_retained_artifacts(
         del changed["execution_artifacts"]["native_summary.json"]
     assert accepted(changed) is False
     assert accepted(evidence) is True
+
+
+def test_broker_session_native_artifacts_require_fixed_hash_bound_bytes(tmp_path):
+    from test_az03_native_broker_sessions import two_trading_days, write_sessions
+
+    from az03_native.fixtures import validate_broker_sessions_artifacts
+
+    root = write_sessions(tmp_path / "state/broker-sessions-fixture", two_trading_days())
+    artifacts = {name: {"path": str(root / name),
+                        "sha256": hashlib.sha256((root / name).read_bytes()).hexdigest()}
+                 for name in ("manifest.json", "manifest.commit.json", "records.jsonl")}
+    evidence = {"artifacts": {"summary": {"path": str(root.parent / "native_summary.json")}},
+                "broker_sessions_artifacts": artifacts}
+    assert validate_broker_sessions_artifacts(evidence)
+    del artifacts["records.jsonl"]
+    assert not validate_broker_sessions_artifacts(evidence)
+    artifacts["records.jsonl"] = {"path": str(root / "records.jsonl"), "sha256": "0" * 64}
+    assert not validate_broker_sessions_artifacts(evidence)
+    artifacts["records.jsonl"]["sha256"] = hashlib.sha256(
+        (root / "records.jsonl").read_bytes()
+    ).hexdigest()
+    outside = tmp_path / "records.jsonl"
+    outside.write_bytes((root / "records.jsonl").read_bytes())
+    artifacts["records.jsonl"]["path"] = str(outside)
+    assert not validate_broker_sessions_artifacts(evidence)
+
+
+@pytest.mark.skipif(os.environ.get("AZ03_NATIVE_INTEGRATION") != "1",
+                    reason="opt-in native broker-session gate requires isolated MT5")
+def test_native_broker_sessions_literal_bytes():
+    _run_fresh_native("broker_sessions")
+
+
+@pytest.mark.parametrize("suite", ["smoke", "broker_sessions"])
+def test_broker_session_suite_macro_is_exact(tmp_path, suite):
+    from test_az03_native_broker_sessions import two_trading_days, write_sessions
+
+    from az03_native.fixtures import validate_native_evidence
+
+    evidence, workspace, now = _native_evidence_fixture(tmp_path, suite)
+    header = Path(evidence["compiled_inputs"]["RunBinding.mqh"]["path"])
+    if suite == "broker_sessions":
+        header.write_text(header.read_text() + "#define AZ03_BROKER_SESSIONS_SUITE\n")
+        summary = Path(evidence["artifacts"]["summary"]["path"])
+        payload = json.loads(summary.read_text())
+        payload["cases"]["broker_sessions_writer"] = {
+            "synthetic_fixture": True, "retained": "broker-sessions-fixture", "passed": True,
+        }
+        summary.write_text(json.dumps(payload))
+        evidence["artifacts"]["summary"]["sha256"] = hashlib.sha256(
+            summary.read_bytes()
+        ).hexdigest()
+        root = write_sessions(summary.parent / "broker-sessions-fixture", two_trading_days())
+        evidence["broker_sessions_artifacts"] = {
+            name: {"path": str(root / name),
+                   "sha256": hashlib.sha256((root / name).read_bytes()).hexdigest()}
+            for name in ("manifest.json", "manifest.commit.json", "records.jsonl")}
+        evidence["protected_before"] = evidence["protected_after"] = "synthetic-metadata-digest"
+
+    def accepted():
+        evidence["compiled_inputs"]["RunBinding.mqh"]["sha256"] = hashlib.sha256(
+            header.read_bytes()
+        ).hexdigest()
+        return validate_native_evidence(evidence, workspace, suite=suite,
+            invocation_nonce=evidence["nonce"], not_before=now-timedelta(seconds=1))["accepted"]
+
+    assert accepted()
+    if suite == "broker_sessions":
+        header.write_text(header.read_text().replace("#define AZ03_BROKER_SESSIONS_SUITE\n", ""))
+    else:
+        header.write_text(header.read_text() + "#define AZ03_BROKER_SESSIONS_SUITE\n")
+    assert not accepted()

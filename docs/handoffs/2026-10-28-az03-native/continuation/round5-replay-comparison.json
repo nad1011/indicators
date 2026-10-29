@@ -1,0 +1,25 @@
+{
+  "passed": true,
+  "compared_closes": 129092,
+  "unexplained_mismatches": 0,
+  "synthetic_cases": 29,
+  "synthetic_closes": 694,
+  "timing": {
+    "count": 129092,
+    "step_total_us": 76765766,
+    "step_max_us": 15589,
+    "step_p95_us": 743,
+    "percentile": "nearest rank ceil(0.95*N)",
+    "parse_us": 545416,
+    "encode_write_us": 9837719,
+    "checkpoint_us": 24787,
+    "restart_us": 242528,
+    "baseline_elapsed_us": 87523956,
+    "all_elapsed_us": 314090334,
+    "eligible_setups": 14,
+    "eligible_max_delay_us": 2451,
+    "eligibility_window_us": 300000000,
+    "eligibility_gate_us": 15000000,
+    "eligibility_assumption": "closed synthetic input available with empty queue; historical replay is not live feed latency proof"
+  }
+}

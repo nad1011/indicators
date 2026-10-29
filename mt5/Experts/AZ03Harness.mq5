@@ -53,6 +53,14 @@ void OnStart()
 #else
    CustomSymbolSetInteger(symbol,SYMBOL_TRADE_MODE,SYMBOL_TRADE_MODE_DISABLED);
 #endif
+#ifdef AZ03_BROKER_SESSIONS_SUITE
+   CustomSymbolSetSessionTrade(symbol,MONDAY,0,0,86400);
+   CustomSymbolSetSessionQuote(symbol,MONDAY,0,0,86400);
+   for(uint i=0;i<9;i++) {
+      CustomSymbolSetSessionTrade(symbol,WEDNESDAY,i,(datetime)(i*7200),(datetime)(i*7200+3600));
+      CustomSymbolSetSessionQuote(symbol,WEDNESDAY,i,(datetime)(i*7200),(datetime)(i*7200+3600));
+   }
+#endif
    CustomSymbolSetString(symbol,SYMBOL_CURRENCY_BASE,"USD");
    CustomSymbolSetString(symbol,SYMBOL_CURRENCY_PROFIT,"USD");
    CustomSymbolSetString(symbol,SYMBOL_CURRENCY_MARGIN,"USD");
@@ -138,6 +146,7 @@ void OnStart()
 #include "ServiceCases.mqh"
 #include "MigrationCases.mqh"
 #include "ObserveCases.mqh"
+#include "BrokerSessionsCases.mqh"
 int OnInit()
 {
    const string binding = "AZ03-Test/" + AZ03_RUN_NONCE + "/";
@@ -199,6 +208,9 @@ int OnInit()
 #endif
 #ifdef AZ03_MIGRATION_SUITE
    extra_cases=","+AZMigrationCases();
+#endif
+#ifdef AZ03_BROKER_SESSIONS_SUITE
+   extra_cases=","+AZBrokerSessionsCases();
 #endif
 #ifdef AZ03_OBSERVE_SUITE
    extra_cases=","+AZObserveCases();

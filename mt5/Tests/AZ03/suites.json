@@ -70,5 +70,9 @@
   "observe": {
     "case_count": 50,
     "expected_failures": 0
+  },
+  "broker_sessions": {
+    "case_count": 35,
+    "expected_failures": 0
   }
 }

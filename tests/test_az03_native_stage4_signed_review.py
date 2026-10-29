@@ -199,8 +199,8 @@ def _certify_bundle(tmp_path, monkeypatch):
     """TEST FIXTURE: full release manifest + retained target (cfg-1) with
     an Observe/broker bundle matching it, plus a signed final review.
     Returns (manifest, results, bundle). Adapted from the Stage 3
-    builder; the HEAD snapshot supplies the contracts schema and frozen
-    reference that the bd34aee tree's fetch scope lacks. Clock gates
+    builder; the current checkout supplies the contracts schema and frozen
+    reference. Clock gates
     are not asserted here (fixture clock samples are dated for the
     certification moment, not the broker-era server epochs)."""
     from test_az03_native_broker_sessions import (
@@ -227,18 +227,16 @@ def _certify_bundle(tmp_path, monkeypatch):
         review,
     )
 
-    from az03_native import contracts as contracts_module
     from az03_native.migration import REFERENCE_SHA256
 
     assert BROKER_BASE == BASE and BROKER_NOW == NOW
-    snapshot = Path(__file__).resolve().parents[2] / "HEAD"
+    snapshot = Path(__file__).resolve().parents[1]
     schema_path = snapshot / "contracts" / "az03-native-v1.schema.json"
     reference_path = snapshot / ".tmp" / "az03-native-reference-final" / "manifest.json"
     assert schema_path.is_file() and reference_path.is_file(), (
-        "fetch-scope snapshot files missing: contracts schema and frozen "
+        "checkout files missing: contracts schema and frozen "
         "reference are required for the valid-manifest identity branch"
     )
-    monkeypatch.setattr(contracts_module, "SCHEMA", schema_path)
     monkeypatch.setattr(observe_module, "TRUSTED_REVIEW_KEYS", {
         "fixture-key-1": (
             "independent-reviewer-fixture",

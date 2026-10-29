@@ -1,0 +1,23 @@
+{
+  "schema": "az03-synthetic-native-fixture-v1",
+  "synthetic_fixture": true,
+  "real_observe": false,
+  "archive": "round5-native-broker-fixture.zip",
+  "sha256": "427521459f66e721d26435e296b994a3eb82a9788647cc28d055459349172ae4",
+  "native_nonce": "c2b2ef11653c4032b81f7b5f222ae5b0",
+  "records": 3,
+  "files": {
+    "manifest.json": {
+      "sha256": "ce7ad455ac826a299bbe015247d86d00ea94e349d12cb92d0da7dd84d077b2c6",
+      "size": 520
+    },
+    "manifest.commit.json": {
+      "sha256": "bb6400b406ae9438bd73af420a2a366275e70c8731ab42f51bd328bd8f01efa9",
+      "size": 88
+    },
+    "records.jsonl": {
+      "sha256": "fbf2596cffd1a6a80aa86179c053510049a916e29a32f1734caba7562cb9334e",
+      "size": 3122
+    }
+  }
+}

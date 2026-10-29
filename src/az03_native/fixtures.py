@@ -228,6 +228,34 @@ def validate_observe_artifacts(evidence):
         return False
 
 
+
+def validate_broker_sessions_artifacts(evidence):
+    """Validate literal native fixture bytes at the nonce-bound retained paths.
+
+    This proves a synthetic native writer invocation, never real Observe coverage.
+    """
+    from az03_native.broker_sessions import _canonical, _verify_sessions_chain
+
+    try:
+        names = {"manifest.json", "manifest.commit.json", "records.jsonl"}
+        artifacts = evidence["broker_sessions_artifacts"]
+        root = (Path(evidence["artifacts"]["summary"]["path"]).resolve().parent
+                / "broker-sessions-fixture")
+        if set(artifacts) != names:
+            return False
+        for name, item in artifacts.items():
+            path = Path(item["path"])
+            if path.is_symlink() or path.resolve() != root / name:
+                return False
+            if hashlib.sha256(path.read_bytes()).hexdigest() != item["sha256"]:
+                return False
+        manifest, records = _verify_sessions_chain(root)
+        return (root.joinpath("manifest.json").read_bytes() == _canonical(manifest)
+                and root.joinpath("records.jsonl").read_bytes() == b"".join(
+                    _canonical(record) + b"\n" for record, _trade, _quote in records))
+    except (KeyError, OSError, TypeError, ValueError):
+        return False
+
 def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, not_before):
     """Bind a newly requested native invocation to current complete compiled sources."""
     try:
@@ -301,6 +329,10 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             return {"accepted": False}
         if ("#define AZ03_OBSERVE_SUITE" in header.splitlines()) != (suite == "observe"):
             return {"accepted": False}
+        if ("#define AZ03_BROKER_SESSIONS_SUITE" in header.splitlines()) != (
+            suite == "broker_sessions"
+        ):
+            return {"accepted": False}
         tester_lane = suite == "execution_tester"
         if ("#define AZ03_EXECUTION_TESTER" in header.splitlines()) != tester_lane:
             return {"accepted": False}
@@ -357,6 +389,13 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             if (not validate_observe_artifacts(evidence)
                     or summary["cases"].get("observe_writer") != {
                         "synthetic_fixture": True, "retained": "observe-fixture", "passed": True,
+                    } or evidence["protected_before"] != evidence["protected_after"]):
+                return {"accepted": False}
+        if suite == "broker_sessions":
+            if (not validate_broker_sessions_artifacts(evidence)
+                    or summary["cases"].get("broker_sessions_writer") != {
+                        "synthetic_fixture": True,
+                        "retained": "broker-sessions-fixture", "passed": True,
                     } or evidence["protected_before"] != evidence["protected_after"]):
                 return {"accepted": False}
         if evidence.get("input_pack"):
