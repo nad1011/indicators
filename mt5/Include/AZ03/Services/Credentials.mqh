@@ -44,13 +44,13 @@ private:
    }
 public:
    CAZCredentials() { m_home=""; m_bot_username=""; m_chat_ref=""; m_token=""; m_bound=false; m_loaded=false; }
-   bool Configure(const AZBinding &binding,AZError &error)
+   virtual bool Configure(const AZBinding &binding,AZError &error)
    {
       if(!AZBindingValid(binding)) return AZFail(error,"service_credentials_binding","valid expected binding required");
       if(m_bound && !AZServiceBindingMatches(binding,m_binding)) return AZFail(error,"service_credentials_binding","credential instance cannot change binding");
       m_binding=binding; m_bound=true; return true;
    }
-   bool Load(const string home,AZError &error)
+   virtual bool Load(const string home,AZError &error)
    {
       if(!m_bound) return AZFail(error,"service_credentials_binding","expected binding must be configured first");
       string root="AZ03-Native/",directory;
@@ -73,7 +73,7 @@ public:
       if(!AZServiceBindingMatches(binding,m_binding)) return AZFail(error,"service_credentials_binding","credential binding differs from configured service");
       m_home=home; m_bot_username=bot; m_chat_ref=chat; m_token=token; m_loaded=true; return true;
    }
-   bool Reload(AZError &error) { if(!m_loaded) return AZFail(error,"service_credentials_missing","no home loaded"); return Load(m_home,error); }
+   virtual bool Reload(AZError &error) { if(!m_loaded) return AZFail(error,"service_credentials_missing","no home loaded"); return Load(m_home,error); }
    bool RequestTelegram(IAZHttp *http,const uchar &body[],AZHttpReply &reply,AZError &error)
    {
       if(!m_loaded || CheckPointer(http)==POINTER_INVALID) return AZFail(error,"service_credentials_missing","configured credentials and transport required");

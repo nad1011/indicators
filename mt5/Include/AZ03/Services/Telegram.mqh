@@ -27,13 +27,18 @@ private:
    IAZHttp *m_http; CAZCredentials *m_credentials; CAZOutbox *m_outbox;
 public:
    CAZTelegram() { m_http=NULL; m_credentials=NULL; m_outbox=NULL; }
-   bool Configure(IAZHttp *http,CAZCredentials *credentials,CAZOutbox *outbox,const AZBinding &binding,AZError &error)
+   virtual bool Configure(IAZHttp *http,CAZCredentials *credentials,CAZOutbox *outbox,const AZBinding &binding,AZError &error)
    {
       if(CheckPointer(http)==POINTER_INVALID || CheckPointer(credentials)==POINTER_INVALID || CheckPointer(outbox)==POINTER_INVALID || !credentials.BindingMatches(binding) || !outbox.BindingMatches(binding)) return AZFail(error,"service_telegram_config","bound credentials, durable outbox and transport required");
       m_http=http; m_credentials=credentials; m_outbox=outbox; return true;
    }
+   bool BindingMatches(const AZBinding &binding,CAZCredentials *credentials,CAZOutbox *outbox)
+   {
+      return CheckPointer(m_http)!=POINTER_INVALID && CheckPointer(m_credentials)!=POINTER_INVALID && CheckPointer(m_outbox)!=POINTER_INVALID &&
+         m_credentials==credentials && m_outbox==outbox && m_credentials.BindingMatches(binding) && m_outbox.BindingMatches(binding);
+   }
    bool Deliver(const AZEvent &event,AZDelivery &result,AZError &error) { return DeliverAt(event,TimeCurrent(),result,error); }
-   bool DeliverAt(const AZEvent &event,const datetime now,AZDelivery &result,AZError &error)
+   virtual bool DeliverAt(const AZEvent &event,const datetime now,AZDelivery &result,AZError &error)
    {
       if(CheckPointer(m_http)==POINTER_INVALID || CheckPointer(m_credentials)==POINTER_INVALID || CheckPointer(m_outbox)==POINTER_INVALID) return AZFail(error,"service_telegram_config","configured delivery session required");
       // Persist uncertainty BEFORE entering transport. Crash/restart never resends

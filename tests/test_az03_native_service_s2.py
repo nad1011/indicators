@@ -144,7 +144,8 @@ def test_services_suite_count_reflects_new_native_assertions():
     # 138 (WIP RED baseline) + 3 new undated-rejection assertions (S2)
     # + 123 S3 runtime assertions in ServiceRuntimeCases.mqh
     # (59 original S3 + 64 S3 fix-round).
-    assert suites["services"]["case_count"] == 272
+    optional = (ROOT / "mt5/Tests/AZ03/ServiceOptionalDeliveryCases.mqh").read_text()
+    assert suites["services"]["case_count"] == 272 + optional.count("AZAssert(")
     assert suites["services"]["expected_failures"] == 0
     # Execution counts belong to its own regression tests; O1 later added 17
     # assertions there without changing the S2 service contract.

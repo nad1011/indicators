@@ -44,7 +44,7 @@ private:
    bool m_allow_production; string m_allowlist_host;
 public:
    CAZWebRequest() { m_allow_production=false; m_allowlist_host=""; }
-   bool Configure(const bool allow_production,const string allowlist_host,AZError &error)
+   virtual bool Configure(const bool allow_production,const string allowlist_host,AZError &error)
    {
       m_allow_production=false; m_allowlist_host="";
 #ifdef AZ03_HARNESS

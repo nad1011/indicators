@@ -7,6 +7,7 @@
 #include "Services/Loop.mqh"
 #include "ServiceDeliveryCases.mqh"
 #include "ServiceRuntimeCases.mqh"
+#include "ServiceOptionalDeliveryCases.mqh"
 string AZServiceCases()
 {
    CAZFakeTransport fake; AZHttpReply reply; AZError error;
@@ -73,6 +74,7 @@ string AZServiceCases()
    AZAssert(AZServiceDecodeResponse(response,"",decoded,error) && StringLen(decoded.body)==1048576,"one_mib_accepted_exactly");
    string delivery_cases=AZServiceDeliveryCases();
    string runtime_cases=AZServiceRuntimeCases();
-   return delivery_cases+","+runtime_cases+",\"utf8_transport\":{\"body_hex\":\""+hex+"\"},\"wrong_binding_credentials\":{\"loaded\":"+(wrong ? "true" : "false")+"},\"http_failure\":{\"error\":\""+failure_error+"\"},\"service_transport\":{\"passed\":"+(az_failures==0 ? "true" : "false")+"}";
+   string optional_cases=AZOptionalDeliveryCases();
+   return delivery_cases+","+runtime_cases+","+optional_cases+",\"utf8_transport\":{\"body_hex\":\""+hex+"\"},\"wrong_binding_credentials\":{\"loaded\":"+(wrong ? "true" : "false")+"},\"http_failure\":{\"error\":\""+failure_error+"\"},\"service_transport\":{\"passed\":"+(az_failures==0 ? "true" : "false")+"}";
 }
 #endif

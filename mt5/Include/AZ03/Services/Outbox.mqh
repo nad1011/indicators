@@ -120,7 +120,7 @@ private:
    }
 public:
    CAZOutbox() { m_ready=false; m_baseline=0; m_scan=0; }
-   bool Configure(const string root,const AZBinding &binding,const datetime now,AZError &error)
+   virtual bool Configure(const string root,const AZBinding &binding,const datetime now,AZError &error)
    {
       m_ready=false; if(!AZStorageDirectory(root,binding,m_home,error)) return false; m_binding=binding; m_binding_json=AZServiceBindingJSON(binding);
       FolderCreate(m_home+"delivery",FILE_COMMON); FolderCreate(m_home+"delivery/q",FILE_COMMON); FolderCreate(m_home+"delivery/a",FILE_COMMON); FolderCreate(m_home+"outbox",FILE_COMMON);
@@ -141,7 +141,7 @@ public:
       }
       m_scan=m_baseline; m_ready=true; return true;
    }
-   bool Next(const datetime now,AZEvent &event,AZError &error)
+   virtual bool Next(const datetime now,AZEvent &event,AZError &error)
    {
       if(!m_ready) return AZFail(error,"service_outbox_binding","configured durable outbox required");
       CAZServiceDeliveryGuard guard; if(!guard.Acquire(m_home,error)) return false;
@@ -175,7 +175,7 @@ public:
       }
       return AZFail(error,"service_outbox_empty","no pending record is due");
    }
-   bool Begin(const AZEvent &event,const datetime now,AZDelivery &delivery,AZError &error)
+   virtual bool Begin(const AZEvent &event,const datetime now,AZDelivery &delivery,AZError &error)
    {
       if(!m_ready) return AZFail(error,"service_outbox_binding","configured durable outbox required");
       CAZServiceDeliveryGuard guard; if(!guard.Acquire(m_home,error)) return false;
@@ -195,7 +195,7 @@ public:
       r.status=delivery.status=="attempted" ? "pending" : delivery.status; r.message_id=delivery.telegram_message_id; r.next=delivery.next_retry_server;
       if(!Save(r)) return AZFail(error,"service_result_write","result checkpoint failed; attempt remains uncertain"); return true;
    }
-   bool Ack(const string id,const string status,const datetime now,AZError &error)
+   virtual bool Ack(const string id,const string status,const datetime now,AZError &error)
    {
       AZServiceReceipt r; if(!Load(id,r) || r.status!=status || (status!="sent" && status!="rejected" && status!="uncertain")) return AZFail(error,"service_ack_unproven","ack cannot manufacture a delivery receipt"); return true;
    }

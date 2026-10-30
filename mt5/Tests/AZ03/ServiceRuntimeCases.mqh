@@ -158,7 +158,7 @@ string AZServiceRuntimeCases()
    CAZRuntimeTransport fake; CAZTelegram telegram;
    AZAssert(telegram.Configure(GetPointer(fake),GetPointer(credentials),GetPointer(box),producer.binding,error),"runtime_loop_telegram_configured");
    CAZServiceLoop loop;
-   AZAssert(loop.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials),GetPointer(box),GetPointer(telegram),producer.home,producer.binding,error),"runtime_loop_configured");
+   AZAssert(loop.Configure(AZ_DELIVERY_TELEGRAM,GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials),GetPointer(box),GetPointer(telegram),producer.home,producer.binding,error),"runtime_loop_configured");
    AZAssert(!FileIsExist(producer.home+"service.status.json",FILE_COMMON) && !FileIsExist(producer.home+"service.status.json.commit",FILE_COMMON),"runtime_service_status_unavailable_before_publication");
    fake.scripted_status=200; fake.scripted_body="{}"; fake.scripted_error=""; fake.scripted_headers="Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n";
    int requests=fake.requests; AZServiceSnapshot snap;
@@ -222,7 +222,7 @@ string AZServiceRuntimeCases()
    CAZTelegram telegram2;
    AZAssert(telegram2.Configure(GetPointer(fake),GetPointer(credentials2),GetPointer(box2),producer.binding,error),"runtime_loop_restart_telegram");
    CAZServiceLoop loop2;
-   AZAssert(loop2.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials2),GetPointer(box2),GetPointer(telegram2),producer.home,producer.binding,error),"runtime_loop_restart_configured");
+   AZAssert(loop2.Configure(AZ_DELIVERY_TELEGRAM,GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials2),GetPointer(box2),GetPointer(telegram2),producer.home,producer.binding,error),"runtime_loop_restart_configured");
    AZAssert(loop2.Sequence()==loop.Sequence(),"runtime_loop_restart_sequence_preserved");
    requests=fake.requests;
    AZAssert(loop2.Step((datetime)(t0+3607),snap,error) && fake.requests==requests+1 && loop2.LastAction()=="calendar" && loop2.Sequence()==loop.Sequence(),"runtime_loop_restart_refetch_no_republish");
@@ -238,7 +238,7 @@ string AZServiceRuntimeCases()
    CAZTelegram telegram3;
    AZAssert(telegram3.Configure(GetPointer(fake),GetPointer(credentials3),GetPointer(box3),producer.binding,error),"runtime_loop_restart_missing_telegram");
    CAZServiceLoop loop3;
-   AZAssert(loop3.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials3),GetPointer(box3),GetPointer(telegram3),producer.home,producer.binding,error),"runtime_loop_restart_missing_bin_configured");
+   AZAssert(loop3.Configure(AZ_DELIVERY_TELEGRAM,GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials3),GetPointer(box3),GetPointer(telegram3),producer.home,producer.binding,error),"runtime_loop_restart_missing_bin_configured");
    AZAssert(loop3.Sequence()==loop.Sequence(),"runtime_loop_restart_missing_bin_sequence");
    AZAssert(inputs.Configure(producer.home,producer.binding,error) && inputs.Load(loaded,error) && loaded.sequence==loop.Sequence(),"runtime_loop_restart_missing_bin_loads");
    AZAssert(AZServiceWrite(producer.home+"service.bin","{corrupt"),"runtime_loop_restart_corrupt_bin_written");
@@ -249,7 +249,7 @@ string AZServiceRuntimeCases()
    CAZTelegram telegram4;
    AZAssert(telegram4.Configure(GetPointer(fake),GetPointer(credentials4),GetPointer(box4),producer.binding,error),"runtime_loop_restart_corrupt_telegram");
    CAZServiceLoop loop4;
-   AZAssert(loop4.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials4),GetPointer(box4),GetPointer(telegram4),producer.home,producer.binding,error),"runtime_loop_restart_corrupt_bin_configured");
+   AZAssert(loop4.Configure(AZ_DELIVERY_TELEGRAM,GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials4),GetPointer(box4),GetPointer(telegram4),producer.home,producer.binding,error),"runtime_loop_restart_corrupt_bin_configured");
    AZAssert(loop4.Sequence()==loop.Sequence(),"runtime_loop_restart_corrupt_bin_sequence");
    AZAssert(inputs.Configure(producer.home,producer.binding,error) && inputs.Load(loaded,error) && loaded.sequence==loop.Sequence(),"runtime_loop_restart_corrupt_bin_loads");
    loop.RequestStop(); requests=fake.requests;
@@ -271,7 +271,7 @@ string AZServiceRuntimeCases()
    CAZTelegram telegram5;
    AZAssert(telegram5.Configure(GetPointer(fake),GetPointer(credentials5),GetPointer(box5),producer2.binding,error),"runtime_loop_unvalidated_telegram_configured");
    CAZServiceLoop loop5;
-   AZAssert(loop5.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials5),GetPointer(box5),GetPointer(telegram5),producer2.home,producer2.binding,error),"runtime_loop_unvalidated_configured");
+   AZAssert(loop5.Configure(AZ_DELIVERY_TELEGRAM,GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials5),GetPointer(box5),GetPointer(telegram5),producer2.home,producer2.binding,error),"runtime_loop_unvalidated_configured");
    fake.scripted_status=200; fake.scripted_body="{}"; fake.scripted_error=""; fake.scripted_headers="Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n";
    AZAssert(loop5.Step((datetime)t0,snap,error) && loop5.LastAction()=="clock" && loop5.Sequence()==1,"runtime_loop_unvalidated_first_publication");
    CAZServiceInputs inputs2; AZServiceSnapshot loaded2;
@@ -284,7 +284,7 @@ string AZServiceRuntimeCases()
    CAZTelegram telegram6;
    AZAssert(telegram6.Configure(GetPointer(fake),GetPointer(credentials6),GetPointer(box6),producer2.binding,error),"runtime_loop_unvalidated_missing_telegram");
    CAZServiceLoop loop6;
-   AZAssert(loop6.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials6),GetPointer(box6),GetPointer(telegram6),producer2.home,producer2.binding,error),"runtime_loop_unvalidated_missing_bin_configured");
+   AZAssert(loop6.Configure(AZ_DELIVERY_TELEGRAM,GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials6),GetPointer(box6),GetPointer(telegram6),producer2.home,producer2.binding,error),"runtime_loop_unvalidated_missing_bin_configured");
    AZAssert(loop6.Sequence()==1,"runtime_loop_unvalidated_missing_bin_sequence");
    AZAssert(inputs2.Configure(producer2.home,producer2.binding,error) && inputs2.Load(loaded2,error) && loaded2.sequence==1 && loaded2.clock.id=="fixture-clock-map","runtime_loop_unvalidated_missing_bin_loads");
    AZAssert(AZServiceWrite(producer2.home+"service.bin","{corrupt"),"runtime_loop_unvalidated_corrupt_bin_written");
@@ -295,7 +295,7 @@ string AZServiceRuntimeCases()
    CAZTelegram telegram7;
    AZAssert(telegram7.Configure(GetPointer(fake),GetPointer(credentials7),GetPointer(box7),producer2.binding,error),"runtime_loop_unvalidated_corrupt_telegram");
    CAZServiceLoop loop7;
-   AZAssert(loop7.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials7),GetPointer(box7),GetPointer(telegram7),producer2.home,producer2.binding,error),"runtime_loop_unvalidated_corrupt_bin_configured");
+   AZAssert(loop7.Configure(AZ_DELIVERY_TELEGRAM,GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials7),GetPointer(box7),GetPointer(telegram7),producer2.home,producer2.binding,error),"runtime_loop_unvalidated_corrupt_bin_configured");
    AZAssert(loop7.Sequence()==1,"runtime_loop_unvalidated_corrupt_bin_sequence");
    AZAssert(inputs2.Configure(producer2.home,producer2.binding,error) && inputs2.Load(loaded2,error) && loaded2.sequence==1 && loaded2.clock.id=="fixture-clock-map","runtime_loop_unvalidated_corrupt_bin_loads");
    AZAssert(AZRuntimeWriteClockMapWith(producer2.home,producer2.binding,t0,7200,"substituted-clock-map"),"runtime_loop_substituted_clockmap_written");
@@ -307,7 +307,7 @@ string AZServiceRuntimeCases()
    CAZTelegram telegram8;
    AZAssert(telegram8.Configure(GetPointer(fake),GetPointer(credentials8),GetPointer(box8),producer2.binding,error),"runtime_loop_substituted_telegram");
    CAZServiceLoop loop8;
-   AZAssert(!loop8.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials8),GetPointer(box8),GetPointer(telegram8),producer2.home,producer2.binding,error) && error.code=="service_state_recovery","runtime_loop_substituted_map_fails_closed");
+   AZAssert(!loop8.Configure(AZ_DELIVERY_TELEGRAM,GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials8),GetPointer(box8),GetPointer(telegram8),producer2.home,producer2.binding,error) && error.code=="service_state_recovery","runtime_loop_substituted_map_fails_closed");
    // I1, credential reload in Step's config block, fresh home: the loop
    // validates clock (t0, t0+1) and calendar (t0+2), the credentials
    // file is then rotated on disk, and the Step at t0+301 reloads the
@@ -325,7 +325,7 @@ string AZServiceRuntimeCases()
    CAZTelegram telegram9;
    AZAssert(telegram9.Configure(GetPointer(fake),GetPointer(credentials9),GetPointer(box9),producer3.binding,error),"runtime_loop_rotation_telegram_configured");
    CAZServiceLoop loop9;
-   AZAssert(loop9.Configure(GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials9),GetPointer(box9),GetPointer(telegram9),producer3.home,producer3.binding,error),"runtime_loop_rotation_configured");
+   AZAssert(loop9.Configure(AZ_DELIVERY_TELEGRAM,GetPointer(fake),GetPointer(fake),GetPointer(fake),GetPointer(credentials9),GetPointer(box9),GetPointer(telegram9),producer3.home,producer3.binding,error),"runtime_loop_rotation_configured");
    fake.scripted_status=200; fake.scripted_body="{}"; fake.scripted_error=""; fake.scripted_headers="Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n";
    AZAssert(loop9.Step((datetime)t0,snap,error) && loop9.LastAction()=="clock" && loop9.Sequence()==1,"runtime_loop_rotation_clock_sample_one");
    AZAssert(loop9.Step((datetime)(t0+1),snap,error) && loop9.LastAction()=="clock" && snap.clock_status=="ready" && loop9.Sequence()==2,"runtime_loop_rotation_clock_validated");

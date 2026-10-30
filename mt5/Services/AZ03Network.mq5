@@ -12,6 +12,8 @@
 // failure code (never a secret) and stops without publishing anything.
 // Real Telegram delivery requires explicit local provisioning; the test
 // harness never enables the production transports.
+// Delivery is disabled by default. Clock/calendar do not read Telegram
+// credentials or claim outbox records until the operator chooses Telegram.
 #property strict
 #property service
 #property version "1.00"
@@ -22,6 +24,7 @@ input string InpServer = "";
 input string InpLogin = "";
 input string InpSymbol = "NAS100";
 input string InpMagic = "";
+input AZDeliveryMode InpDeliveryMode = AZ_DELIVERY_DISABLED;
 CAZWebRequest g_telegram_http;
 CAZWebRequest g_cloudflare_http;
 CAZWebRequest g_google_http;
@@ -37,20 +40,16 @@ void OnStart()
    if(!AZBindingValid(binding)) { Print("AZ03 network service refused: valid binding inputs required"); return; }
    string home;
    if(!AZStorageDirectory("AZ03-Native/",binding,home,error)) { Print("AZ03 network service refused: ",error.code); return; }
-   if(!g_telegram_http.Configure(true,"api.telegram.org",error) ||
-      !g_cloudflare_http.Configure(true,"www.cloudflare.com",error) ||
+   if(!g_cloudflare_http.Configure(true,"www.cloudflare.com",error) ||
       !g_google_http.Configure(true,"www.google.com",error) ||
       !g_calendar_http.Configure(true,"nfs.faireconomy.media",error))
    { Print("AZ03 network service refused: ",error.code); return; }
-   if(!g_credentials.Configure(binding,error) || !g_credentials.Load(home,error))
-   { Print("AZ03 network service refused: ",error.code); return; }
    datetime now=TimeCurrent();
    if(now<=0) { Print("AZ03 network service refused: broker server time unavailable"); return; }
-   if(!g_outbox.Configure("AZ03-Native/",binding,now,error))
+   if(!AZConfigureServiceDelivery(InpDeliveryMode,GetPointer(g_telegram_http),GetPointer(g_credentials),GetPointer(g_outbox),GetPointer(g_telegram),
+                                  "AZ03-Native/",home,binding,now,error))
    { Print("AZ03 network service refused: ",error.code); return; }
-   if(!g_telegram.Configure(GetPointer(g_telegram_http),GetPointer(g_credentials),GetPointer(g_outbox),binding,error))
-   { Print("AZ03 network service refused: ",error.code); return; }
-   if(!g_loop.Configure(GetPointer(g_cloudflare_http),GetPointer(g_google_http),GetPointer(g_calendar_http),
+   if(!g_loop.Configure(InpDeliveryMode,GetPointer(g_cloudflare_http),GetPointer(g_google_http),GetPointer(g_calendar_http),
                         GetPointer(g_credentials),GetPointer(g_outbox),GetPointer(g_telegram),home,binding,error))
    { Print("AZ03 network service refused: ",error.code); return; }
    Print("AZ03 network service started for bound home; one bounded request per iteration");

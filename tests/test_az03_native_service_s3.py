@@ -1,8 +1,8 @@
 """S3 source-consistency / mirror checks for the native services runtime.
 
 These Python checks are NOT native proof: the real evidence is the
-Windows MetaEditor services suite (264 assertions, mt5/Tests/AZ03/
-suites.json), which cannot run on this Linux VM. What these tests prove
+Windows MetaEditor services suite (see mt5/Tests/AZ03/suites.json).
+These Python checks do not execute native MQL5. What these tests prove
 is that the Python mirrors in az03_native/service_contracts.py match the
 frozen native contracts (field order, wrapper, timers, fair cycle) and
 that the native sources contain the S3 runtime (not scaffolds).
@@ -10,6 +10,8 @@ that the native sources contain the S3 runtime (not scaffolds).
 
 import hashlib
 import json
+import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -29,6 +31,7 @@ from az03_native.service_contracts import (
     validate_clock,
     validate_clock_against_map,
 )
+from az03_native.telemetry import read_service_status
 
 ROOT = Path(__file__).parents[1]
 T0 = 1767672000  # server epoch, 2026-01-06T04:00:00Z
@@ -296,7 +299,8 @@ def test_native_s3_runtime_sources_and_suite_arithmetic():
     assert runtime.count("AZAssert(") == 131
     suites = json.loads((ROOT / "mt5/Tests/AZ03/suites.json").read_text())
     # 141 S2 + 123 S3 + 2 HTTP header + 3 committed monitor status cases.
-    assert suites["services"]["case_count"] == 141 + 131 == 272
+    optional = read_mqh("mt5/Tests/AZ03/ServiceOptionalDeliveryCases.mqh")
+    assert suites["services"]["case_count"] == 141 + 131 + optional.count("AZAssert(")
     assert suites["services"]["expected_failures"] == 0
     # Fix-round native behaviours must be present in the loop/calendar
     # sources: B1 publish-on-change is unchanged, B2 rebuild attaches
@@ -306,6 +310,36 @@ def test_native_s3_runtime_sources_and_suite_arithmetic():
     assert "candidate.clock=m_map" in loop
     calendar = read_mqh("mt5/Include/AZ03/Services/Calendar.mqh")
     assert "event_utc<monday" in calendar and "event_utc>=week_end" in calendar
+
+
+def test_optional_delivery_native_startup_wiring_and_explicit_callers():
+    """Wiring guard only; the native optional-delivery cases prove behavior."""
+    network = read_mqh("mt5/Services/AZ03Network.mq5")
+    assert "input AZDeliveryMode InpDeliveryMode = AZ_DELIVERY_DISABLED;" in network
+    assert "AZConfigureServiceDelivery(InpDeliveryMode," in network
+    assert "g_loop.Configure(InpDeliveryMode," in network
+    assert "g_credentials.Load(" not in network
+    runtime = read_mqh("mt5/Tests/AZ03/ServiceRuntimeCases.mqh")
+    assert all(mode == "AZ_DELIVERY_TELEGRAM" for mode in re.findall(
+        r"loop\d*\.Configure\(([^,]+),", runtime))
+
+
+@pytest.mark.parametrize("mode", [None, "disabled", "telegram"])
+def test_existing_status_consumer_accepts_compatible_delivery_metadata(tmp_path, mode):
+    binding = snapshot_dict()["binding"]
+    body = {"schema": 1, "producer_schema": "az03.service.status.v1",
+            "sequence": 3, "binding": binding, "clock_status": "ready",
+            "calendar_status": "ready", "outbox": "disabled"}
+    if mode is not None:
+        body["delivery_mode"] = mode
+    raw = json.dumps(body).encode()
+    (tmp_path / "service.status.json").write_bytes(raw)
+    (tmp_path / "service.status.json.commit").write_text(json.dumps({
+        "schema": 1, "sequence": 3, "sha256": hashlib.sha256(raw).hexdigest(),
+    }))
+    result = read_service_status(tmp_path, binding, datetime.now(UTC))
+    assert result["valid"] and not result["stale"], result["errors"]
+    assert result["data"] == body
 
 
 def test_python_prototypes_aligned_or_retired_explicitly():

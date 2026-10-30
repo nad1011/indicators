@@ -4,6 +4,7 @@
 #include "../ServiceInputs.mqh"
 #include "Outbox.mqh"
 #include "Telegram.mqh"
+#include "DeliveryMode.mqh"
 #include "Calendar.mqh"
 #include "ClockEvidence.mqh"
 // S3 service loop — FROZEN wire contracts (see the S3 wire-contract freeze).
@@ -32,7 +33,8 @@
 //                         config_id,config_version (no secrets). Config
 //                         ids/versions reject DEL (127) and stray spaces;
 //                         every field rejects control characters.
-// Credentials are reloaded in Step's config block (every 300 s, retry
+// When delivery is enabled, credentials are reloaded in Step's config block
+// (every 300 s, retry
 // +60 s on any config/credential failure): file I/O only, no HTTP, so
 // the one-request-per-Step rule is unaffected, and a failed reload
 // keeps the last-good credentials (Credentials.mqh parses into locals
@@ -117,6 +119,7 @@ private:
    CAZCredentials *m_credentials;
    CAZOutbox *m_outbox;
    CAZTelegram *m_telegram;
+   AZDeliveryMode m_delivery_mode;
    string m_home;
    AZBinding m_binding;
    AZServiceConfig m_config;
@@ -248,6 +251,7 @@ private:
       string json="{\"schema\":1,\"producer_schema\":\"az03.service.status.v1\",\"binding\":"+AZServiceBindingJSON(m_binding)+
          ",\"sequence\":"+IntegerToString(m_sequence)+",\"clock_status\":"+AZJsonString(ClockStatusNow(now_server))+
          ",\"calendar_status\":"+AZJsonString(CalendarStatusNow(now_server))+",\"outbox\":"+AZJsonString(m_outbox_status)+
+         ",\"delivery_mode\":"+AZJsonString(m_delivery_mode==AZ_DELIVERY_TELEGRAM ? "telegram" : "disabled")+
          ",\"config_id\":"+AZJsonString(m_config.loaded ? m_config.config_id : "")+",\"config_version\":"+AZJsonString(m_config.loaded ? m_config.config_version : "")+
          ",\"clock_proof_id\":"+AZJsonString(m_evidence.proof_id)+",\"calendar_id\":"+AZJsonString(m_calendar.week_id)+
          ",\"produced_server\":"+IntegerToString(m_snapshot.produced_server)+",\"expires_server\":"+IntegerToString(m_snapshot.expires_server)+
@@ -361,20 +365,32 @@ private:
       if(!AZPublishServiceSnapshot(m_home,candidate,error)) return false;
       m_sequence=candidate.sequence; m_snapshot=candidate;
       if(!AZServiceDigest(candidate,m_digest)) return AZFail(error,"service_publish_encode","service snapshot digest failed");
-      m_outbox_status=m_outbox.StatusSummary();
+      m_outbox_status=m_delivery_mode==AZ_DELIVERY_TELEGRAM ? m_outbox.StatusSummary() : "disabled";
       if(!SaveCheckpoint()) return AZFail(error,"service_state_write","service checkpoint failed after publication");
       if(!WriteStatus(now_server)) return AZFail(error,"service_state_write","service status publication failed");
       return true;
    }
 public:
-   CAZServiceLoop() { m_cloudflare=NULL; m_google=NULL; m_calendar_http=NULL; m_credentials=NULL; m_outbox=NULL; m_telegram=NULL; m_home=""; m_map_loaded=false; m_map_digest=""; m_evidence_map_digest=""; m_collecting=false; m_stop=false; m_clock_resolved=false; m_calendar_resolved=false; m_calendar_fetch_status=""; m_next_calendar=0; m_next_clock=0; m_next_config=0; m_sequence=0; m_digest=""; m_calendar_verified_utc=0; m_calendar_server_at_fetch=0; m_last_action="idle"; m_last_error=""; m_last_served=""; m_outbox_status=""; }
-   bool Configure(IAZHttp *cloudflare,IAZHttp *google,IAZHttp *calendar_http,CAZCredentials *credentials,CAZOutbox *outbox,CAZTelegram *telegram,const string home,const AZBinding &binding,AZError &error)
+   CAZServiceLoop() { m_cloudflare=NULL; m_google=NULL; m_calendar_http=NULL; m_credentials=NULL; m_outbox=NULL; m_telegram=NULL; m_delivery_mode=AZ_DELIVERY_DISABLED; m_home=""; m_map_loaded=false; m_map_digest=""; m_evidence_map_digest=""; m_collecting=false; m_stop=false; m_clock_resolved=false; m_calendar_resolved=false; m_calendar_fetch_status=""; m_next_calendar=0; m_next_clock=0; m_next_config=0; m_sequence=0; m_digest=""; m_calendar_verified_utc=0; m_calendar_server_at_fetch=0; m_last_action="idle"; m_last_error=""; m_last_served=""; m_outbox_status=""; }
+   bool Configure(const AZDeliveryMode delivery_mode,IAZHttp *cloudflare,IAZHttp *google,IAZHttp *calendar_http,CAZCredentials *credentials,CAZOutbox *outbox,CAZTelegram *telegram,const string home,const AZBinding &binding,AZError &error)
    {
+      string root="AZ03-Native/",expected_home;
+      if(MQLInfoInteger(MQL_TESTER)) root="AZ03-Test/"+StringSubstr(home,10,32)+"/";
       if(CheckPointer(cloudflare)==POINTER_INVALID || CheckPointer(google)==POINTER_INVALID || CheckPointer(calendar_http)==POINTER_INVALID ||
-         CheckPointer(credentials)==POINTER_INVALID || CheckPointer(outbox)==POINTER_INVALID || CheckPointer(telegram)==POINTER_INVALID ||
-         !credentials.BindingMatches(binding) || !outbox.BindingMatches(binding) || home!=outbox.Home())
-         return AZFail(error,"service_loop_config","bound transports, credentials, durable outbox and delivery session required");
-      m_cloudflare=cloudflare; m_google=google; m_calendar_http=calendar_http; m_credentials=credentials; m_outbox=outbox; m_telegram=telegram; m_home=home; m_binding=binding;
+         (delivery_mode!=AZ_DELIVERY_DISABLED && delivery_mode!=AZ_DELIVERY_TELEGRAM) ||
+         !AZStorageDirectory(root,binding,expected_home,error) || expected_home!=home)
+         return AZFail(error,"service_loop_config","explicit delivery mode, bound home and clock/calendar transports required");
+      if(delivery_mode==AZ_DELIVERY_TELEGRAM &&
+         (CheckPointer(credentials)==POINTER_INVALID || CheckPointer(outbox)==POINTER_INVALID || CheckPointer(telegram)==POINTER_INVALID ||
+          !credentials.BindingMatches(binding) || !outbox.BindingMatches(binding) || home!=outbox.Home() || !telegram.BindingMatches(binding,credentials,outbox)))
+         return AZFail(error,"service_loop_config","bound credentials, durable outbox and delivery session required");
+      m_delivery_mode=delivery_mode;
+      m_cloudflare=cloudflare; m_google=google; m_calendar_http=calendar_http;
+      m_credentials=delivery_mode==AZ_DELIVERY_TELEGRAM ? credentials : NULL;
+      m_outbox=delivery_mode==AZ_DELIVERY_TELEGRAM ? outbox : NULL;
+      m_telegram=delivery_mode==AZ_DELIVERY_TELEGRAM ? telegram : NULL;
+      m_outbox_status=delivery_mode==AZ_DELIVERY_TELEGRAM ? "" : "disabled";
+      m_home=home; m_binding=binding;
       bool have_checkpoint=FileIsExist(home+"service-state.json",FILE_COMMON);
       bool have_bin=FileIsExist(home+"service.bin",FILE_COMMON);
       if(have_checkpoint && !LoadCheckpoint(error)) return false;
@@ -505,13 +521,14 @@ public:
          AZError config_error;
          bool config_ok=ReloadConfig(config_error);
          AZError credential_error; bool credential_ok=true;
-         if(CheckPointer(m_credentials)!=POINTER_INVALID) credential_ok=m_credentials.Reload(credential_error);
+         if(m_delivery_mode==AZ_DELIVERY_TELEGRAM) credential_ok=m_credentials.Reload(credential_error);
          if(!credential_ok) m_last_error=credential_error.code;
          m_next_config=now_server+(config_ok && credential_ok ? 300 : 60);
          SaveCheckpoint();
       }
       AZEvent delivery_event; AZError delivery_error;
-      bool have_delivery=m_outbox.Next((datetime)now_server,delivery_event,delivery_error);
+      bool have_delivery=false;
+      if(m_delivery_mode==AZ_DELIVERY_TELEGRAM) have_delivery=m_outbox.Next((datetime)now_server,delivery_event,delivery_error);
       bool clock_due=m_collecting || now_server>=m_next_clock;
       bool calendar_due=now_server>=m_next_calendar;
       string action="";

@@ -60,7 +60,7 @@
     "expected_failures": 0
   },
   "services": {
-    "case_count": 272,
+    "case_count": 324,
     "expected_failures": 0
   },
   "migration": {

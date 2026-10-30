@@ -14,6 +14,35 @@ No dashboard or Python process owns trading. Network/calendar acquisition and
 notification delivery belong to the separate native `AZ03Network` companion
 service. They never run in the EA Tick callback.
 
+## Companion delivery mode (2026-10-30)
+
+`AZ03Network` defaults to `InpDeliveryMode=AZ_DELIVERY_DISABLED`.
+When separately authorized to start the companion for clock/calendar, keep
+that input disabled and supply the exact binding plus the existing bound
+`az03-services.config` and committed `clockmap.bin`. No Telegram provisioning
+is required. The three clock/calendar HTTPS hosts remain required:
+`https://www.cloudflare.com`, `https://www.google.com` and
+`https://nfs.faireconomy.media`.
+
+Disabled startup does not configure `api.telegram.org`, configure a Telegram
+session, read/reload credentials or initialize a delivery baseline. Disabled
+steps do not claim, deliver or acknowledge events. Local telemetry/outbox
+creation continues; retained outbox and delivery files remain untouched.
+A credentials-file change or restart cannot enable delivery. Committed
+`service.status.json` keeps schema1 and adds `delivery_mode="disabled"` with
+`outbox="disabled"`; this is display status, never an event acknowledgment.
+The `az03-service-v1` wire and service checkpoint schema remain unchanged.
+
+Telegram requires separate permission, operator provisioning and an explicit
+service restart with `InpDeliveryMode=AZ_DELIVERY_TELEGRAM`. Binding/credentials,
+durable baseline, retries and uncertain-attempt recovery retain their guards.
+Existing baseline rules still govern old events; enabling delivery does not
+promise replay of notifications accumulated while disabled. Each service step
+performs at most one bounded HTTP request. This delivery change does not certify
+the broker clock, renew an expired map or authorize service attachment/Live.
+Changed source/binaries require fresh provenance; retained baseline proofs
+remain historical evidence, not verification of this change.
+
 ## Initial-capital risk policy (2026-10-30)
 
 Current implementation/verification and the explicitly expired bound proposal:
@@ -379,7 +408,9 @@ under `<data>\.az03-native-backups\`, and the output states no
 chart/service attachment and no AlgoTrading change. Installing
 files is not attaching the EA: do not attach it to a chart here.
 
-Step 2 — Provision service credentials (operator-typed, never CLI).
+Step 2 — Optional Telegram provisioning, only with separate permission
+(operator-typed, never CLI). Skip this step for clock/calendar with
+`InpDeliveryMode=AZ_DELIVERY_DISABLED`; no token or Telegram URL is needed.
 Verification after the step: the credentials file exists only under
 the exact bound home
 `%APPDATA%\MetaQuotes\Terminal\Common\Files\AZ03-Native\<binding SHA256>\`
@@ -1344,7 +1375,11 @@ MT5 only. The installer only copies files; it never attaches.
 
 ### P2. Steps 2–4: credentials, monitor, input proposal (no activation)
 
-- Step 2 credentials are operator-typed only
+- Step 2 is skipped for clock/calendar with
+  `InpDeliveryMode=AZ_DELIVERY_DISABLED`. Verify committed status reports
+  `delivery_mode="disabled"` and `outbox="disabled"` after publication;
+  do not provision a token or add the Telegram URL for this mode.
+  Separately authorized Telegram provisioning uses operator-typed credentials only
   (`Read-Host -AsSecureString`); the token is never passed
   as an argument, printed, or stored elsewhere by the
   script. The credentials file exists only under the exact
@@ -1355,6 +1390,10 @@ MT5 only. The installer only copies files; it never attaches.
   lists exactly the required URLs, and adds no others.
   This step provisions credentials only; it does not
   activate the service or send anything.
+  Enabling delivery additionally requires separate permission and an explicit
+  operator service restart selecting `InpDeliveryMode=AZ_DELIVERY_TELEGRAM`.
+  Credential reload alone cannot enable it. Preserve all outbox, receipts,
+  baseline, attempts and uncertain-delivery records across either mode.
 - Step 3 monitor is optional and presentation-only; apply
   additionally requires `-OwnershipHome` and matching
   committed-native Observe migration evidence, and never
