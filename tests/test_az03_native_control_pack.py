@@ -262,3 +262,81 @@ def test_cli_unc_output_refuses_cleanly(tmp_path):
         tmp_path, "--input", str(source), "--output", "//server/share/input.bin")
     assert result.returncode != 0
     assert "Traceback" not in result.stderr and "UNC/network" in result.stderr
+
+
+# --- AZ03 operating clock proposals (Task A/C) ---
+# RED first: local imports only.
+
+def _oc_policy_value():
+    from az03_native.replay_codec import save_closure
+    layout = save_closure(TYPES, roots=("AZClockLeasePolicy",))
+
+    def sample(kind):
+        if kind == "AZBinding":
+            return dict(BINDING)
+        if kind in ("string", "bool", "int", "long", "double"):
+            return {"string": "fixture", "bool": False, "int": 0,
+                    "long": 0, "double": 0.0}[kind]
+        return {name: sample(child) if size is None else []
+                for child, name, size in layout[kind]}
+
+    value = sample("AZClockLeasePolicy")
+    value.update(id="pol-1", config_id="cfg-1", config_version="1",
+                 build_hash="a" * 64, reference_hash="b" * 64,
+                 historical_digest="c" * 64, generation=1, offset_seconds=10800,
+                 max_lease_seconds=600, renew_seconds=300,
+                 max_observation_gap_msc=3000, confirmed=False)
+    return value
+
+
+def test_clock_lease_policy_proposal_cannot_confirm_itself():
+    import pytest
+
+    from az03_native.control_pack import encode_control_proposal
+    doc = {"schema": "az03.input.proposal.v1", "binding": BINDING,
+           "action": "clock_lease_policy", "value": _oc_policy_value()}
+    raw = encode_control_proposal(doc, TYPES)
+    assert isinstance(raw, bytes) and len(raw) > 0
+    confirmed = {"schema": "az03.input.proposal.v1", "binding": BINDING,
+                 "action": "clock_lease_policy",
+                 "value": {**_oc_policy_value(), "confirmed": True}}
+    with pytest.raises(ValueError):
+        encode_control_proposal(confirmed, TYPES)
+
+
+def test_clock_recovery_proposal_cannot_confirm_itself():
+    from az03_native.control_pack import encode_control_proposal
+    from az03_native.replay_codec import save_closure
+    layout = save_closure(TYPES, roots=("AZClockRecoveryProposal",))
+
+    def sample(kind):
+        if kind == "AZBinding":
+            return dict(BINDING)
+        if kind in ("string", "bool", "int", "long", "double"):
+            return {"string": "fixture", "bool": False, "int": 0,
+                    "long": 0, "double": 0.0}[kind]
+        return {name: sample(child) if size is None else []
+                for child, name, size in layout[kind]}
+
+    value = sample("AZClockRecoveryProposal")
+    value["policy"].update(id="pol-2", config_id="cfg-1", config_version="1",
+                           build_hash="a" * 64, reference_hash="b" * 64,
+                           historical_digest="c" * 64, generation=2,
+                           offset_seconds=10800, max_lease_seconds=600,
+                           renew_seconds=300, max_observation_gap_msc=3000,
+                           confirmed=False)
+    doc = {"schema": "az03.input.proposal.v1", "binding": BINDING,
+           "action": "clock_recovery", "value": value}
+    raw = encode_control_proposal(doc, TYPES)
+    assert isinstance(raw, bytes) and len(raw) > 0
+
+
+def test_bare_clock_extension_with_operating_history_refuses_recovery():
+    import pytest
+
+    from az03_native.control_pack import require_clock_extension_or_recovery
+    with pytest.raises(ValueError, match="clock_recovery_required"):
+        require_clock_extension_or_recovery("clock_extension", operating_present=True)
+    # Historical-only extension is unaffected by the new refusal.
+    require_clock_extension_or_recovery("clock_extension", operating_present=False)
+    require_clock_extension_or_recovery("clock_recovery", operating_present=True)

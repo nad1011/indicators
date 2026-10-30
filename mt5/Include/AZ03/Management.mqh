@@ -110,7 +110,7 @@ bool AZManagementPhaseSnapshot(CAZExecutor *executor,CAZMutableState *state,cons
       ready.reconciliation.snapshot_digest!=sample.content_digest || ready.reconciliation.state_sequence!=state.value.journal.sequence ||
       ready.reconciliation.owner_generation!=state.value.journal.owner_generation)
       return AZFail(error,"management_phase_unreconciled","exact independent executor receipt and current owner/state sequence required");
-   return AZMapTime(sample.server_epoch,ready.clock,utc,error);
+   AZClockMap use_map; AZReadinessClock(ready,use_map); return AZMapTime(sample.server_epoch,use_map,utc,error);
 }
 class CAZManagement
 {
@@ -125,9 +125,9 @@ public:
       ArrayResize(events,0);
       if(CheckPointer(m_broker)==POINTER_INVALID || CheckPointer(m_state)==POINTER_INVALID || CheckPointer(m_executor)==POINTER_INVALID)
          return AZFail(error,"management_unbound","shared execution dependencies required");
-      AZAccountSnapshot a; datetime utc=0;
+      AZAccountSnapshot a; datetime utc=0; AZClockMap use_map; AZReadinessClock(m_ready,use_map);
       if(!m_broker.Snapshot(a,error) || !AZSnapshotValid(a,error) || !AZBindingSame(a.envelope.binding,m_state.value.envelope.binding) ||
-         !AZMapTime(a.server_epoch,m_ready.clock,utc,error) || utc!=now_utc) return AZFail(error,"management_clock_or_snapshot","bound mapped current snapshot required");
+         !AZMapTime(a.server_epoch,use_map,utc,error) || utc!=now_utc) return AZFail(error,"management_clock_or_snapshot","bound mapped current snapshot required");
       return ProcessSample(bars,a,now_utc,events,error);
    }
    bool ProcessReconciled(const AZBar &bars[],const AZAccountSnapshot &sample,AZEvent &events[],AZError &error)

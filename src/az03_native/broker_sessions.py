@@ -129,6 +129,7 @@ from az03_native.observe import (
     _strict_json,
     _verify_chain,
 )
+from az03_native.service_contracts import certify_operating_coverage
 
 SCHEMA = "az03-broker-sessions-v1"
 PRODUCER_VERSION = "az03-broker-sessions-producer-v1"
@@ -366,6 +367,21 @@ def _session_covered(start, end, points, gaps, max_gap):
     if any(gap_from < end and gap_to > start for gap_from, gap_to in gaps):
         return "Observe gap overlaps trade session"
     return None
+
+
+def session_operating_coverage_accepted(coverage, evidence):
+    """Task 2 Task C evidence gate, broker-day-shaped.
+
+    A broker trading day's operating coverage is certified by the same
+    shared gate as Observe coverage: lease-v1 evidence with a proof head
+    covering every row reference. Historical v1 evidence refuses, so a
+    day qualified under the old clock never becomes operating-qualified
+    by relabelling. Clock gaps are handled separately by
+    ``_session_covered``: a gap overlapping the session still
+    disqualifies the day even when this gate accepts.
+    """
+    accepted, reasons = certify_operating_coverage(coverage, evidence)
+    return accepted, reasons
 
 
 def evaluate_broker_sessions(sessions_root, observe_root, expected, *, now_server):

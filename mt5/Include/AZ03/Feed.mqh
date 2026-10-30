@@ -1,6 +1,7 @@
 #ifndef AZ03_FEED_MQH
 #define AZ03_FEED_MQH
 #include "Clock.mqh"
+#include "OperatingClock.mqh"
 struct AZRateObservation
 { long server_epoch; ulong monotonic_ms; bool connected,synchronized; };
 class CAZRateSource
@@ -113,6 +114,11 @@ class CAZFeed
 private:
    string m_symbol;
    AZClockMap m_map;
+   // Operating view: the historical map stays m_map for configuration
+   // comparisons and retained-bar validation; new mapping decisions
+   // use the effective map while it is set.
+   AZClockMap m_effective; bool m_use_effective;
+   void MapForUse(AZClockMap &map) { map=m_use_effective ? m_effective : m_map; }
    CAZNativeRates m_native;
    CAZRateSource *m_source;
    AZFeedCheckpoint m_checkpoint;
@@ -153,10 +159,10 @@ private:
          // completion, but a supplied future row cannot act as observed evidence.
          if(i+1>=ArraySize(raw) || raw[i+1].server_open<bar.server_close ||
             raw[i+1].server_open>now || bar.server_close>now) continue;
-         datetime open_utc,close_utc,next_utc;
-         if(!AZMapTime(bar.server_open,m_map,open_utc,error) ||
-            !AZMapTime(bar.server_close,m_map,close_utc,error) ||
-            !AZMapTime(raw[i+1].server_open,m_map,next_utc,error)) return false;
+         datetime open_utc,close_utc,next_utc; AZClockMap use_map; MapForUse(use_map);
+         if(!AZMapTime(bar.server_open,use_map,open_utc,error) ||
+            !AZMapTime(bar.server_close,use_map,close_utc,error) ||
+            !AZMapTime(raw[i+1].server_open,use_map,next_utc,error)) return false;
          if((long)close_utc-(long)open_utc!=seconds || next_utc<close_utc)
             return AZFail(error,"clock_bar_transition","bar straddles an ambiguous clock transition");
          if(!AZUTCText((long)open_utc,bar.utc_open.value,error) ||
@@ -172,9 +178,9 @@ private:
       available=false; int latest=-1;
       for(int i=0;i<ArraySize(raw);i++) if(raw[i].server_open<=now) latest=i;
       if(latest<0) return true;
-      datetime latest_open_utc,cutoff_utc;
-      if(!AZMapTime(raw[latest].server_open,m_map,latest_open_utc,error) ||
-         !AZMapTime(cutoff,m_map,cutoff_utc,error)) return false;
+      datetime latest_open_utc,cutoff_utc; AZClockMap use_map; MapForUse(use_map);
+      if(!AZMapTime(raw[latest].server_open,use_map,latest_open_utc,error) ||
+         !AZMapTime(cutoff,use_map,cutoff_utc,error)) return false;
       // Current observed interval, including an observed reopening, proves H1
       // availability. At its nominal close a new observed successor is required.
       // This is not an invented wall-hour bar or a predicted closure calendar.
@@ -284,10 +290,17 @@ public:
    bool Configure(const string symbol,const AZClockMap &map,CAZRateSource *source,AZError &error)
    {
       if(symbol=="") return AZFail(error,"feed_binding","symbol required");
-      m_symbol=symbol; m_map=map; m_source=(source==NULL ? GetPointer(m_native) : source);
+      m_symbol=symbol; m_map=map; m_use_effective=false; m_source=(source==NULL ? GetPointer(m_native) : source);
       AZFeedCheckpoint empty; m_checkpoint=empty;
       m_checkpoint.symbol=symbol; m_checkpoint.map_id=map.id; m_checkpoint.map_version=map.map_version;
       ResetSamples(); m_configured=true; error.code=""; error.message=""; return true;
+   }
+   // Effective operating view from the configured historical map plus
+   // retained lineages. Configuration comparisons keep using m_map.
+   bool SetOperatingView(const AZClockLineage &lineages[],AZError &error)
+   {
+      AZClockMap effective; if(!AZOperatingView(m_map,lineages,effective,error)) return false;
+      m_effective=effective; m_use_effective=true; return true;
    }
    void Checkpoint(AZState &state) { state.feed=m_checkpoint; }
    // Caller may acknowledge only AFTER durable journal commit. Repeated committed
@@ -387,14 +400,14 @@ public:
       { m_has_sample=false; return Wait(health,error,"rates_wait"); }
       if(ArraySize(raw_m5)>256 || ArraySize(raw_h1)>128)
          return Reject(health,error,"feed_source_bounds","source exceeded bounded batch contract");
-      datetime mapped;
-      if(!AZMapTime(observed.server_epoch,m_map,mapped,error)) { health.reason=error.code; return false; }
+      datetime mapped; AZClockMap use_map; MapForUse(use_map);
+      if(!AZMapTime(observed.server_epoch,use_map,mapped,error)) { health.reason=error.code; return false; }
       if(observed.server_epoch<m_checkpoint.last_server_epoch)
          return Reject(health,error,"feed_clock_backward","mapped server progression moved backwards");
       if(m_checkpoint.last_server_epoch>0)
       {
          datetime prior;
-         if(!AZMapTime(m_checkpoint.last_server_epoch,m_map,prior,error)) { health.reason=error.code; return false; }
+         if(!AZMapTime(m_checkpoint.last_server_epoch,use_map,prior,error)) { health.reason=error.code; return false; }
          if(mapped<prior) return Reject(health,error,"feed_clock_backward","mapped UTC progression moved backwards");
       }
       if(m_has_monotonic && observed.monotonic_ms<m_last_ms)

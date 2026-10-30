@@ -303,7 +303,13 @@ struct AZReadiness
    AZClockMap clock; AZInputEvidence inputs; AZCalendarEvidence calendar;
    AZOwnershipEvidence ownership; AZReconciliationEvidence reconciliation; AZDailyLimit daily;
    bool observe; long evaluated_msc,live_clock_expires_server; string live_clock_id;
-   AZReadiness() { envelope.kind="readiness"; observe=true; evaluated_msc=0; live_clock_expires_server=0; }
+   // Operating view, in memory only (AZReadiness is never journal-encoded).
+   // clock stays the configured historical map; consumers that must map
+   // operating bars use AZReadinessClock() below, never this field by
+   // accident, and configuration comparisons never use the view.
+   AZClockMap operating_clock;
+   bool operating_present;
+   AZReadiness() { envelope.kind="readiness"; observe=true; evaluated_msc=0; live_clock_expires_server=0; operating_present=false; }
 };
 // Explicit configured reserve proof, frozen at original fill/adoption. No default.
 struct AZBEPolicy
@@ -483,7 +489,15 @@ struct AZServiceSnapshot
    AZClockMap clock; AZCalendarEvidence calendar;
    string clock_proof_id,clock_source_id,clock_source_version,config_id,config_version;
    long clock_observed_server,clock_expires_server;
-   AZServiceSnapshot() { sequence=0; produced_server=0; expires_server=0; clock_observed_server=0; clock_expires_server=0; clock_status="absent"; calendar_status="absent"; }
+   // Operating (service-v2) append, in design order, after all v1 fields.
+   // Absent/empty on a v1 snapshot; v1 remains historical-only and can
+   // never grant operating capability.
+   string service_instance,consumer_instance,challenge_nonce;
+   long produced_uptime_msc,pair_uptime_msc;
+   AZClockLease lease;
+   AZClockCoverage coverage;
+   AZClockProofHead proof_head;
+   AZServiceSnapshot() { sequence=0; produced_server=0; expires_server=0; clock_observed_server=0; clock_expires_server=0; clock_status="absent"; calendar_status="absent"; produced_uptime_msc=0; pair_uptime_msc=0; }
 };
 struct AZControllerCheckpoint
 {
@@ -516,5 +530,132 @@ struct AZHealth
    AZComponentState components[]; string effective_mode; long server_epoch;
    double callback_ms,startup_ms; long input_wait_seconds; bool release_ready;
    AZHealth() { envelope.kind="health"; ready=false; effective_mode="Observe"; server_epoch=0; callback_ms=0; startup_ms=0; input_wait_seconds=0; release_ready=false; }
+};
+// AZ03 operating clock (approved design 2026-10-30, option 2). Field order
+// below is the design's API order verbatim; the Python mirror in
+// src/az03_native/service_contracts.py encodes in the same order. These
+// structs are not members of AZState, so the generated AZState codec and
+// its byte inventory are unchanged; the operating checkpoint travels as
+// an explicit versioned trailer after the migration field (see
+// OperatingClock.mqh), never as a silent AZState extension.
+struct AZClockLeasePolicy
+{
+   AZBinding binding;
+   string id,config_id,config_version,build_hash,reference_hash,historical_digest;
+   long generation;
+   int offset_seconds,max_lease_seconds,renew_seconds,max_observation_gap_msc;
+   bool confirmed;
+};
+struct AZClockLease
+{
+   AZBinding binding;
+   string id,policy_id,historical_digest,source_id,source_version,previous_digest;
+   string service_instance,consumer_instance,challenge_nonce;
+   long policy_generation,sequence,observed_server,observed_utc,expires_server,expires_utc,pair_uptime_msc;
+   int offset_seconds;
+   string cloudflare_sample_digest,google_sample_digest,quote_sample_digest;
+};
+struct AZClockCoverage
+{
+   AZBinding binding;
+   string historical_digest,previous_digest,digest;
+   long policy_generation,sequence;
+   AZClockRow rows[];
+   long row_proof_records[];
+   string proof_chain_digests[];
+};
+struct AZClockProofHead
+{
+   AZBinding binding;
+   long first_sequence,last_sequence;
+   string last_digest,last_batch_name,last_batch_sha256;
+   long retained_record_count,retained_byte_count;
+   string manifest_digest;
+};
+struct AZClockLineage
+{
+   string id,historical_digest;
+   AZClockMap historical;
+   AZClockLeasePolicy policy;
+   AZClockCoverage coverage;
+   AZClockProofHead proof_head;
+   string transition_digest;
+};
+struct AZOperatingClockCheckpoint
+{
+   AZClockLeasePolicy policy;
+   AZClockLease lease;
+   AZClockCoverage coverage;
+   AZClockProofHead proof_head;
+   AZClockLineage lineages[];
+   string lineage_root;
+   long last_server,last_utc,accepted_service_sequence;
+};
+struct AZClockProcessMarker
+{
+   AZBinding binding;
+   string service_instance;
+   long started_uptime_msc;
+};
+struct AZClockChallenge
+{
+   AZBinding binding;
+   long owner_generation;
+   string consumer_instance,nonce;
+   long issued_uptime_msc;
+};
+struct AZClockRecoveryProposal
+{
+   AZClockMap historical;
+   AZClockLeasePolicy policy;
+   AZClockLease candidate_lease;
+   AZClockProofHead proof_head;
+};
+// Proof payload structs, in the design's exact typed field order. A proof
+// record's payload is stored as lowercase hex text because BinaryIO has
+// no unchecked byte primitive; the wrapper discipline already stores
+// payload bytes as hex, and the digest covers that hex text.
+struct AZClockQuoteProof
+{
+   string symbol;
+   long server_msc,observed_uptime_msc,active_lease_record;
+   double bid,ask;
+};
+struct AZClockHttpProof
+{
+   string source;
+   int status;
+   string response_headers,response_body_sha256;
+   long request_start_uptime_msc,request_end_uptime_msc;
+   AZClockQuoteProof before,after;
+};
+struct AZClockLeaseProof
+{
+   AZClockLease lease;
+   long cloudflare_http_record,google_http_record;
+};
+struct AZClockStepProof
+{
+   long from_quote_record,to_quote_record,lease_record;
+   AZClockRow row;
+};
+struct AZClockCoalesceProof
+{
+   string prior_coverage_digest;
+   long step_records[];
+   AZClockRow row;
+};
+struct AZClockTransitionProof
+{
+   AZBinding binding;
+   string old_lineage_root,new_lineage_root,old_historical_digest,new_historical_digest;
+   long old_policy_generation,new_policy_generation,old_proof_sequence;
+   string old_proof_digest,new_policy_digest,candidate_lease_digest,preserved_state_digest,consumed_mapping_digest;
+};
+struct AZClockProofRecord
+{
+   AZBinding binding;
+   long sequence;
+   string lineage_id,kind,previous_digest,payload_hex,digest;
 };
 #endif

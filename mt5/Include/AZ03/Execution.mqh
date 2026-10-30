@@ -50,14 +50,14 @@ private:
             if(intent.created_server<=0) return AZFail(error,"execution_request_time","observed broker creation time required; undated request event never queued");
             AZEvent event; event.binding=next.envelope.binding; event.name=name; event.id="request-"+name+"-"+intent.id+"-"+intent.status;
             event.ticket=intent.ticket.present ? intent.ticket.value : ""; event.setup_id=intent.setup_id; event.attempt_id=intent.id;
-            event.reason=intent.status; event.proof_basis="request"; datetime utc=0;
+            event.reason=intent.status; event.proof_basis="request"; datetime utc=0; AZClockMap use_map; AZReadinessClock(m_ready,use_map);
             event.server_msc=intent.created_server*1000; // Observed broker time, independent of the explicit UTC map below.
             if(name=="entry_result") event.detail_json="{\"result_seen\":"+(intent.result_seen ? "true" : "false")+
                ",\"send_returned\":"+(intent.send_returned ? "true" : "false")+",\"retcode\":"+IntegerToString(intent.result_retcode)+
                ",\"comment\":"+AZJsonString(intent.result_comment)+",\"order_id\":"+(StringLen(intent.order_id)>0 ? AZJsonString(intent.order_id) : "null")+
                ",\"deal_id\":"+(StringLen(intent.result_deal_id)>0 ? AZJsonString(intent.result_deal_id) : "null")+
                ",\"request_id\":"+(StringLen(intent.result_request_id)>0 ? AZJsonString(intent.result_request_id) : "null")+"}";
-            if(!AZMapTime(intent.created_server,m_ready.clock,utc,error) || !AZUTCText((long)utc,event.utc,error) || !AZQueueEvent(next,event,error)) return false;
+            if(!AZMapTime(intent.created_server,use_map,utc,error) || !AZUTCText((long)utc,event.utc,error) || !AZQueueEvent(next,event,error)) return false;
          }
       }
       for(int i=0;i<ArraySize(next.manual);i++) if(next.manual[i].amendment_phase=="unknown")
@@ -73,7 +73,7 @@ private:
             AZEvent event; event.binding=next.envelope.binding; event.name="BE_pending"; event.id="request-manual-"+next.manual[i].amendment_id;
             event.ticket=next.manual[i].consent.ticket; event.attempt_id=next.manual[i].amendment_id; event.reason="unknown"; event.proof_basis="request";
             event.server_msc=next.manual[i].amendment_close*1000; // Observed source-bar broker close, never inferred from UTC.
-            datetime utc=0; if(!AZMapTime(next.manual[i].amendment_close,m_ready.clock,utc,error) || !AZUTCText((long)utc,event.utc,error) || !AZQueueEvent(next,event,error)) return false;
+            datetime utc=0; AZClockMap use_map; AZReadinessClock(m_ready,use_map); if(!AZMapTime(next.manual[i].amendment_close,use_map,utc,error) || !AZUTCText((long)utc,event.utc,error) || !AZQueueEvent(next,event,error)) return false;
          }
       }
       if(!m_journal.Commit(next,error)) return false;
@@ -188,8 +188,8 @@ private:
       AZAccountSnapshot at_send; double margin=0,profit=0;
       if(!m_broker.Snapshot(at_send,error))
       { if(!Status(index,"cancelled",error)) return false; return Deny(decision,error,"send_boundary_changed"); }
-      datetime actual_utc=0;
-      if(!AZMapTime(at_send.server_epoch,m_ready.clock,actual_utc,error) || (long)actual_utc<source || (long)actual_utc-source>15)
+      datetime actual_utc=0; AZClockMap use_map; AZReadinessClock(m_ready,use_map);
+      if(!AZMapTime(at_send.server_epoch,use_map,actual_utc,error) || (long)actual_utc<source || (long)actual_utc-source>15)
       { if(!Status(index,"cancelled",error)) return false; return Deny(decision,error,"entry_source_window_expired"); }
       if(!SameMaterial(fresh,at_send) ||
          !m_broker.CalcMargin((int)request.type,request.symbol,request.volume,request.price,margin,error) || margin!=plan.required_margin ||
@@ -201,7 +201,7 @@ private:
       AZAccountSnapshot final_sample;
       if(!m_broker.Snapshot(final_sample,error))
       { if(!Status(index,"cancelled",error)) return false; return Deny(decision,error,"send_boundary_changed"); }
-      if(!AZMapTime(final_sample.server_epoch,m_ready.clock,actual_utc,error) || (long)actual_utc<source || (long)actual_utc-source>15)
+      if(!AZMapTime(final_sample.server_epoch,use_map,actual_utc,error) || (long)actual_utc<source || (long)actual_utc-source>15)
       { if(!Status(index,"cancelled",error)) return false; return Deny(decision,error,"entry_source_window_expired"); }
       if(!AZLiveClockReady(final_sample,m_ready,error))
       { string reason=error.code; if(!Status(index,"cancelled",error)) return false; return Deny(decision,error,reason); }
@@ -279,7 +279,7 @@ private:
       event.ticket_basis=StringLen(position_ticket)>0 ? "position" : "order"; event.ticket=StringLen(position_ticket)>0 ? position_ticket : deal.order_id;
       event.id="exec-"+name+"-"+entry.id+"-"+deal.id; event.money=money;
       event.setup_id=entry.setup_id; event.attempt_id=entry.id; event.proof_basis="native_deal";
-      datetime mapped=0; if(!AZMapTime(deal.server_epoch,m_ready.clock,mapped,error) || !AZUTCText((long)mapped,event.utc,error)) return false;
+      datetime mapped=0; AZClockMap use_map; AZReadinessClock(m_ready,use_map); if(!AZMapTime(deal.server_epoch,use_map,mapped,error) || !AZUTCText((long)mapped,event.utc,error)) return false;
       long millis=deal.server_msc-deal.server_epoch*1000;
       if(millis>0) event.utc=StringSubstr(event.utc,0,19)+StringFormat(".%06d",(int)millis*1000)+"+00:00";
       int n=ArraySize(pending); ArrayResize(pending,n+1); pending[n]=event; return true;
@@ -291,7 +291,7 @@ private:
       AZEvent event; event.binding=a.envelope.binding; event.ticket=ticket; event.ticket_basis="position";
       event.position_id=identifier; event.order_id=order; event.setup_id=setup; event.attempt_id=id;
       event.proof_basis="native_sltp_observed"; event.server_msc=a.server_epoch*1000; event.reason="exact_native_sltp_observed";
-      datetime utc=0; if(!AZMapTime(a.server_epoch,m_ready.clock,utc,error) || !AZUTCText((long)utc,event.utc,error)) return false;
+      datetime utc=0; AZClockMap use_map; AZReadinessClock(m_ready,use_map); if(!AZMapTime(a.server_epoch,use_map,utc,error) || !AZUTCText((long)utc,event.utc,error)) return false;
       if(be) { event.name="BE_confirmed"; event.id="confirmed-be-"+id; if(!AZQueueEvent(next,event,error)) return false; }
       event.name="SLTP_changed"; event.id="confirmed-sltp-"+id; return AZQueueEvent(next,event,error);
    }
@@ -459,7 +459,7 @@ public:
          if(filled==0)
          { if(o.status=="rejected" || o.status=="cancelled") next.intents[i].status=o.status; continue; }
          if(filled>intent.plan.lots+1e-8 || !AZNonnegative(o.remaining_lots) || MathAbs(filled+o.remaining_lots-intent.plan.lots)>1e-8 || identifier!=o.position_id) return AZFail(error,"execution_volume_conflict","overfill or order identifier mismatch");
-         datetime fill_utc=0; if(!AZMapTime(first_fill,m_ready.clock,fill_utc,error)) return false;
+         datetime fill_utc=0; AZClockMap use_map; AZReadinessClock(m_ready,use_map); if(!AZMapTime(first_fill,use_map,fill_utc,error)) return false;
          for(int j=0;j<ArraySize(h.deals);j++) if(h.deals[j].position_id==identifier && h.deals[j].kind=="close")
          {
             AZCashDeal d=h.deals[j]; if(d.symbol!=o.symbol || d.direction==o.direction || !AZPositive(d.lots) || d.server_epoch<first_fill) return AZFail(error,"execution_exit_conflict","exit proof does not match owned position");
@@ -554,8 +554,8 @@ public:
    {
       if(!Available(error) || m_busy) return AZFail(error,"execution_busy","serialized amendment required");
       if(!AZDecimalID(position_id) || Unresolved()) return AZFail(error,"amend_disarmed_or_unknown","exact owned identifier and resolved execution required");
-      AZAccountSnapshot snapshot; datetime utc=0;
-      if(!m_broker.Snapshot(snapshot,error) || !AZMapTime(snapshot.server_epoch,m_ready.clock,utc,error)) return false;
+      AZAccountSnapshot snapshot; datetime utc=0; AZClockMap use_map; AZReadinessClock(m_ready,use_map);
+      if(!m_broker.Snapshot(snapshot,error) || !AZMapTime(snapshot.server_epoch,use_map,utc,error)) return false;
       m_busy=true; AZEvent events[];
       if(!ReconcileOne(utc,events,error)) { m_busy=false; return false; }
       for(int i=0;i<ArraySize(m_state.value.positions);i++) if(m_state.value.positions[i].identifier==position_id)

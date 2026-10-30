@@ -1,6 +1,7 @@
 #ifndef AZ03_SERVICE_INPUTS_MQH
 #define AZ03_SERVICE_INPUTS_MQH
 #include "Journal.mqh"
+#include "OperatingClock.mqh"
 // Only local immutable committed files. Companion network producers are separate.
 bool AZReadCommittedBinary(const string name,const string format,uchar &payload[],AZError &error)
 {
@@ -41,6 +42,79 @@ bool AZServiceCode(CAZBinaryIO &io,AZServiceSnapshot &s)
 }
 bool AZServiceDigest(const AZServiceSnapshot &s,string &digest)
 { AZServiceSnapshot copy=s; CAZBinaryIO io; uchar bytes[]; return AZServiceCode(io,copy) && io.Bytes(bytes) && AZBinaryDigest(bytes,digest); }
+// Service-v2 codec: the frozen v1 fields in order, then the operating
+// append (design order). A v1 snapshot (empty operating fields) encodes
+// identically under v1; a v2 snapshot's digest is NEVER computed over v1
+// fields alone, so a v2 frame cannot masquerade as v1 evidence.
+bool AZServiceCodeV2(CAZBinaryIO &io,AZServiceSnapshot &s)
+{
+   if(!AZServiceCode(io,s)) return false;
+   return io.Text(s.service_instance) && io.Text(s.consumer_instance) && io.Text(s.challenge_nonce) &&
+      io.Long(s.produced_uptime_msc) && io.Long(s.pair_uptime_msc) && AZOperatingCodeAZClockLease(io,s.lease) &&
+      AZOperatingCodeAZClockCoverage(io,s.coverage) && AZOperatingCodeAZClockProofHead(io,s.proof_head) && io.Good();
+}
+bool AZServiceHasOperating(const AZServiceSnapshot &s)
+{ return StringLen(s.service_instance)>0 || StringLen(s.lease.id)>0; }
+bool AZServiceDigestV2(const AZServiceSnapshot &s,string &digest)
+{ AZServiceSnapshot copy=s; CAZBinaryIO io; uchar bytes[]; return AZServiceCodeV2(io,copy) && io.Bytes(bytes) && AZBinaryDigest(bytes,digest); }
+bool AZServiceDigestAny(const AZServiceSnapshot &s,string &digest)
+{ return AZServiceHasOperating(s) ? AZServiceDigestV2(s,digest) : AZServiceDigest(s,digest); }
+// I1 process/challenge files (bound Common Files home). The service
+// writes clock-process.bin at Init with a fresh instance/start uptime;
+// the EA publishes clock-challenge.bin at Init; the service echoes the
+// current challenge only in frames from a pair begun after it.
+bool AZReadClockProcessMarker(const string directory,AZClockProcessMarker &marker,AZError &error)
+{
+   uchar bytes[]; if(!AZReadCommittedBinary(directory+"clock-process.bin","az03-clock-process-v1",bytes,error)) return false;
+   CAZBinaryIO io; io.Decode(bytes); AZClockProcessMarker staged;
+   if(!AZOperatingCodeAZClockProcessMarker(io,staged) || !io.End()) return AZFail(error,"operating_process_marker","complete bound process marker required");
+   marker=staged; return true;
+}
+bool AZReadClockChallenge(const string directory,AZClockChallenge &challenge,AZError &error)
+{
+   uchar bytes[]; if(!AZReadCommittedBinary(directory+"clock-challenge.bin","az03-clock-challenge-v1",bytes,error)) return false;
+   CAZBinaryIO io; io.Decode(bytes); AZClockChallenge staged;
+   if(!AZOperatingCodeAZClockChallenge(io,staged) || !io.End()) return AZFail(error,"operating_challenge","complete bound clock challenge required");
+   challenge=staged; return true;
+}
+bool AZPublishCommittedFile(const string path,const string format,const uchar &payload[],AZError &error)
+{
+   uchar wrapped[]; if(!AZOperatingWrapCommitted(format,payload,wrapped,error)) return false;
+   int h=FileOpen(path+".tmp",FILE_COMMON|FILE_WRITE|FILE_BIN);
+   if(h==INVALID_HANDLE) return AZFail(error,"operating_publish_write","committed publication unavailable");
+   ResetLastError(); bool ok=FileWriteArray(h,wrapped,0,ArraySize(wrapped))==(uint)ArraySize(wrapped); FileFlush(h); ok=ok && GetLastError()==0; FileClose(h);
+   if(!ok || !FileMove(path+".tmp",FILE_COMMON,path,FILE_COMMON|FILE_REWRITE))
+      return AZFail(error,"operating_publish_write","committed publication replacement failed");
+   return true;
+}
+bool AZPublishClockProcessMarker(const string directory,const AZClockProcessMarker &marker,AZError &error)
+{
+   AZClockProcessMarker copy=marker; CAZBinaryIO io; uchar payload[];
+   if(!AZOperatingCodeAZClockProcessMarker(io,copy) || !io.Bytes(payload)) return AZFail(error,"operating_publish_encode","process marker encoding failed");
+   return AZPublishCommittedFile(directory+"clock-process.bin","az03-clock-process-v1",payload,error);
+}
+bool AZPublishClockChallenge(const string directory,const AZClockChallenge &challenge,AZError &error)
+{
+   AZClockChallenge copy=challenge; CAZBinaryIO io; uchar payload[];
+   if(!AZOperatingCodeAZClockChallenge(io,copy) || !io.Bytes(payload)) return AZFail(error,"operating_publish_encode","clock challenge encoding failed");
+   return AZPublishCommittedFile(directory+"clock-challenge.bin","az03-clock-challenge-v1",payload,error);
+}
+bool AZPublishServiceSnapshotV2(const string home,const AZServiceSnapshot &snapshot,AZError &error)
+{
+   AZServiceSnapshot copy=snapshot; CAZBinaryIO io; uchar payload[];
+   if(!AZServiceCodeV2(io,copy) || !io.Bytes(payload)) return AZFail(error,"service_publish_encode","service-v2 snapshot encoding failed");
+   string digest; if(!AZBinaryDigest(payload,digest)) return AZFail(error,"service_publish_encode","service-v2 snapshot digest failed");
+   string hex=""; for(int i=0;i<ArraySize(payload);i++) hex+=StringFormat("%02x",payload[i]);
+   CAZBinaryIO wrap; string format="az03-service-v2"; int n=ArraySize(payload); string marker="COMMITTED";
+   if(!wrap.Text(format) || !wrap.Int(n) || !wrap.Text(hex) || !wrap.Text(digest) || !wrap.Text(marker)) return AZFail(error,"service_publish_encode","service-v2 snapshot wrapper failed");
+   uchar bytes[]; if(!wrap.Bytes(bytes)) return AZFail(error,"service_publish_encode","service-v2 snapshot wrapper failed");
+   int h=FileOpen(home+"service.bin.tmp",FILE_COMMON|FILE_WRITE|FILE_BIN);
+   if(h==INVALID_HANDLE) return AZFail(error,"service_publish_write","service-v2 publication unavailable");
+   ResetLastError(); bool ok=FileWriteArray(h,bytes,0,ArraySize(bytes))==(uint)ArraySize(bytes); FileFlush(h); ok=ok && GetLastError()==0; FileClose(h);
+   if(!ok || !FileMove(home+"service.bin.tmp",FILE_COMMON,home+"service.bin",FILE_COMMON|FILE_REWRITE))
+      return AZFail(error,"service_publish_write","service-v2 publication replacement failed");
+   return true;
+}
 bool AZServiceClock(const AZServiceSnapshot &s,const AZLocalConfiguration &c,const long now,AZError &error)
 {
    if(!c.confirmed || !AZBindingSame(s.binding,c.binding) || s.config_id!=c.id || s.config_version!=c.version)
@@ -72,6 +146,25 @@ public:
       if(!AZReadCommittedBinary(m_path,"az03-service-v1",bytes,error)) return false;
       CAZBinaryIO io; io.Decode(bytes); AZServiceSnapshot staged;
       if(!AZServiceCode(io,staged) || !io.End() || !AZBindingSame(staged.binding,m_binding) || StringLen(staged.id)==0 ||
+         staged.sequence<=0 || staged.produced_server<=0 || staged.expires_server<=staged.produced_server)
+         return AZFail(error,"service_invalid","complete bound sequence/coverage and typed evidence required");
+      snapshot=staged; return true;
+   }
+   // Operating load: try the v2 wrapper first; a wrapper-format mismatch
+   // falls back to the historical v1 load (v1 remains decodable for
+   // historical-only operation and can never grant operating capability).
+   // Any other v2 failure (checksum, partial payload, invalid fields) is
+   // returned directly and never masked by the v1 fallback.
+   virtual bool LoadOperating(AZServiceSnapshot &snapshot,AZError &error)
+   {
+      AZServiceSnapshot empty; snapshot=empty; uchar bytes[]; AZError v2_error;
+      if(!AZReadCommittedBinary(m_path,"az03-service-v2",bytes,v2_error))
+      {
+         if(v2_error.code=="local_input_header") return Load(snapshot,error);
+         error=v2_error; return false;
+      }
+      CAZBinaryIO io; io.Decode(bytes); AZServiceSnapshot staged;
+      if(!AZServiceCodeV2(io,staged) || !io.End() || !AZBindingSame(staged.binding,m_binding) || StringLen(staged.id)==0 ||
          staged.sequence<=0 || staged.produced_server<=0 || staged.expires_server<=staged.produced_server)
          return AZFail(error,"service_invalid","complete bound sequence/coverage and typed evidence required");
       snapshot=staged; return true;

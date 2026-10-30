@@ -41,6 +41,15 @@ private:
    string m_directory,m_build,m_reference; CAZMutableState *m_state; CAZOwnership *m_owner;
    CAZTelemetryFile m_native; CAZTelemetryFile *m_file; long m_stream_sequence; bool m_stream_ready,m_account_ready;
    AZAccountSnapshot m_account; string m_clock_proof; long m_clock_expires,m_publication_sequence;
+   // Operating view for read-only health UTC mapping only; published
+   // clock id/version stay the configuration values.
+   AZClockMap m_effective; bool m_use_effective;
+   bool SetOperatingView(const AZClockLineage &lineages[],AZError &error)
+   {
+      if(CheckPointer(m_state)==POINTER_INVALID) return AZFail(error,"telemetry_unbound","operating view requires bound state");
+      AZClockMap effective; if(!AZOperatingView(m_state.value.controls.configuration.clock,lineages,effective,error)) return false;
+      m_effective=effective; m_use_effective=true; return true;
+   }
    string Marker(const long sequence,const string digest)
    { return "{\"schema\":1,\"sequence\":"+IntegerToString(sequence)+",\"sha256\":"+AZJsonString(digest)+"}"; }
    string SnapshotMarker(const long sequence,const long generation,const long publication,const string digest)
@@ -224,7 +233,8 @@ public:
          ",\"result_comment\":"+AZJsonString(p.result_comment)+",\"result_deal_id\":"+(StringLen(p.result_deal_id)>0 ? AZJsonString(p.result_deal_id) : "null")+
          ",\"result_request_id\":"+(StringLen(p.result_request_id)>0 ? AZJsonString(p.result_request_id) : "null")+"}"; }
       string utc="null"; datetime mapped=0; AZError ignored;
-      if(StringLen(m_clock_proof)>0 && health.server_epoch<m_clock_expires && AZMapTime(health.server_epoch,state.controls.configuration.clock,mapped,ignored))
+      AZClockMap use_map=m_use_effective ? m_effective : state.controls.configuration.clock;
+      if(StringLen(m_clock_proof)>0 && health.server_epoch<m_clock_expires && AZMapTime(health.server_epoch,use_map,mapped,ignored))
       { string stamp; if(AZUTCText((long)mapped,stamp,ignored)) utc=AZJsonString(stamp); }
       long m5=ArraySize(state.feed.m5)>0 ? state.feed.m5[ArraySize(state.feed.m5)-1].server_close : 0,h1=ArraySize(state.feed.h1)>0 ? state.feed.h1[ArraySize(state.feed.h1)-1].server_close : 0;
       string body="{\"schema\":1,\"sequence\":"+IntegerToString(state.journal.sequence)+",\"owner_generation\":"+IntegerToString(generation)+

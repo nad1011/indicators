@@ -45,6 +45,79 @@ public:
       FileWriteInteger(m_handle,7,CHAR_VALUE); FileFlush(m_handle);
    }
 };
+string AZOperatingTrailerHex(const string digit)
+{ string out=""; for(int i=0;i<64;i++) out+=digit; return out; }
+void AZOperatingTrailerCases()
+{
+   AZError error; AZBinding b=AZStateBinding("9009");
+   AZOperatingClockCheckpoint checkpoint;
+   checkpoint.policy.binding=b; checkpoint.policy.id="policy-1"; checkpoint.policy.config_id="cfg-1"; checkpoint.policy.config_version="v1";
+   checkpoint.policy.build_hash=AZOperatingTrailerHex("a"); checkpoint.policy.reference_hash=AZOperatingTrailerHex("b"); checkpoint.policy.historical_digest=AZOperatingTrailerHex("c");
+   checkpoint.policy.generation=1; checkpoint.policy.offset_seconds=10800; checkpoint.policy.max_lease_seconds=600; checkpoint.policy.renew_seconds=300; checkpoint.policy.max_observation_gap_msc=3000; checkpoint.policy.confirmed=true;
+   checkpoint.lease.binding=b; checkpoint.lease.id="lease-1"; checkpoint.lease.policy_id="policy-1"; checkpoint.lease.historical_digest=AZOperatingTrailerHex("c");
+   checkpoint.coverage.binding=b; checkpoint.coverage.historical_digest=AZOperatingTrailerHex("c"); checkpoint.coverage.policy_generation=1; checkpoint.coverage.sequence=0;
+   checkpoint.proof_head.binding=b;
+   checkpoint.lineage_root=AZOperatingTrailerHex("d"); checkpoint.last_server=1700000000; checkpoint.last_utc=1699989200; checkpoint.accepted_service_sequence=7;
+   uchar trailer[]; AZAssert(AZOperatingTrailerEncode(checkpoint,trailer,error),"operating_trailer_encode");
+   uchar legacy[]; StringToCharArray("legacy-state-bytes",legacy,0,WHOLE_ARRAY,CP_UTF8); ArrayResize(legacy,ArraySize(legacy)-1);
+   uchar split_legacy[],split_trailer[]; bool present=false;
+   bool absent_ok=AZOperatingTrailerSplit(legacy,split_legacy,split_trailer,present,error) && !present;
+   bool absent_equal=ArraySize(split_legacy)==ArraySize(legacy);
+   for(int i=0;i<ArraySize(legacy) && absent_equal;i++) if(split_legacy[i]!=legacy[i]) absent_equal=false;
+   AZAssert(absent_ok,"operating_trailer_absent_present_false");
+   AZAssert(absent_equal,"operating_trailer_absent_legacy_equal");
+   uchar payload[]; ArrayResize(payload,ArraySize(legacy)+ArraySize(trailer)); ArrayCopy(payload,legacy,0,0,ArraySize(legacy)); ArrayCopy(payload,trailer,ArraySize(legacy),0,ArraySize(trailer));
+   bool complete_ok=AZOperatingTrailerSplit(payload,split_legacy,split_trailer,present,error) && present;
+   bool complete_equal=ArraySize(split_legacy)==ArraySize(legacy);
+   for(int i=0;i<ArraySize(legacy) && complete_equal;i++) if(split_legacy[i]!=legacy[i]) complete_equal=false;
+   AZAssert(complete_ok,"operating_trailer_complete_present");
+   AZAssert(complete_equal,"operating_trailer_complete_legacy_equal");
+   AZOperatingClockCheckpoint decoded; bool decoded_present=false;
+   AZAssert(AZOperatingTrailerDecode(payload,decoded,decoded_present,error) && decoded_present && decoded.policy.id=="policy-1" && decoded.last_server==1700000000 && decoded.accepted_service_sequence==7,"operating_trailer_complete_decode");
+   uchar partial[]; ArrayResize(partial,ArraySize(payload)-5); ArrayCopy(partial,payload,0,0,ArraySize(partial));
+   AZOperatingClockCheckpoint partial_decoded; bool partial_present=false;
+   AZAssert(!AZOperatingTrailerDecode(partial,partial_decoded,partial_present,error),"operating_trailer_partial_refused");
+   uchar mutated[]; ArrayResize(mutated,ArraySize(payload)); ArrayCopy(mutated,payload,0,0,ArraySize(payload)); mutated[ArraySize(mutated)-1]^=1;
+   AZOperatingClockCheckpoint mutated_decoded; bool mutated_present=false;
+   AZAssert(!AZOperatingTrailerDecode(mutated,mutated_decoded,mutated_present,error),"operating_trailer_unknown_refused");
+   AZState plain; plain.envelope.binding=b; uchar state_bytes[];
+   bool state_ok=AZStateBytes(plain,state_bytes) && AZOperatingTrailerSplit(state_bytes,split_legacy,split_trailer,present,error) && !present && ArraySize(split_legacy)==ArraySize(state_bytes);
+   for(int i=0;i<ArraySize(state_bytes) && state_ok;i++) if(split_legacy[i]!=state_bytes[i]) state_ok=false;
+   AZAssert(state_ok,"operating_trailer_old_state_exact_reencoding");
+   // F-T1: true unknown-format / unknown-version cases. The existing
+   // "unknown" test above only mutates the last byte (marker/checksum
+   // mismatch); these two reach the format/version branch itself. The
+   // format flip keeps the body length and the checkpoint checksum
+   // intact, so only the format comparison can refuse; the version
+   // case rebuilds the body with version 2 and the original hex,
+   // digest and marker, so only the version comparison can refuse.
+   uchar fmt_bytes[]; StringToCharArray("az03-state-operating-trailer-v1",fmt_bytes,0,WHOLE_ARRAY,CP_UTF8); ArrayResize(fmt_bytes,ArraySize(fmt_bytes)-1);
+   int fmt_at=-1;
+   for(int i=0;i+ArraySize(fmt_bytes)<=ArraySize(payload) && fmt_at<0;i++)
+   {
+      bool match=true; for(int j=0;j<ArraySize(fmt_bytes);j++) if(payload[i+j]!=fmt_bytes[j]) { match=false; break; }
+      if(match) fmt_at=i;
+   }
+   uchar unknown_format[]; ArrayResize(unknown_format,ArraySize(payload)); ArrayCopy(unknown_format,payload,0,0,ArraySize(payload));
+   if(fmt_at>=0) unknown_format[fmt_at+ArraySize(fmt_bytes)-1]='2';
+   AZOperatingClockCheckpoint unknown_decoded; bool unknown_present=false;
+   AZAssert(fmt_at>=0 && !AZOperatingTrailerDecode(unknown_format,unknown_decoded,unknown_present,error) && error.code=="operating_trailer_partial","operating_trailer_unknown_format_refused");
+   uchar magic_bytes[]; StringToCharArray("AZ03-OPERATING-TRAILER-V1",magic_bytes,0,WHOLE_ARRAY,CP_UTF8); ArrayResize(magic_bytes,ArraySize(magic_bytes)-1);
+   int body_start=ArraySize(legacy)+ArraySize(magic_bytes)+4; int body_len=ArraySize(payload)-body_start;
+   uchar body_bytes[]; ArrayResize(body_bytes,body_len); ArrayCopy(body_bytes,payload,body_start,0,body_len);
+   CAZBinaryIO bio; bio.Decode(body_bytes); string bfmt,bhex,bdigest,bmarker; int bversion=0;
+   bool body_ok=bio.Text(bfmt) && bio.Int(bversion) && bio.Text(bhex) && bio.Text(bdigest) && bio.Text(bmarker) && bio.End();
+   CAZBinaryIO rebuilt; rebuilt.Text(bfmt); rebuilt.Int(2); rebuilt.Text(bhex); rebuilt.Text(bdigest); rebuilt.Text(bmarker);
+   uchar rebuilt_body[]; rebuilt.Bytes(rebuilt_body);
+   uchar version_payload[]; int total2=ArraySize(legacy)+ArraySize(magic_bytes)+4+ArraySize(rebuilt_body); ArrayResize(version_payload,total2);
+   ArrayCopy(version_payload,legacy,0,0,ArraySize(legacy)); ArrayCopy(version_payload,magic_bytes,ArraySize(legacy),0,ArraySize(magic_bytes));
+   AZBinaryLong packed; packed.value=ArraySize(rebuilt_body); uchar len_bytes[]; ArrayResize(len_bytes,4);
+   for(int i=0;i<4;i++) len_bytes[i]=packed.bytes[i];
+   ArrayCopy(version_payload,len_bytes,ArraySize(legacy)+ArraySize(magic_bytes),0,4);
+   ArrayCopy(version_payload,rebuilt_body,ArraySize(legacy)+ArraySize(magic_bytes)+4,0,ArraySize(rebuilt_body));
+   AZOperatingClockCheckpoint version_decoded; bool version_present=false;
+   AZAssert(body_ok && !AZOperatingTrailerDecode(version_payload,version_decoded,version_present,error) && error.code=="operating_trailer_partial","operating_trailer_unknown_version_refused");
+}
 string AZStateCases()
 {
    AZError error; const long clock=(long)D'2026.01.06 04:00'; string reason;
@@ -265,6 +338,7 @@ string AZStateCases()
    AZAssert(feedok && pending.feed.last_acknowledged_revision==391 && ArraySize(pending.feed.volume_revisions)==0,"feed_no_lifetime_384_revision_ceiling");
    CAZFeed restored; restored.Configure("AZ03-FIXTURE",map,GetPointer(rates),error); bool feedrestored=restored.Restore(feedstate,error);
    AZAssert(feedrestored,"durable_feed_checkpoint_restores_actual_feed"); feedreader.Close(); feedowner.Release(error);
+   AZOperatingTrailerCases();
    string regions=two ? "\""+loaded.consumed_regions[0].region_id+"\",\""+loaded.consumed_regions[1].region_id+"\"" : "";
    return "\"ledger_restart\":{\"consumed\":["+regions+"]},\"fresh_original_structure\":{\"allowed\":"+(fresh ? "true" : "false")+
       "},\"competing_owner\":{\"acquired\":"+(competing ? "true" : "false")+"},\"full_state_roundtrip\":{\"equal\":"+(equal ? "true" : "false")+

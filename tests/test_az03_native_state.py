@@ -91,3 +91,75 @@ def test_native_state_restart_faults_and_ownership():
     assert cases["full_state_roundtrip"]["equal"] is True
     assert cases["state_faults"]["passed"] is True
     assert cases["feed_handoff"]["passed"] is True
+
+
+# --- AZ03 operating clock state trailer (Task A) ---
+# RED first: local imports only, so the existing state tests still run.
+
+def test_operating_trailer_absent_means_no_capability_and_legacy_exact():
+    from az03_native.state_codec import decode_state_with_trailer
+    legacy = b"legacy-state-bytes-0123456789"
+    found_legacy, checkpoint = decode_state_with_trailer(legacy)
+    assert found_legacy == legacy
+    assert checkpoint is None
+
+
+def test_operating_trailer_complete_roundtrip_and_strip_restores_legacy():
+    from az03_native.state_codec import (
+        decode_state_with_trailer,
+        encode_state_with_trailer,
+    )
+    legacy = b"legacy-state-bytes-0123456789"
+    checkpoint = b"operating-checkpoint-bytes"
+    combined = encode_state_with_trailer(legacy, checkpoint)
+    assert combined[:len(legacy)] == legacy
+    found_legacy, found_checkpoint = decode_state_with_trailer(combined)
+    assert found_legacy == legacy
+    assert found_checkpoint == checkpoint
+
+
+def test_operating_trailer_partial_and_unknown_refuse_not_legacy():
+    import pytest
+
+    from az03_native.state_codec import (
+        decode_state_with_trailer,
+        encode_state_with_trailer,
+    )
+    legacy = b"legacy-state-bytes-0123456789"
+    combined = encode_state_with_trailer(legacy, b"operating-checkpoint-bytes")
+    with pytest.raises(ValueError):
+        decode_state_with_trailer(combined[:-5])
+    with pytest.raises(ValueError):
+        decode_state_with_trailer(combined[:-1] + b"X")
+    unknown = bytearray(combined)
+    unknown[-12] = (unknown[-12] + 1) % 256
+    with pytest.raises(ValueError):
+        decode_state_with_trailer(bytes(unknown))
+
+
+def test_fix_trailer_unknown_format_and_version_refuse_as_unknown():
+    """A well-formed trailer with a different format string or version
+    must refuse via the unknown branch, not via checksum/corruption."""
+    import struct
+
+    from az03_native.state_codec import (
+        _TRAILER_FORMAT,
+        _TRAILER_MAGIC,
+        _trailer_text,
+        decode_state_with_trailer,
+    )
+    legacy = b"legacy-state-bytes-0123456789"
+    checkpoint = b"operating-checkpoint-bytes"
+    import hashlib
+
+    def build(fmt, version):
+        body = (_trailer_text(fmt) + struct.pack("<i", version)
+                + _trailer_text(checkpoint.hex())
+                + _trailer_text(hashlib.sha256(checkpoint).hexdigest())
+                + _trailer_text("COMMITTED"))
+        return legacy + _TRAILER_MAGIC + struct.pack("<i", len(body)) + body
+
+    with pytest.raises(ValueError, match="unknown"):
+        decode_state_with_trailer(build("az03-state-operating-trailer-v2", 1))
+    with pytest.raises(ValueError, match="unknown"):
+        decode_state_with_trailer(build(_TRAILER_FORMAT, 2))

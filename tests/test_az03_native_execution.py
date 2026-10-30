@@ -351,6 +351,50 @@ def test_o1_native_source_ordering_pins_receipt_commit_and_guards():
     assert "if(phase_receipt && ready && EffectiveLive()" in controller
 
 
+def test_o1_round6_misstatement_pins():
+    """Pin the three ROUND6 misstatement corrections as source slices.
+
+    (1) The bot gate is gated on ``phase_receipt``, not on the
+    ``settled`` boolean: ``settled`` feeds only the Status line, so a
+    future reader cannot reintroduce "settled means reconciliation
+    succeeded" as a gate condition. (2) ``fresh_receipt`` is set
+    whenever the reconciliation sequence advances, even when the
+    executor call itself failed (the O1 journal_write case): it means
+    "sample receipted", not "reconciliation succeeded". (3)
+    ``RefreshReadiness`` contains no poison/settled check at all: the
+    journal poison lives in the executor/journal, not in readiness.
+    """
+    controller = (ROOT / "mt5/Include/AZ03/Controller.mqh").read_text()
+    # (1) Bot gate: the condition mentions phase_receipt, never settled.
+    gate = controller[controller.index("if(phase_receipt && ready && EffectiveLive()") :]
+    gate = gate[: gate.index("startup_server)") + len("startup_server)")]
+    assert "phase_receipt" in gate
+    assert "settled" not in gate
+    # ...while settled does exist, but only on the Status line above it.
+    assert 'Status("reconciliation","entry_and_management",settled' in controller
+    # (2) fresh_receipt is set on sequence advance, not on ok.
+    reconcile = controller[
+        controller.index("bool Reconcile(AZError &error,bool &fresh_receipt)") :
+    ]
+    reconcile = reconcile[: reconcile.index("bool Reconcile(AZError &error) { bool fresh")]
+    assert (
+        "if(m_executor.ReconciliationSequence()>prior"
+        " && m_executor.LastReconciled(actual,sample))" in reconcile
+    )
+    assert "fresh_receipt=true" in reconcile
+    assert "if(ok" not in reconcile and "if (ok" not in reconcile
+    assert reconcile.index("fresh_receipt=true") < reconcile.index("return ok;")
+    # (3) RefreshReadiness has no poison check and no settled token.
+    readiness = controller[controller.index("bool RefreshReadiness(AZError &error)") :]
+    readiness = readiness[
+        : readiness.index("bool Reconcile(AZError &error,bool &fresh_receipt)")
+    ]
+    assert "r.reconciliation.snapshot_digest" in readiness  # real body, not empty
+    assert "poison" not in readiness
+    assert "m_poisoned" not in readiness
+    assert "settled" not in readiness
+
+
 def test_o1_tp_correction_journal_failure_after_receipt():
     # TEST FIXTURE: slippage fill, plan TP 1112.5, actual-fill TP 1112.60.
     journal = _O1Journal(sequence=3, intents=[("entry", "prepared")])
@@ -404,11 +448,16 @@ def test_o1_tp_correction_journal_failure_after_receipt():
 def test_o1_native_case_count_matches_suites_json():
     cases = (ROOT / "mt5/Tests/AZ03/ExecutionCases.mqh").read_text()
     function = cases[cases.index("void AZExecutionTPCorrectionJournalFailureCases()") :]
-    function = function[: function.index("string AZExecutionCases()")]
+    function = function[: function.index("void AZExecutionO1ManagerGuardCases()")]
     added = function.count("AZAssert(")
     assert added == 17
+    guard = cases[cases.index("void AZExecutionO1ManagerGuardCases()") :]
+    guard = guard[: guard.index("string AZExecutionCases()")]
+    guard_added = guard.count("AZAssert(")
+    assert guard_added == 14
     suites = json.loads((ROOT / "mt5/Tests/AZ03/suites.json").read_text())
-    # Original197 + O1 seventeen + six fixed-capital sell-reconciliation assertions.
-    assert suites["execution"]["case_count"] == 197 + added + 6
+    # Original197 + O1 seventeen + six fixed-capital sell-reconciliation
+    # assertions + ROUND13 Task 3 O1 direct-manager fourteen.
+    assert suites["execution"]["case_count"] == 197 + added + 6 + guard_added
     # Other suites grow independently. Their exact counts are checked against
     # their fresh native summaries by the runner, not this O1-specific test.

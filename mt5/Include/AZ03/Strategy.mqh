@@ -1,6 +1,7 @@
 #ifndef AZ03_STRATEGY_MQH
 #define AZ03_STRATEGY_MQH
 #include "M5Protection.mqh"
+#include "OperatingClock.mqh"
 struct AZStrategyStages
 { AZSetup source[],s04[],opening[],prepared[],trend[],required[],final_setups[]; };
 bool AZPrepareSource(const AZSetup &parent,const AZBar &history[],const AZSymbolSpec &spec,const string family,AZSetup &child,AZError &error)
@@ -165,6 +166,10 @@ class CAZStrategy
 {
 private:
    AZState m; AZStrategyStages m_stages;
+   // Operating view: Init/Restore keep validating retained bars against
+   // the historical checkpoint map; Advance maps NEW H1 validation,
+   // liquidity and opening steps through the effective map when set.
+   AZClockMap m_effective; bool m_use_effective;
    void Append(AZDecision &out[],const AZDecision &in[],const string stream)
    { for(int i=0;i<ArraySize(in);i++) { AZDecision d=in[i]; if(stream!="") d.stream=stream; AZPushDecision(out,d); } }
    bool Modules(AZState &s,CAZH1 &h1,CAZLiquidity &liquidity,CAZIfvg &ifvg,CAZOrderBlock &ob,AZError &error)
@@ -174,18 +179,19 @@ private:
       CAZH1 h1; CAZLiquidity liquidity; CAZIfvg ifvg; CAZOrderBlock ob;
       if(!Modules(next,h1,liquidity,ifvg,ob,error)) return false;
       AZDecision local[]; long cutoff=AZH1Epoch(m5.utc_close.value);
+      AZClockMap use_map=m_use_effective ? m_effective : next.strategy.map;
       for(int i=0;i<ArraySize(new_h1);i++)
       {
          datetime mapped;
          if(!AZH1BarValid(new_h1[i],next.strategy.spec.envelope.binding.symbol) || AZH1Epoch(new_h1[i].utc_close.value)>cutoff ||
-            !AZMapTime(new_h1[i].server_open,next.strategy.map,mapped,error) || (long)mapped!=AZH1Epoch(new_h1[i].utc_open.value) ||
-            !AZMapTime(new_h1[i].server_close,next.strategy.map,mapped,error) || (long)mapped!=AZH1Epoch(new_h1[i].utc_close.value))
+            !AZMapTime(new_h1[i].server_open,use_map,mapped,error) || (long)mapped!=AZH1Epoch(new_h1[i].utc_open.value) ||
+            !AZMapTime(new_h1[i].server_close,use_map,mapped,error) || (long)mapped!=AZH1Epoch(new_h1[i].utc_close.value))
             return AZFail(error,"strategy_h1","causal mapped original H1 required");
          if(!h1.Step(new_h1[i],local,error)) return false; Append(ds,local,"h1");
       }
       AZH1Context context; h1.Context(context);
       if(context.observed_at>cutoff) return AZFail(error,"strategy_h1","H1 later than consumer");
-      if(!liquidity.Step(m5,next.strategy.map,local,error)) return false; Append(ds,local,"liquidity");
+      if(!liquidity.Step(m5,use_map,local,error)) return false; Append(ds,local,"liquidity");
       AZSetup iv[],blocks[];
       if(!ifvg.Step(m5,context,liquidity,iv,local,error)) return false; Append(ds,local,"ifvg");
       if(!ob.Step(m5,context,liquidity,blocks,local,error)) return false; Append(ds,local,"order_block");
@@ -195,7 +201,7 @@ private:
       if(!AZMergeS04Sources(iv,blocks,stages.source,error)) return false;
       for(int i=0;i<ArraySize(stages.source);i++)
       { AZSetup p; if(!AZPrepareS04(stages.source[i],next.strategy.history,next.strategy.spec,p,error)) return false; AZPushSetup(stages.s04,p); }
-      if(!AZOpeningStep(next.strategy.opening,m5,next.strategy.history,context,next.strategy.spec,next.strategy.map,stages.opening,local,error)) return false;
+      if(!AZOpeningStep(next.strategy.opening,m5,next.strategy.history,context,next.strategy.spec,use_map,stages.opening,local,error)) return false;
       Append(ds,local,"");
       if(!AZProtectTimeline(next.strategy,local,error)) return false; Append(ds,local,"");
       for(int family=0;family<2;family++)
@@ -233,6 +239,15 @@ public:
       if(!Advance(next,m5,new_h1,ds,stages,error)) return false;
       m=next; m_stages=stages; ArrayResize(decisions,ArraySize(ds)); for(int i=0;i<ArraySize(ds);i++) decisions[i]=ds[i];
       ArrayResize(setups,ArraySize(stages.final_setups)); for(int i=0;i<ArraySize(setups);i++) setups[i]=stages.final_setups[i]; return true;
+   }
+   // Effective operating view from the restored checkpoint map plus
+   // retained lineages. Requires a configured strategy (Init/Restore
+   // first); the checkpoint map itself is never rewritten.
+   bool SetOperatingView(const AZClockLineage &lineages[],AZError &error)
+   {
+      if(!m.strategy.configured) return AZFail(error,"strategy_unconfigured","operating view requires a configured strategy");
+      AZClockMap effective; if(!AZOperatingView(m.strategy.map,lineages,effective,error)) return false;
+      m_effective=effective; m_use_effective=true; return true;
    }
    void Stages(AZStrategyStages &stages) { stages=m_stages; }
    bool Save(AZState &state,AZError &error)

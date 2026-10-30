@@ -2,6 +2,7 @@
 #define AZ03_EXECUTION_CASES_MQH
 #include "Execution.mqh"
 #include "RiskCases.mqh"
+#include "Management.mqh"
 int az_execution_two_positions=0;
 class CAZExecutionBroker : public CAZFakeBroker
 {
@@ -377,6 +378,65 @@ void AZExecutionTPCorrectionJournalFailureCases()
    bool resolved=restarted.Reconcile(now,events,error);
    AZAssert(resolved && ArraySize(shared.value.intents)==2 && shared.value.intents[1].action=="tp_correction" && shared.value.intents[1].status=="filled" && broker.sends==2 && broker.account.positions[0].target==1112.60 && shared.value.positions[0].target==1112.60,"tp_correction_journal_failure_recovery_resolves_exactly_once");
 }
+// ROUND13 Task 3 (O1 direct manager assertion, Stage 4 P2 carried from
+// ROUND8): the TP-correction journal failure above leaves the durable
+// state target (1112.60) ahead of the live broker target (1112.5). The
+// manager must refuse that exact divergence DIRECTLY with
+// be_position_changed (Management.mqh:168-169, live.target != p.target)
+// before any BE walk or SLTP send, and the refusal must hold while the
+// journal is poisoned (no retry send, no duplicate intent). The phase
+// receipt below is refreshed from the durable receipt itself, so the
+// guard -- not a phase-check failure -- is the operative refusal: a
+// management_phase_unreconciled error here would fail this case.
+// Disposition, stated exactly: this case proves REFUSED-write handling
+// (reconciliation commit Writes 1-3 durable, correction header Write 4
+// refused). It is NOT torn-write recovery evidence: no torn record is
+// constructed here, and torn records are Load-rejected separately.
+// NOT RUN on Linux (no MT5/MetaEditor); Windows lane owed.
+void AZExecutionO1ManagerGuardCases()
+{
+   CAZExecutionBroker broker; CAZMutableState shared; AZSetup setup; AZCosts costs; AZReadiness ready; AZDailyEvidence evidence; AZError error;
+   AZRiskFixture(broker,shared.value,setup,costs,ready,evidence); AZBinding binding=shared.value.envelope.binding;
+   binding.magic="9701"; shared.value.envelope.binding=binding; shared.value.journal.sequence=0;
+   broker.account.envelope.binding=binding; broker.account.quote.envelope.binding=binding; broker.account.economics[0].spec.envelope.binding=binding;
+   setup.envelope.binding=binding; broker.history.envelope.binding=binding; AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error);
+   ready.envelope.binding=binding; ready.clock.envelope.binding=binding; ready.inputs.binding=binding; ready.calendar.binding=binding;
+   ready.ownership.binding=binding; ready.reconciliation.binding=binding; ready.daily.envelope.binding=binding;
+   CAZOwnership owner; owner.Configure(AZStateRoot(),error); AZAssert(owner.Acquire(binding,error),"o1_manager_guard_owner");
+   CAZExecutionFile file; file.broker=GetPointer(broker);
+   CAZJournal journal; AZAssert(journal.Configure(AZStateRoot(),binding,GetPointer(owner),error,GetPointer(file)) && journal.Create(shared.value,error),"o1_manager_guard_journal");
+   ready.ownership.generation=owner.Generation(); ready.reconciliation.owner_generation=owner.Generation(); ready.reconciliation.state_sequence=journal.Sequence();
+   ready.reconciliation.snapshot_digest=broker.account.content_digest; ready.daily.snapshot_id=broker.account.id; AZPrepareReadiness(broker.account,shared.value,ready,error);
+   broker.shared=GetPointer(shared); broker.journal=GetPointer(journal); broker.auto_fill=true; broker.slippage=0.03;
+   CAZExecutor executor(GetPointer(broker),GetPointer(journal),GetPointer(shared)); executor.SetReadiness(ready,broker.history.from_server);
+   AZDecision decision; AZEvent events[]; datetime now=(datetime)AZH1Epoch(setup.inversion_time);
+   AZAssert(executor.Enter(setup,now,decision,error),"o1_manager_guard_entry");
+   AZAssert(broker.sends==1,"o1_manager_guard_entry_send_only");
+   long prior_journal=journal.Sequence(); long prior_receipt=executor.ReconciliationSequence();
+   file.write_index=0; file.fail_write_index=4;
+   bool reconciled=executor.Reconcile(now,events,error);
+   AZAssert(!reconciled && error.code=="journal_write","o1_manager_guard_correction_refused");
+   AZAssert(executor.ReconciliationSequence()==prior_receipt+1,"o1_manager_guard_receipt_advanced_once");
+   AZAssert(broker.sends==1,"o1_manager_guard_no_correction_send");
+   AZAssert(ArraySize(shared.value.positions)==1 && shared.value.positions[0].target==1112.60 && broker.account.positions[0].target==1112.5,"o1_manager_guard_state_ahead_of_live");
+   AZAccountSnapshot sample; AZError sample_error;
+   AZAssert(executor.LastReconciled(sample,sample_error) && sample.content_digest==broker.account.content_digest,"o1_manager_guard_receipt_identifies_sample");
+   ready.reconciliation.binding=binding; ready.reconciliation.id="native-"+sample.content_digest;
+   ready.reconciliation.snapshot_digest=sample.content_digest;
+   ready.reconciliation.state_sequence=shared.value.journal.sequence;
+   ready.reconciliation.owner_generation=shared.value.journal.owner_generation;
+   ArrayResize(ready.reconciliation.position_tickets,ArraySize(sample.positions));
+   for(int i=0;i<ArraySize(sample.positions);i++) ready.reconciliation.position_tickets[i]=sample.positions[i].ticket;
+   CAZManagement manager(GetPointer(broker),GetPointer(journal),GetPointer(shared),GetPointer(executor)); manager.SetReadiness(ready);
+   AZBar bars[]; ArrayResize(bars,ArraySize(shared.value.feed.m5)); for(int i=0;i<ArraySize(bars);i++) bars[i]=shared.value.feed.m5[i];
+   AZEvent managed_events[]; AZError managed_error;
+   bool managed=manager.ProcessReconciled(bars,sample,managed_events,managed_error);
+   AZAssert(!managed && managed_error.code=="be_position_changed","o1_manager_guard_direct_refusal");
+   AZAssert(broker.sends==1,"o1_manager_guard_refusal_sends_nothing");
+   AZAssert(ArraySize(managed_events)==1 && managed_events[0].name=="be_blocked_be_position_changed","o1_manager_guard_blocked_event_recorded");
+   AZAssert(ArraySize(shared.value.positions)==1 && shared.value.positions[0].target==1112.60 && broker.account.positions[0].target==1112.5,"o1_manager_guard_targets_unchanged_after_refusal");
+   AZAssert(journal.Sequence()==prior_journal+1 && ArraySize(shared.value.intents)==1 && shared.value.intents[0].status=="filled","o1_manager_guard_no_duplicate_intent");
+}
 string AZExecutionCases()
 {
    int before=az_failures; int observed=0,unknown_sends=0,equity_sends=-1;
@@ -436,6 +496,7 @@ string AZExecutionCases()
    AZExecutionReconciliationCases();
    AZExecutionReviewCases();
    AZExecutionTPCorrectionJournalFailureCases();
+   AZExecutionO1ManagerGuardCases();
    return StringFormat("\"unknown_acceptance_restart\":{\"send_count\":%d},\"equity_changed_during_save\":{\"send_count\":%d},\"two_disjoint_fills\":{\"position_count\":%d},\"execution_guards\":{\"passed\":%s,\"observed_sends\":%d}",unknown_sends,equity_sends,az_execution_two_positions,az_failures==before ? "true" : "false",observed);
 }
 #ifdef AZ03_EXECUTION_TESTER

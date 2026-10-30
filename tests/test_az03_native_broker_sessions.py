@@ -693,3 +693,25 @@ def test_shifted_day_cannot_count_same_calendar_day_twice(tmp_path):
     rewrite_sessions(root, shift)
     with pytest.raises(ValueError, match="midnight"):
         bs._verify_sessions_chain(root)
+
+
+# --- Task 2 Task C operating-coverage evidence (broker-day shape) ---
+
+def test_session_operating_coverage_gate():
+    coverage = {"rows": [{"server_from": 1700000000, "server_until": 1700000001}],
+                "row_proof_records": [2]}
+    old = {"source_version": "az03-clock-v1"}
+    accepted, _reasons = bs.session_operating_coverage_accepted(coverage, old)
+    assert accepted is False
+    lease = {"source_version": "az03-clock-lease-v1",
+             "proof_head": {"last_sequence": 4, "last_digest": "a" * 64}}
+    accepted, _reasons = bs.session_operating_coverage_accepted(coverage, lease)
+    assert accepted is True
+
+
+def test_session_covered_gap_overlaps_session_disqualifies():
+    start, end = 1700000000, 1700003600
+    points = [start + step * 900 for step in range(5)]
+    assert bs._session_covered(start, end, points, [], 1860) is None
+    reason = bs._session_covered(start, end, points, [(start + 100, start + 200)], 1860)
+    assert reason == "Observe gap overlaps trade session"

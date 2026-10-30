@@ -63,6 +63,7 @@ from az03_native.broker_sessions import (
     _canonical_session,
 )
 from az03_native.observe import _binding_valid, _check_migration, _digest, _is_hex64
+from az03_native.service_contracts import certify_operating_coverage
 
 DAY_SECONDS = 86400
 CLOCK_WINDOW_SECONDS = 600
@@ -180,6 +181,26 @@ def gate_driver(state, account, service, *, build_hash, reference_hash):
         return _ok()
     except (TypeError, KeyError, AttributeError):
         return _fail("broker_driver_owner")
+
+
+def operating_service_accepted(service):
+    """Task 2 Task C evidence gate, driver-shaped.
+
+    A driver service frame certifies operating coverage only when it
+    carries lease-v1 evidence and a proof head covering every coverage
+    proof reference. A historical v1 frame -- the shape
+    :func:`gate_driver` accepts for the historical path -- is refused
+    here: the old source version cannot certify new coverage.
+    """
+    if not isinstance(service, dict):
+        return False
+    coverage = service.get("coverage")
+    evidence = {
+        "source_version": service.get("clock_source_version"),
+        "proof_head": service.get("proof_head"),
+    }
+    accepted, _reasons = certify_operating_coverage(coverage, evidence)
+    return accepted
 
 
 def check_migration_identity(

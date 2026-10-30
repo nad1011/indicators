@@ -23,12 +23,14 @@ from az03_native.certificate import certify
 from az03_native.observe import (
     DAY_SECONDS,
     ObserveProducer,
+    _complete_days,
     _verify_chain,
     evaluate_calendar,
     evaluate_clock,
     evaluate_migration,
     evaluate_monitor,
     evaluate_observe,
+    evaluate_operating_coverage,
     evaluate_review,
     request_activation,
 )
@@ -1245,3 +1247,63 @@ def test_certificate_observation_expected_is_copied(tmp_path):
         # expected() shares the module-level BINDING dict; restore it
         # so later tests in this session see the original binding.
         BINDING["login"] = "123"
+
+
+# --- Task 2 Task C operating-coverage evidence ---
+
+def _operating_coverage():
+    return {"rows": [{"server_from": 1700000000, "server_until": 1700000001}],
+            "row_proof_records": [2]}
+
+
+def _operating_lease_evidence():
+    return {"source_version": "az03-clock-lease-v1",
+            "proof_head": {"last_sequence": 4, "last_digest": "a" * 64}}
+
+
+def test_operating_coverage_requires_lease_v1_evidence():
+    coverage = _operating_coverage()
+    old = {"source_version": "az03-clock-v1"}
+    assert evaluate_operating_coverage(coverage, old)["status"] == "failed"
+    assert evaluate_operating_coverage(coverage, {})["status"] == "failed"
+    assert evaluate_operating_coverage(coverage, _operating_lease_evidence())["status"] == "passed"
+    beyond_head = _operating_lease_evidence()
+    coverage_ref = {"rows": [{"server_from": 1700000000, "server_until": 1700000001}],
+                    "row_proof_records": [5]}
+    assert evaluate_operating_coverage(coverage_ref, beyond_head)["status"] == "failed"
+    assert evaluate_operating_coverage(
+        {"rows": []}, _operating_lease_evidence())["status"] == "failed"
+
+
+def test_operating_evidence_does_not_renew_expired_proof_or_capability():
+    expired_clock = {"samples": clock_samples(), "clock_map": CLOCK_MAP,
+                     "operating_evidence": _operating_lease_evidence()}
+    assert evaluate_clock(expired_clock, now_server=1728000601)["status"] == "failed"
+    stale_capability = capability()
+    stale_capability["expires_server"] = 100
+    assert request_activation(passed_certification(), stale_capability,
+                              now_server=1999999999)["allowed"] is False
+
+
+def test_complete_days_gap_disqualifies_the_day_only():
+    day_start = BASE
+    records = [{"kind": "heartbeat", "server_epoch": day_start + step * 900}
+               for step in range(97)]
+    assert _complete_days(records, 900) == [day_start // DAY_SECONDS]
+    gapped = records + [{"kind": "gap", "gap_from_server": day_start + 3600,
+                         "gap_to_server": day_start + 7200}]
+    assert _complete_days(gapped, 900) == []
+
+
+def test_fix_operating_coverage_three_rows_one_reference_refuses():
+    """F-C4 via the Observe evaluator: 3 rows / 1 reference must fail."""
+    coverage = {"rows": [{"server_from": 1700000000 + i,
+                          "server_until": 1700000001 + i} for i in range(3)],
+                "row_proof_records": [2],
+                "proof_chain_digests": ["a" * 64]}
+    assert evaluate_operating_coverage(coverage, _operating_lease_evidence())["status"] == "failed"
+    full = {"rows": [{"server_from": 1700000000 + i,
+                      "server_until": 1700000001 + i} for i in range(3)],
+            "row_proof_records": [2, 3, 4],
+            "proof_chain_digests": ["a" * 64, "b" * 64, "c" * 64]}
+    assert evaluate_operating_coverage(full, _operating_lease_evidence())["status"] == "passed"

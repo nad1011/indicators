@@ -55,6 +55,19 @@
 //                         bytes. Clock readiness requires this map; the
 //                         loop validates measurements against it and never
 //                         rewrites it or derives an offset from machine UTC.
+//   clock-policy.bin      AZReadCommittedBinary wrapper, format
+//                         "az03-clock-policy-v1", payload =
+//                         AZClockLeasePolicy codec bytes, confirmed=true,
+//                         binding/config/map matching the loaded state.
+//                         When present and valid, Step's clock action
+//                         additionally acquires an operating lease per
+//                         pair, flushes proof batches/head, and publishes
+//                         v2 frames (pair -> lease -> proof flush -> head
+//                         -> v2 frame, 300 s renew / 60 s failure retry);
+//                         when absent or invalid, only the historical
+//                         path runs. The service program must call
+//                         SetBoundQuote with the latest bound quote before
+//                         each Step for operating pairs.
 //   az03-services.credentials  existing S1/S2 credential file (secrets).
 // Published files:
 //   service.bin           AZReadCommittedBinary wrapper, format
@@ -102,12 +115,45 @@ bool AZPublishServiceSnapshot(const string home,const AZServiceSnapshot &snapsho
       return AZFail(error,"service_publish_write","service publication replacement failed");
    return true;
 }
+// Operating frame builder for the service program's operating Step:
+// attach the lease, coverage and proof head (already flushed as
+// immutable batches + head manifest, in that order) to a v1 base
+// snapshot, with the current challenge echoed only when the pair began
+// after that challenge was published. The caller owns pair acquisition
+// (AZClockLeaseAcquire with bound before/after quotes), proof flushing
+// and the 300 s renew / 60 s retry cadence; this builder only assembles
+// the frame the EA runtime validates. It never adopts a different
+// offset: the lease already binds the authorized policy offset.
+bool AZServiceOperatingFrame(const AZServiceSnapshot &base,const AZClockLease &lease,const AZClockCoverage &coverage,const AZClockProofHead &proof_head,const string service_instance,const string consumer_instance,const string challenge_nonce,const long produced_uptime_msc,const long pair_uptime_msc,AZServiceSnapshot &frame,AZError &error)
+{
+   if(StringLen(service_instance)==0 || StringLen(consumer_instance)==0 || StringLen(challenge_nonce)==0 ||
+      produced_uptime_msc<pair_uptime_msc || lease.service_instance!=service_instance || lease.consumer_instance!=consumer_instance ||
+      lease.challenge_nonce!=challenge_nonce || lease.pair_uptime_msc!=pair_uptime_msc || proof_head.last_sequence<1)
+      return AZFail(error,"operating_frame","frame must echo the current challenge and its own lease pair");
+   frame=base; frame.service_instance=service_instance; frame.consumer_instance=consumer_instance; frame.challenge_nonce=challenge_nonce;
+   frame.produced_uptime_msc=produced_uptime_msc; frame.pair_uptime_msc=pair_uptime_msc;
+   frame.lease=lease; frame.coverage=coverage; frame.proof_head=proof_head;
+   frame.clock_source_id=AZ03_CLOCK_LEASE_SOURCE_ID; frame.clock_source_version=AZ03_CLOCK_LEASE_SOURCE_VERSION;
+   frame.clock_status="ready"; return true;
+}
 bool AZLoopEnvelopeRead(const string name,string &body)
 {
    string raw,digest,actual; long schema; CAZServiceJson j;
    if(!AZServiceRead(name,raw) || !j.Parse(raw) || j.Type(0)!="object" || !j.Only(0,"schema|sha256|state_json") ||
       !j.Integer(0,"schema",schema) || schema!=1 || !j.String(0,"sha256",digest) || !j.String(0,"state_json",body) ||
       !AZServiceHash(body,actual) || digest!=actual) return false;
+   return true;
+}
+// Binary file write for operating proof artifacts (batch/head files).
+// Atomicity comes from content addressing plus the head commit point:
+// a batch written without its head is an orphan no reader follows, and
+// the head is written only after its batch and artifacts are on disk.
+bool AZLoopWriteBinary(const string path,const uchar &bytes[],AZError &error)
+{
+   int h=FileOpen(path,FILE_COMMON|FILE_WRITE|FILE_BIN);
+   if(h==INVALID_HANDLE) return AZFail(error,"operating_publish_write","operating proof publication unavailable");
+   ResetLastError(); bool ok=FileWriteArray(h,bytes,0,ArraySize(bytes))==(uint)ArraySize(bytes); FileFlush(h); ok=ok && GetLastError()==0; FileClose(h);
+   if(!ok) return AZFail(error,"operating_publish_write","operating proof publication failed");
    return true;
 }
 class CAZServiceLoop
@@ -146,6 +192,187 @@ private:
    string m_last_action;
    string m_last_error;
    string m_last_served;
+   // Operating process identity: a fresh instance and start uptime per
+   // service start, published as clock-process.bin for the EA runtime.
+   // The operating acquisition Step (pair -> lease -> proof flush ->
+   // v2 frame) is wired in Step's clock action below; the service
+   // program must call SetBoundQuote before Step for operating pairs
+   // (production MT5 tick plumbing is the residual: Loop.Step receives
+   // only server time today). While no operating policy is provisioned,
+   // or no operating lease is held, the frozen Step cycle is unchanged
+   // and keeps publishing v1 frames. Operating state is process-local
+   // (like the EA runtime): on service restart the instance changes, so
+   // the old lease cannot be reused and operating lease/coverage/head
+   // are deliberately NOT persisted in service-state.json (whose
+   // LoadCheckpoint Only() check enforces an exact 23-field body); the
+   // first Step after restart republishes v1 until a fresh pair
+   // completes, and the old v2 publication is superseded, never reused.
+   string m_service_instance;
+   long m_service_started_uptime;
+   // Bound broker quote injection (SetBoundQuote): the latest quote the
+   // service program observed. The clock pair's bracketing quotes are
+   // the Step-level quotes at the first and second sample Steps.
+   AZQuote m_bound_quote; bool m_bound_quote_set;
+   // Operator-provisioned operating policy (clock-policy.bin) and the
+   // current-process operating acquisition. Assigned only on full
+   // success (lease + coverage append + proof flush); any failure keeps
+   // the previous lease/coverage/head and its original expiry.
+   AZClockLeasePolicy m_operating_policy; bool m_operating_policy_loaded;
+   AZClockLease m_operating_lease; AZClockCoverage m_operating_coverage; AZClockProofHead m_operating_head; bool m_operating_lease_valid;
+   long m_operating_lease_sequence; long m_operating_next_sequence; string m_operating_last_digest;
+   string m_operating_prev_batch_name; string m_operating_prev_batch_sha;
+   string m_operating_consumer; string m_operating_nonce; long m_operating_pair_uptime; long m_operating_produced_uptime;
+   // Pair-in-progress bracketing state for the operating proof flush.
+   AZQuote m_pair_before_quote; long m_pair_before_uptime; bool m_pair_before_set; AZHttpReply m_pair_replies[2];
+   bool ReloadOperatingPolicy(AZError &error)
+   {
+      uchar payload[]; AZClockLeasePolicy staged;
+      if(!AZReadCommittedBinary(m_home+"clock-policy.bin","az03-clock-policy-v1",payload,error)) return false;
+      CAZBinaryIO io; io.Decode(payload);
+      if(!AZOperatingCodeAZClockLeasePolicy(io,staged) || !io.End()) return AZFail(error,"operating_policy_decode","complete bound clock policy required");
+      if(!AZClockLeasePolicyValid(staged,error)) return false;
+      if(!staged.confirmed) return AZFail(error,"operating_policy_unconfirmed","clock policy must be confirmed by the operator");
+      if(!AZBindingSame(staged.binding,m_binding)) return AZFail(error,"operating_policy_binding","clock policy binding mismatch");
+      if(m_map_loaded && staged.historical_digest!=m_map_digest) return AZFail(error,"operating_policy_map","clock policy must bind the loaded clock map");
+      if(m_config.loaded && (staged.config_id!=m_config.config_id || staged.config_version!=m_config.config_version)) return AZFail(error,"operating_policy_config","clock policy must identify the loaded configuration");
+      m_operating_policy=staged; m_operating_policy_loaded=true; return true;
+   }
+   bool OperatingProofHex(const AZClockQuoteProof &q,string &hex,AZError &error)
+   {
+      CAZBinaryIO io; uchar bytes[]; AZClockQuoteProof copy=q;
+      if(!AZOperatingCodeAZClockQuoteProof(io,copy) || !io.Bytes(bytes) || !AZOperatingBytesToHex(bytes,hex)) return AZFail(error,"operating_encode","quote proof encoding failed");
+      return true;
+   }
+   bool OperatingProofHex(const AZClockHttpProof &h,string &hex,AZError &error)
+   {
+      CAZBinaryIO io; uchar bytes[]; AZClockHttpProof copy=h;
+      if(!AZOperatingCodeAZClockHttpProof(io,copy) || !io.Bytes(bytes) || !AZOperatingBytesToHex(bytes,hex)) return AZFail(error,"operating_encode","HTTP proof encoding failed");
+      return true;
+   }
+   bool OperatingProofHex(const AZClockLeaseProof &l,string &hex,AZError &error)
+   {
+      CAZBinaryIO io; uchar bytes[]; AZClockLeaseProof copy=l;
+      if(!AZOperatingCodeAZClockLeaseProof(io,copy) || !io.Bytes(bytes) || !AZOperatingBytesToHex(bytes,hex)) return AZFail(error,"operating_encode","lease proof encoding failed");
+      return true;
+   }
+   bool OperatingProofHex(const AZClockStepProof &s,string &hex,AZError &error)
+   {
+      CAZBinaryIO io; uchar bytes[]; AZClockStepProof copy=s;
+      if(!AZOperatingCodeAZClockStepProof(io,copy) || !io.Bytes(bytes) || !AZOperatingBytesToHex(bytes,hex)) return AZFail(error,"operating_encode","step proof encoding failed");
+      return true;
+   }
+   // Operating acquisition for one completed pair, in design order:
+   // lease -> coverage append -> proof flush (batch, artifacts, head)
+   // -> memory commit. Nothing is assigned until the head is written,
+   // so any failure keeps the old lease/coverage/head and the original
+   // expiry; a retry can never extend it (leases are immutable structs
+   // and expiry is always observed_utc + 600).
+   // Residual, stated honestly: per-request bracketing quotes are not
+   // available in Loop.Step's current signature, so the wired Step uses
+   // the two Step-level quotes as the pair's bracketing quotes for both
+   // HTTP proofs. That satisfies AZClockLeaseAcquire's pair-level
+   // bracket check but does not prove per-request bracketing to the
+   // same standard as the design's "fresh tick before and after each
+   // request"; production MT5 tick plumbing is the outstanding design
+   // decision. Service-side build/reference binding is likewise an
+   // operator-provisioning responsibility: the Loop has no build or
+   // reference constants to compare policy.build_hash/reference_hash
+   // against (the EA side still checks them in its Controller policy
+   // branch); only the 64-hex format is checked by policy validation.
+   bool TryOperatingAcquire(const long now_server,AZError &error)
+   {
+      if(!m_operating_policy_loaded) return AZFail(error,"operating_policy_absent","operating policy not provisioned");
+      if(!m_pair_before_set || !m_bound_quote_set) return AZFail(error,"operating_quote","bound bracketing quotes required for operating acquisition");
+      AZClockLeasePolicy policy=m_operating_policy;
+      if(!AZClockLeasePolicyValid(policy,error)) return false;
+      if(!policy.confirmed || !AZBindingSame(policy.binding,m_binding)) return AZFail(error,"operating_policy_binding","operating policy must be confirmed and bound");
+      if(!m_map_loaded || policy.historical_digest!=m_map_digest) return AZFail(error,"operating_policy_map","operating policy must bind the loaded clock map");
+      if(m_config.loaded && (policy.config_id!=m_config.config_id || policy.config_version!=m_config.config_version)) return AZFail(error,"operating_policy_config","operating policy must identify the loaded configuration");
+      AZClockChallenge challenge; if(!AZReadClockChallenge(m_home,challenge,error)) return false;
+      if(!AZBindingSame(challenge.binding,m_binding)) return AZFail(error,"operating_challenge_binding","clock challenge binding mismatch");
+      long observed_utc=MathMin(m_samples[0].reference_utc,m_samples[1].reference_utc);
+      long pair_uptime=(long)GetTickCount64();
+      string prev_digest="";
+      if(m_operating_lease_valid && !AZOperatingLeaseDigest(m_operating_lease,prev_digest,error)) return false;
+      AZClockLease lease;
+      if(!AZClockLeaseAcquire(m_samples,m_pair_before_quote,m_bound_quote,policy,m_map,m_binding,m_service_instance,challenge.consumer_instance,challenge.nonce,pair_uptime,observed_utc,m_operating_lease_sequence+1,prev_digest,lease,error)) return false;
+      AZClockRow row; row.server_from=m_pair_before_quote.server_epoch; row.server_until=m_bound_quote.server_epoch;
+      row.utc_from=row.server_from-policy.offset_seconds; row.utc_until=row.server_until-policy.offset_seconds;
+      row.offset_seconds=policy.offset_seconds; row.provenance="operating"; row.version="v1";
+      if(!AZClockRowValid(row,error)) return false;
+      // Predicted sequences: quote, http, http, lease, quote, step.
+      long base_seq=m_operating_next_sequence, lease_seq=base_seq+3, step_seq=base_seq+5;
+      string lineage_id="lineage-"+IntegerToString(policy.generation);
+      AZClockQuoteProof before_proof,after_proof;
+      before_proof.symbol=m_binding.symbol; before_proof.server_msc=m_pair_before_quote.server_epoch*1000; before_proof.observed_uptime_msc=m_pair_before_uptime; before_proof.active_lease_record=lease_seq; before_proof.bid=m_pair_before_quote.bid; before_proof.ask=m_pair_before_quote.ask;
+      after_proof.symbol=m_binding.symbol; after_proof.server_msc=m_bound_quote.server_epoch*1000; after_proof.observed_uptime_msc=pair_uptime; after_proof.active_lease_record=lease_seq; after_proof.bid=m_bound_quote.bid; after_proof.ask=m_bound_quote.ask;
+      AZClockHttpProof proofs[2];
+      for(int i=0;i<2;i++)
+      {
+         uchar body_bytes[]; int body_len=StringToCharArray(m_pair_replies[i].body,body_bytes,0,WHOLE_ARRAY,CP_UTF8)-1;
+         if(body_len<0) body_len=0; ArrayResize(body_bytes,body_len);
+         string body_sha=""; if(!AZBinaryDigest(body_bytes,body_sha)) return AZFail(error,"operating_encode","HTTP body digest failed");
+         proofs[i].source=m_samples[i].source; proofs[i].status=m_pair_replies[i].status; proofs[i].response_headers=m_pair_replies[i].headers;
+         proofs[i].response_body_sha256=body_sha; proofs[i].request_start_uptime_msc=m_pair_replies[i].start_msc; proofs[i].request_end_uptime_msc=m_pair_replies[i].end_msc;
+         proofs[i].before=before_proof; proofs[i].after=after_proof;
+      }
+      AZClockLeaseProof lease_proof; lease_proof.lease=lease; lease_proof.cloudflare_http_record=base_seq+1; lease_proof.google_http_record=base_seq+2;
+      AZClockStepProof step_proof; step_proof.from_quote_record=base_seq; step_proof.to_quote_record=base_seq+4; step_proof.lease_record=lease_seq; step_proof.row=row;
+      AZClockProofRecord records[]; ArrayResize(records,6); string prev=m_operating_last_digest;
+      string kinds[6]={"quote","http","http","lease","quote","step"};
+      for(int i=0;i<6;i++)
+      {
+         records[i].binding=m_binding; records[i].sequence=base_seq+i; records[i].lineage_id=lineage_id; records[i].kind=kinds[i]; records[i].previous_digest=prev;
+         string hex="";
+         if(i==0) { if(!OperatingProofHex(before_proof,hex,error)) return false; }
+         else if(i==1 || i==2) { if(!OperatingProofHex(proofs[i-1],hex,error)) return false; }
+         else if(i==3) { if(!OperatingProofHex(lease_proof,hex,error)) return false; }
+         else if(i==4) { if(!OperatingProofHex(after_proof,hex,error)) return false; }
+         else if(!OperatingProofHex(step_proof,hex,error)) return false;
+         records[i].payload_hex=hex;
+         if(!AZOperatingProofRecordDigest(records[i],records[i].digest,error)) return false;
+         prev=records[i].digest;
+      }
+      AZClockCoverage original;
+      if(m_operating_lease_valid) original=m_operating_coverage;
+      else { original.binding=m_binding; original.historical_digest=m_map_digest; original.previous_digest=""; original.policy_generation=policy.generation; original.sequence=0; original.digest=""; }
+      AZClockCoverage proposed=original;
+      int on=ArraySize(original.rows);
+      proposed.previous_digest=on>0 ? original.digest : "";
+      ArrayResize(proposed.rows,on+1); proposed.rows[on]=row;
+      ArrayResize(proposed.row_proof_records,on+1); proposed.row_proof_records[on]=step_seq;
+      ArrayResize(proposed.proof_chain_digests,on+1); proposed.proof_chain_digests[on]=records[5].digest;
+      proposed.sequence=on+1;
+      string proposed_digest=""; if(!AZOperatingCoverageDigest(proposed,proposed_digest,error)) return false;
+      proposed.digest=proposed_digest;
+      if(!AZClockCoverageAppend(original,proposed,m_map,error)) return false;
+      uchar wrapped[]; string batch_name="";
+      if(!AZOperatingEncodeProofBatch(records,m_operating_prev_batch_name,m_operating_prev_batch_sha,wrapped,batch_name,error)) return false;
+      string batch_sha=""; if(!AZBinaryDigest(wrapped,batch_sha)) return AZFail(error,"operating_encode","proof batch digest failed");
+      FolderCreate(m_home+"clock-proof",FILE_COMMON); FolderCreate(m_home+"clock-proof/artifacts",FILE_COMMON);
+      if(!AZLoopWriteBinary(m_home+"clock-proof/"+batch_name,wrapped,error)) return false;
+      for(int i=0;i<2;i++)
+      {
+         uchar body_bytes[]; int body_len=StringToCharArray(m_pair_replies[i].body,body_bytes,0,WHOLE_ARRAY,CP_UTF8)-1;
+         if(body_len<0) body_len=0; ArrayResize(body_bytes,body_len);
+         string body_sha=""; AZBinaryDigest(body_bytes,body_sha);
+         if(!AZLoopWriteBinary(m_home+"clock-proof/artifacts/"+body_sha,body_bytes,error)) return false;
+      }
+      AZClockProofHead head; head.binding=m_binding;
+      head.first_sequence=m_operating_lease_valid ? m_operating_head.first_sequence : base_seq;
+      head.last_sequence=step_seq; head.last_digest=records[5].digest; head.last_batch_name=batch_name; head.last_batch_sha256=batch_sha;
+      head.retained_record_count=(m_operating_lease_valid ? m_operating_head.retained_record_count : 0)+6;
+      head.retained_byte_count=(m_operating_lease_valid ? m_operating_head.retained_byte_count : 0)+ArraySize(wrapped);
+      AZClockProofHead full; uchar head_wrapped[];
+      if(!AZOperatingEncodeProofHead(head,head_wrapped,full,error)) return false;
+      if(!AZLoopWriteBinary(m_home+"clock-proof-head.bin",head_wrapped,error)) return false;
+      m_operating_lease=lease; m_operating_coverage=proposed; m_operating_head=full; m_operating_lease_valid=true;
+      m_operating_lease_sequence=lease.sequence; m_operating_next_sequence=step_seq+1; m_operating_last_digest=records[5].digest;
+      m_operating_prev_batch_name=batch_name; m_operating_prev_batch_sha=batch_sha;
+      m_operating_consumer=challenge.consumer_instance; m_operating_nonce=challenge.nonce;
+      m_operating_pair_uptime=pair_uptime; m_operating_produced_uptime=(long)GetTickCount64();
+      return true;
+   }
    string m_outbox_status;
    bool ParseConfig(const string text,AZServiceConfig &config,AZError &error)
    {
@@ -241,6 +468,17 @@ private:
          s.clock_proof_id=m_evidence.proof_id; s.clock_observed_server=m_evidence.observed_server; s.clock_expires_server=m_evidence.expires_server;
       }
       if(m_config.loaded) { s.config_id=m_config.config_id; s.config_version=m_config.config_version; }
+      // Operating attach (current-process acquisition only): only when
+      // a valid lease is held and the snapshot server time is inside
+      // its half-open server window. Otherwise the v1 historical base
+      // above is published unchanged, preserving the historical path
+      // and the full-flat clock_extension behaviour. A builder failure
+      // likewise falls back to v1 rather than blocking publication.
+      if(m_operating_lease_valid && now_server>=m_operating_lease.observed_server && now_server<m_operating_lease.expires_server)
+      {
+         AZServiceSnapshot frame; AZError op_error;
+         if(AZServiceOperatingFrame(s,m_operating_lease,m_operating_coverage,m_operating_head,m_service_instance,m_operating_consumer,m_operating_nonce,m_operating_produced_uptime,m_operating_pair_uptime,frame,op_error)) s=frame;
+      }
       return s;
    }
    bool WriteStatus(const long now_server)
@@ -355,23 +593,26 @@ private:
       AZServiceSnapshot candidate=BuildSnapshot(now_server);
       if(m_sequence>0)
       {
-         string compared; if(!AZServiceDigest(candidate,compared)) return AZFail(error,"service_publish_encode","service snapshot digest failed");
+         string compared; if(!AZServiceDigestAny(candidate,compared)) return AZFail(error,"service_publish_encode","service snapshot digest failed");
          bool extend=m_snapshot.expires_server>0 && now_server>=m_snapshot.expires_server-3600;
          if(compared==m_digest && !extend) return true;
          candidate.sequence=m_sequence+1;
       }
       else candidate.sequence=1;
       candidate.produced_server=now_server; candidate.expires_server=now_server+43200;
-      if(!AZPublishServiceSnapshot(m_home,candidate,error)) return false;
+      // Operating frames publish under the v2 wrapper; historical frames
+      // keep the frozen v1 publication byte-for-byte.
+      if(AZServiceHasOperating(candidate)) { if(!AZPublishServiceSnapshotV2(m_home,candidate,error)) return false; }
+      else if(!AZPublishServiceSnapshot(m_home,candidate,error)) return false;
       m_sequence=candidate.sequence; m_snapshot=candidate;
-      if(!AZServiceDigest(candidate,m_digest)) return AZFail(error,"service_publish_encode","service snapshot digest failed");
+      if(!AZServiceDigestAny(candidate,m_digest)) return AZFail(error,"service_publish_encode","service snapshot digest failed");
       m_outbox_status=m_delivery_mode==AZ_DELIVERY_TELEGRAM ? m_outbox.StatusSummary() : "disabled";
       if(!SaveCheckpoint()) return AZFail(error,"service_state_write","service checkpoint failed after publication");
       if(!WriteStatus(now_server)) return AZFail(error,"service_state_write","service status publication failed");
       return true;
    }
 public:
-   CAZServiceLoop() { m_cloudflare=NULL; m_google=NULL; m_calendar_http=NULL; m_credentials=NULL; m_outbox=NULL; m_telegram=NULL; m_delivery_mode=AZ_DELIVERY_DISABLED; m_home=""; m_map_loaded=false; m_map_digest=""; m_evidence_map_digest=""; m_collecting=false; m_stop=false; m_clock_resolved=false; m_calendar_resolved=false; m_calendar_fetch_status=""; m_next_calendar=0; m_next_clock=0; m_next_config=0; m_sequence=0; m_digest=""; m_calendar_verified_utc=0; m_calendar_server_at_fetch=0; m_last_action="idle"; m_last_error=""; m_last_served=""; m_outbox_status=""; }
+   CAZServiceLoop() { m_cloudflare=NULL; m_google=NULL; m_calendar_http=NULL; m_credentials=NULL; m_outbox=NULL; m_telegram=NULL; m_delivery_mode=AZ_DELIVERY_DISABLED; m_home=""; m_map_loaded=false; m_map_digest=""; m_evidence_map_digest=""; m_collecting=false; m_stop=false; m_clock_resolved=false; m_calendar_resolved=false; m_calendar_fetch_status=""; m_next_calendar=0; m_next_clock=0; m_next_config=0; m_sequence=0; m_digest=""; m_calendar_verified_utc=0; m_calendar_server_at_fetch=0; m_last_action="idle"; m_last_error=""; m_last_served=""; m_outbox_status=""; m_bound_quote_set=false; m_operating_policy_loaded=false; m_operating_lease_valid=false; m_operating_lease_sequence=0; m_operating_next_sequence=1; m_operating_last_digest=""; m_operating_prev_batch_name=""; m_operating_prev_batch_sha=""; m_operating_pair_uptime=0; m_operating_produced_uptime=0; m_pair_before_set=false; m_pair_before_uptime=0; }
    bool Configure(const AZDeliveryMode delivery_mode,IAZHttp *cloudflare,IAZHttp *google,IAZHttp *calendar_http,CAZCredentials *credentials,CAZOutbox *outbox,CAZTelegram *telegram,const string home,const AZBinding &binding,AZError &error)
    {
       string root="AZ03-Native/",expected_home;
@@ -397,7 +638,7 @@ public:
       if(have_bin)
       {
          CAZServiceInputs inputs; AZServiceSnapshot staged; AZError load_error;
-         if(!inputs.Configure(home,binding,load_error) || !inputs.Load(staged,load_error))
+         if(!inputs.Configure(home,binding,load_error) || !inputs.LoadOperating(staged,load_error))
          {
             if(!have_checkpoint || m_sequence==0) return AZFail(error,"service_state_recovery","committed service publication corrupt without a usable checkpoint; never reset");
             // Checkpoint is the durable truth: rebuild the publication
@@ -419,7 +660,7 @@ public:
                if(ReloadClockMap(map_error)) candidate.clock=m_map;
             }
             string rebuilt_digest;
-            if(!AZServiceDigest(candidate,rebuilt_digest) || rebuilt_digest!=m_digest)
+            if(!AZServiceDigestAny(candidate,rebuilt_digest) || rebuilt_digest!=m_digest)
                return AZFail(error,"service_state_recovery","checkpoint snapshot does not reproduce the published digest; never republish a different snapshot under the same sequence");
             if(!AZPublishServiceSnapshot(home,candidate,error)) return false;
             m_snapshot=candidate;
@@ -427,7 +668,7 @@ public:
          }
          else
          {
-         string digest; if(!AZServiceDigest(staged,digest)) return AZFail(error,"service_publish_encode","service snapshot digest failed");
+         string digest; if(!AZServiceDigestAny(staged,digest)) return AZFail(error,"service_publish_encode","service snapshot digest failed");
          if(have_checkpoint && (m_sequence!=staged.sequence || m_digest!=digest))
          {
             // Published artifact is newer than the checkpoint (crash window):
@@ -483,14 +724,35 @@ public:
             if(ReloadClockMap(map_error)) candidate.clock=m_map;
          }
          string rebuilt_digest;
-         if(!AZServiceDigest(candidate,rebuilt_digest) || rebuilt_digest!=m_digest)
+         if(!AZServiceDigestAny(candidate,rebuilt_digest) || rebuilt_digest!=m_digest)
             return AZFail(error,"service_state_recovery","checkpoint snapshot does not reproduce the published digest; never republish a different snapshot under the same sequence");
          if(!AZPublishServiceSnapshot(home,candidate,error)) return false;
          m_snapshot=candidate;
          if(!SaveCheckpoint()) return AZFail(error,"service_state_write","service checkpoint repair failed");
       }
+      // Fresh process identity per service start. The marker is published
+      // before any frame so the EA runtime can distinguish a service
+      // restart (new instance) from a replayed old frame.
+      m_service_started_uptime=(long)GetTickCount64();
+      // F-B1: seed explicitly before drawing the instance suffix (same
+      // freshness note as CAZClockRuntime.Init: MT5 has no cryptographic
+      // RNG, so this is per-process freshness, not unpredictability).
+      MathSrand((int)(m_service_started_uptime ^ GetMicrosecondCount()));
+      m_service_instance="svc-"+IntegerToString(m_service_started_uptime)+"-"+IntegerToString(MathRand());
+      AZClockProcessMarker marker; marker.binding=binding; marker.service_instance=m_service_instance; marker.started_uptime_msc=m_service_started_uptime;
+      if(!AZPublishClockProcessMarker(home,marker,error)) return false;
       return true;
    }
+   string ServiceInstance() { return m_service_instance; }
+   long ServiceStartedUptime() { return m_service_started_uptime; }
+   // Bound-quote injection for operating pairs. The service program
+   // must call this with the latest bound broker quote before each
+   // Step; the clock pair's bracketing quotes are the quotes present at
+   // its first and second sample Steps. Without it, operating
+   // acquisition fails closed (historical path intact, no v2 frame).
+   void SetBoundQuote(const AZQuote &quote) { m_bound_quote=quote; m_bound_quote_set=true; }
+   bool OperatingLeaseValid() { return m_operating_lease_valid; }
+   bool OperatingPolicyLoaded() { return m_operating_policy_loaded; }
    bool ReloadConfig(AZError &error)
    {
       string text; AZServiceConfig parsed;
@@ -523,7 +785,17 @@ public:
          AZError credential_error; bool credential_ok=true;
          if(m_delivery_mode==AZ_DELIVERY_TELEGRAM) credential_ok=m_credentials.Reload(credential_error);
          if(!credential_ok) m_last_error=credential_error.code;
-         m_next_config=now_server+(config_ok && credential_ok ? 300 : 60);
+         // Operating policy provisioning (file I/O only, no HTTP, so
+         // the one-request-per-Step rule is unaffected). A missing
+         // file simply leaves operating unprovisioned; a present but
+         // invalid file keeps the last-good policy and retries in 60 s,
+         // exactly like config/credential reloads. Policy removal does
+         // not unprovision a loaded policy until restart (last-good
+         // semantics); the lease still expires 600 s after observation.
+         AZError policy_error; bool policy_ok=true;
+         if(FileIsExist(m_home+"clock-policy.bin",FILE_COMMON)) policy_ok=ReloadOperatingPolicy(policy_error);
+         if(!policy_ok) m_last_error=policy_error.code;
+         m_next_config=now_server+(config_ok && credential_ok && policy_ok ? 300 : 60);
          SaveCheckpoint();
       }
       AZEvent delivery_event; AZError delivery_error;
@@ -579,15 +851,41 @@ public:
                }
                else
                {
+                  // Pair-in-progress bracketing state for the operating
+                  // proof flush: the first sample's Step-level quote and
+                  // uptime, plus each Step's raw HTTP reply.
+                  if(count==0) { m_pair_before_quote=m_bound_quote; m_pair_before_uptime=(long)GetTickCount64(); m_pair_before_set=m_bound_quote_set; }
+                  m_pair_replies[count]=reply;
                   ArrayResize(m_samples,count+1); m_samples[count]=sample;
                   if(ArraySize(m_samples)>=2)
                   {
+                     // Historical validation runs unchanged and its
+                     // evidence is kept whatever the operating outcome:
+                     // an operating failure leaves the historical path
+                     // intact and publishes no v2 frame.
                      AZClockEvidence validated;
-                     if(AZValidateClockAgainstMap(m_samples,m_map,validated,clock_error))
+                     bool historical_ok=AZValidateClockAgainstMap(m_samples,m_map,validated,clock_error);
+                     if(historical_ok) { m_evidence=validated; m_evidence_map_digest=m_map_digest; }
+                     else m_last_error=clock_error.code;
+                     if(m_operating_policy_loaded)
                      {
-                        m_evidence=validated; m_evidence_map_digest=m_map_digest; m_next_clock=now_server+300; m_last_error="";
+                        // Operating cadence governs when provisioned:
+                        // renew every policy.renew_seconds (300) on
+                        // success, retry after 60 s on failure. A retry
+                        // can never extend the original expiry:
+                        // TryOperatingAcquire assigns new state only on
+                        // full success (lease + append + flush), and a
+                        // failed renewal keeps the old lease, coverage,
+                        // head and expiry untouched.
+                        AZError op_error;
+                        if(TryOperatingAcquire(now_server,op_error)) { m_next_clock=now_server+m_operating_policy.renew_seconds; m_last_error=""; }
+                        else { m_next_clock=now_server+60; m_last_error=op_error.code; }
                      }
-                     else { m_next_clock=now_server+60; m_last_error=clock_error.code; }
+                     else
+                     {
+                        m_next_clock=now_server+(historical_ok ? 300 : 60);
+                        if(historical_ok) m_last_error="";
+                     }
                      m_collecting=false; ArrayResize(m_samples,0); m_clock_resolved=true;
                   }
                   else m_collecting=true;

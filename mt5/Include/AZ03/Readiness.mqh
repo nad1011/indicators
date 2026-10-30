@@ -3,6 +3,7 @@
 #include "Broker.mqh"
 #include "StateCodec.mqh"
 #include "Numeric.mqh"
+#include "OperatingClock.mqh"
 bool AZPlanDigest(const AZPlan &plan,string &digest)
 {
    AZPlan p=plan; CAZBinaryIO io;
@@ -121,6 +122,20 @@ bool AZPrepareReadiness(const AZAccountSnapshot &snapshot,const AZState &state,A
    readiness.evaluated_msc=((long)GetTickCount64()); string reasons[];
    if(!AZReadinessComponents(snapshot,state,readiness,reasons,send_token,send_digest,send_sequence,send_generation,manual_token)) return AZFail(error,reasons[0],"independent component evidence incomplete");
    readiness.id="readiness-"+snapshot.content_digest+"-"+readiness.state_digest; error.code=""; error.message=""; return true;
+}
+// Operating readiness: the historical preparation above runs unchanged
+// (configuration comparisons never use the effective view). On success,
+// the effective operating map is attached in memory only; AZReadiness is
+// never journal-encoded, so this cannot change durable configuration.
+// Note: AZLiveClockReady in this tree performs no map call (it checks
+// live acquisition identity/expiry); the readiness map check in
+// AZReadinessComponents deliberately stays on r.clock.
+bool AZPrepareReadinessOperating(const AZAccountSnapshot &snapshot,const AZState &state,const AZClockLineage &lineages[],AZReadiness &readiness,AZError &error)
+{
+   if(!AZPrepareReadiness(snapshot,state,readiness,error)) return false;
+   AZClockMap effective;
+   if(!AZOperatingView(state.controls.configuration.clock,lineages,effective,error)) return false;
+   readiness.operating_clock=effective; readiness.operating_present=true; return true;
 }
 bool AZManagementReady(const AZAccountSnapshot &snapshot,const AZState &state,const AZReadiness &readiness,string &reasons[])
 {

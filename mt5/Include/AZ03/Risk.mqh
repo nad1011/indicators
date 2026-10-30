@@ -90,8 +90,8 @@ bool AZAdmission(const AZPlan &plan,const AZAccountSnapshot &snapshot,const AZSt
       MathAbs(plan.cost_reserve-plan.lots*AZFutureCosts(e))>1e-7)
       return AZReadinessDeny(reasons,"current_economics_changed");
    long source=AZH1Epoch(plan.setup.inversion_time);
-   datetime mapped=0; AZError error;
-   if(!AZMapTime(snapshot.server_epoch,readiness.clock,mapped,error) || source<=0 || (long)mapped<source || (long)mapped-source>15)
+   datetime mapped=0; AZError error; AZClockMap use_map; AZReadinessClock(readiness,use_map);
+   if(!AZMapTime(snapshot.server_epoch,use_map,mapped,error) || source<=0 || (long)mapped<source || (long)mapped-source>15)
       return AZReadinessDeny(reasons,"entry_source_window_expired");
    string region; if(!AZRegionCheck(plan.setup,state,region)) return AZReadinessDeny(reasons,region);
    if(ArraySize(snapshot.orders)>0) return AZReadinessDeny(reasons,"pending_orders_unknown_risk");

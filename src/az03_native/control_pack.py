@@ -12,7 +12,9 @@ from az03_native.replay_codec import save_closure
 LIMIT = 1048576
 ACTIONS = {"configuration": "AZLocalConfiguration", "clock_extension": "AZLocalConfiguration",
            "baseline": "AZDailyEvidence",
-           "adopt": "AZManualConsent", "release": "string"}
+           "adopt": "AZManualConsent", "release": "string",
+           "clock_lease_policy": "AZClockLeasePolicy",
+           "clock_recovery": "AZClockRecoveryProposal"}
 
 
 def _binding(value):
@@ -177,14 +179,29 @@ def encode_control_proposal(document, types_source):
     _binding(binding)
     if action == "release" and (type(value) is not str or not value):
         raise ValueError("release requires the exact nonempty consent ID")
-    if action in ("configuration", "clock_extension", "adopt") and (
+    if action in ("configuration", "clock_extension", "adopt",
+                    "clock_lease_policy", "clock_recovery") and (
         type(value) is not dict or value.get("confirmed") is not False
+        if action != "clock_recovery" else
+        type(value.get("policy", {})) is not dict
+        or value["policy"].get("confirmed") is not False
     ):
         raise ValueError("a file cannot confirm configuration or consent")
     if action in ("configuration", "clock_extension"):
         for name in ("build_hash", "reference_hash"):
             # re.fullmatch raises TypeError on a non-string; check first.
             hashed = value.get(name, "")
+            if type(hashed) is not str or not re.fullmatch(r"[a-f0-9]{64}", hashed):
+                raise ValueError("exact native build/reference hashes required")
+    if action == "clock_lease_policy":
+        for name in ("build_hash", "reference_hash"):
+            hashed = value.get(name, "")
+            if type(hashed) is not str or not re.fullmatch(r"[a-f0-9]{64}", hashed):
+                raise ValueError("exact native build/reference hashes required")
+    if action == "clock_recovery":
+        policy = value.get("policy", {})
+        for name in ("build_hash", "reference_hash"):
+            hashed = policy.get(name, "")
             if type(hashed) is not str or not re.fullmatch(r"[a-f0-9]{64}", hashed):
                 raise ValueError("exact native build/reference hashes required")
     _check_input_bound(document, types_source)
@@ -225,3 +242,15 @@ def write_control_proposal(document, types_source, output, *, write=False):
     return {"written": bool(write), "action": document["action"], "binding": document["binding"],
             "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data),
             "requires_mt5_review_and_confirmation": True}
+
+
+def require_clock_extension_or_recovery(action: str, *, operating_present: bool):
+    """Bare clock_extension with operating history refuses with
+    clock_recovery_required; explicit clock_recovery (and historical-only
+    extension) are unaffected. The native Controller enforces the same
+    rule before any state mutation."""
+    if action == "clock_extension" and operating_present:
+        raise ValueError("clock_recovery_required")
+    if action not in ("clock_extension", "clock_recovery"):
+        raise ValueError("unsupported local evidence proposal")
+    return True

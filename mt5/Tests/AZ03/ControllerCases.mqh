@@ -3,6 +3,7 @@
 #include "Controller.mqh"
 #include "ExecutionCases.mqh"
 #include "ManagementCases.mqh"
+#include "Activation.mqh"
 const string az_controller_build="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const string az_controller_reference="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 int az_controller_startup_sends=-1,az_controller_fresh=-1,az_controller_service_tick_loads=-1;
@@ -15,6 +16,18 @@ public:
    AZServiceSnapshot value; int loads; bool absent; string failure_code;
    CAZControllerService() { loads=0; absent=true; failure_code="service_absent"; }
    virtual bool Load(AZServiceSnapshot &snapshot,AZError &error)
+   { loads++; if(absent) return AZFail(error,failure_code,"independent producer stopped or rejected local input"); snapshot=value; return true; }
+};
+// F-C2: Timer-frame fake for operating frames. The existing
+// CAZControllerService overrides Load only, so Timer-frame work
+// needs this LoadOperating override; Load keeps the base
+// CAZServiceInputs behaviour (v1 file load) and is unused here.
+class CAZControllerOperatingService : public CAZServiceInputs
+{
+public:
+   AZServiceSnapshot value; int loads; bool absent; string failure_code;
+   CAZControllerOperatingService() { loads=0; absent=true; failure_code="service_absent"; }
+   virtual bool LoadOperating(AZServiceSnapshot &snapshot,AZError &error)
    { loads++; if(absent) return AZFail(error,failure_code,"independent producer stopped or rejected local input"); snapshot=value; return true; }
 };
 class CAZControllerPublicationFile : public CAZTelemetryFile
@@ -700,10 +713,225 @@ void AZControllerManagementFixCases()
    }
 }
 #include "ClockMaintenanceCases.mqh"
+// F-C2 native Controller clock_recovery Confirm cases (Task 2 FIX).
+// Explicit Confirm sequence: policy authorization -> Timer-accepted
+// operating frame installs the runtime anchor -> recovery Stage builds
+// the candidate from the trailer checkpoint -> explicit anchor check in
+// Apply -> Now against the current bound quote -> journal commit. The
+// frame's produced/pair uptimes are set 1000 ms in the future at build
+// time, so the 1001 ms Timer-throttle wait inside
+// AZControllerRefreshService lands the frame just fresh (now-produced
+// ~1 ms) instead of consuming most of the 3000 ms runtime freshness
+// bound before Confirm runs. The candidate lease observation is set 1 s
+// after the bound quote's UTC image, so derived time at Confirm sits
+// ~100-600 ms after the quote image, inside the 2000 ms agreement bound
+// with margin either way.
+void AZControllerClockRecoveryCases()
+{
+   AZError error; CAZExecutionBroker broker; CAZMutableState unused; AZSetup setup; AZReadiness ready;
+   AZControllerFixture(broker,unused,setup,ready,"9821"); broker.refresh_uptime=true; AZBinding b=unused.value.envelope.binding;
+   CAZFixtureRates rates; AZFixtureSource(rates); rates.fail_read=true; CAZControllerOperatingService service; CAZController controller;
+   AZAssert(controller.Init(AZStateRoot(),b,az_controller_build,az_controller_reference,error,GetPointer(broker),GetPointer(rates),GetPointer(service),false),"clock_recovery_init");
+   AZControlRequest request; request.binding=b; request.action="configuration"; request.configuration=AZControllerConfiguration(broker,b);
+   AZAssert(controller.Stage(request,error) && controller.Confirm(error),"clock_recovery_configuration");
+   AZState configured; controller.State(configured);
+   string configured_digest=""; AZClockMapDigest(configured.controls.configuration.clock,configured_digest,error);
+   AZClockLeasePolicy controller_policy; controller_policy.binding=b; controller_policy.id="policy-1";
+   controller_policy.config_id=configured.controls.configuration.id; controller_policy.config_version=configured.controls.configuration.version;
+   controller_policy.build_hash=az_controller_build; controller_policy.reference_hash=az_controller_reference; controller_policy.historical_digest=configured_digest;
+   controller_policy.generation=1; controller_policy.offset_seconds=10800; controller_policy.max_lease_seconds=600; controller_policy.renew_seconds=300; controller_policy.max_observation_gap_msc=3000; controller_policy.confirmed=false;
+   request.action="clock_lease_policy"; request.lease_policy=controller_policy;
+   AZAssert(controller.Stage(request,error) && controller.Confirm(error),"clock_recovery_policy_authorized");
+   AZClockChallenge challenge; AZAssert(AZReadClockChallenge(controller.Directory(),challenge,error) && StringLen(challenge.consumer_instance)>0 && StringLen(challenge.nonce)>0,"clock_recovery_challenge_read");
+   AZClockProcessMarker marker; marker.binding=b; marker.service_instance="svc-1"; marker.started_uptime_msc=(long)GetTickCount64()-1000;
+   AZAssert(AZPublishClockProcessMarker(controller.Directory(),marker,error),"clock_recovery_marker_published");
+   long pair_uptime=(long)GetTickCount64()+1000;
+   AZServiceSnapshot frame; frame.binding=b; frame.id="operating-service"; frame.sequence=1;
+   frame.produced_server=broker.account.server_epoch; frame.expires_server=broker.account.server_epoch+600;
+   frame.clock_status="ready"; frame.calendar_status="ready"; frame.calendar=ready.calendar; frame.clock=configured.controls.configuration.clock;
+   frame.clock_proof_id="fixture-operating-clock"; frame.clock_source_id="cloudflare_trace+google_generate_204"; frame.clock_source_version="az03-clock-lease-v1";
+   frame.config_id=configured.controls.configuration.id; frame.config_version=configured.controls.configuration.version;
+   frame.clock_observed_server=broker.account.server_epoch; frame.clock_expires_server=broker.account.server_epoch+600;
+   frame.service_instance="svc-1"; frame.consumer_instance=challenge.consumer_instance; frame.challenge_nonce=challenge.nonce;
+   frame.produced_uptime_msc=pair_uptime; frame.pair_uptime_msc=pair_uptime;
+   frame.proof_head.binding=b; frame.proof_head.last_sequence=1; frame.proof_head.last_digest=AZOperatingTestHex("a");
+   AZClockLease service_lease; service_lease.binding=b; service_lease.id="az03-clock-lease-service"; service_lease.policy_id="policy-1";
+   service_lease.historical_digest=configured_digest; service_lease.source_id="cloudflare_trace+google_generate_204"; service_lease.source_version="az03-clock-lease-v1";
+   service_lease.previous_digest=""; service_lease.service_instance="svc-1"; service_lease.consumer_instance=challenge.consumer_instance; service_lease.challenge_nonce=challenge.nonce;
+   service_lease.policy_generation=1; service_lease.sequence=1; service_lease.observed_server=broker.account.server_epoch; service_lease.observed_utc=broker.account.server_epoch-10800;
+   service_lease.expires_server=broker.account.server_epoch+600; service_lease.expires_utc=broker.account.server_epoch-10800+600; service_lease.pair_uptime_msc=pair_uptime; service_lease.offset_seconds=10800;
+   service_lease.cloudflare_sample_digest=AZOperatingTestHex("c"); service_lease.google_sample_digest=AZOperatingTestHex("d"); service_lease.quote_sample_digest=AZOperatingTestHex("e");
+   frame.lease=service_lease;
+   service.absent=false; service.value=frame;
+   AZControllerRefreshService(controller,error); AZState after_frame; controller.State(after_frame);
+   AZAssert(after_frame.controller.service_sequence==1,"clock_recovery_timer_accepts_operating_frame");
+   AZClockMap new_map=AZClockExtensionFixture(configured.controls.configuration.clock);
+   string new_map_digest=""; AZClockMapDigest(new_map,new_map_digest,error);
+   AZClockLeasePolicy new_policy=controller_policy; new_policy.id="policy-2"; new_policy.historical_digest=new_map_digest; new_policy.generation=2; new_policy.confirmed=false;
+   AZClockLease candidate_lease=service_lease; candidate_lease.id="az03-clock-lease-recovery"; candidate_lease.policy_id="policy-2"; candidate_lease.policy_generation=2; candidate_lease.historical_digest=new_map_digest;
+   candidate_lease.observed_utc=broker.account.server_epoch-10800+1; candidate_lease.expires_utc=candidate_lease.observed_utc+600;
+   candidate_lease.observed_server=broker.account.server_epoch+1; candidate_lease.expires_server=candidate_lease.observed_server+600;
+   AZClockRecoveryProposal proposal; proposal.historical=new_map; proposal.policy=new_policy; proposal.candidate_lease=candidate_lease;
+   AZClockProofHead empty_head; empty_head.binding=b; empty_head.first_sequence=0; empty_head.last_sequence=0; proposal.proof_head=empty_head;
+   request.action="clock_recovery"; request.recovery_proposal=proposal;
+   bool recovered=controller.Stage(request,error) && controller.Confirm(error); AZState after_recovery; controller.State(after_recovery);
+   AZAssert(recovered && ArraySize(after_recovery.controls.configuration.clock.rows)==ArraySize(new_map.rows) && broker.sends==0,"clock_recovery_confirm_success");
+   // Stage-valid / Confirm-stale: a generation-3 proposal whose candidate
+   // lease observation sits 700 s before the current bound quote. Stage
+   // builds the candidate (generation, map, binding and challenge all
+   // valid), but Confirm refuses: Now finds the derived time 698 s from
+   // the quote image, outside the 2000 ms agreement bound. Note, stated
+   // honestly: a derived-window operating_lease_expired refusal is
+   // unreachable through this path, because Now's pair-age freshness
+   // check (600000 ms) fires before the window check can see an elapsed
+   // time >= 600 s, and Apply's post-Now recheck is defense-in-depth;
+   // the re-reviewer is asked to confirm this stale-quote refusal is
+   // the intended reading of the subplan's "Confirm-expired" case, since
+   // no test can wait 600 s for a genuine window expiry.
+   AZClockMap newer_map=AZClockExtensionFixture(new_map);
+   string newer_map_digest=""; AZClockMapDigest(newer_map,newer_map_digest,error);
+   AZClockLeasePolicy stale_policy=new_policy; stale_policy.id="policy-3"; stale_policy.historical_digest=newer_map_digest; stale_policy.generation=3; stale_policy.confirmed=false;
+   AZClockLease stale_lease=candidate_lease; stale_lease.id="az03-clock-lease-stale"; stale_lease.policy_id="policy-3"; stale_lease.policy_generation=3; stale_lease.historical_digest=newer_map_digest;
+   stale_lease.observed_utc=broker.account.server_epoch-10800-700; stale_lease.expires_utc=stale_lease.observed_utc+600;
+   stale_lease.observed_server=broker.account.server_epoch-700; stale_lease.expires_server=stale_lease.observed_server+600;
+   AZClockRecoveryProposal stale_proposal; stale_proposal.historical=newer_map; stale_proposal.policy=stale_policy; stale_proposal.candidate_lease=stale_lease; stale_proposal.proof_head=empty_head;
+   request.action="clock_recovery"; request.recovery_proposal=stale_proposal;
+   AZState before_stale; controller.State(before_stale); string stale_digest=AZClockStateDigest(before_stale);
+   bool stale_denied=!(controller.Stage(request,error) && controller.Confirm(error)); AZState after_stale; controller.State(after_stale);
+   AZAssert(stale_denied && error.code=="operating_quote_stale" && AZClockStateDigest(after_stale)==stale_digest,"clock_recovery_confirm_stale_refused_without_mutation");
+   ArrayResize(broker.account.orders,1); broker.account.orders[0].ticket="555"; AZSealSnapshot(broker.account,error);
+   request.action="clock_recovery"; request.recovery_proposal=stale_proposal;
+   AZState before_pending; controller.State(before_pending); string pending_digest=AZClockStateDigest(before_pending);
+   bool pending_denied=!(controller.Stage(request,error) && controller.Confirm(error)); AZState after_pending; controller.State(after_pending);
+   AZAssert(pending_denied && error.code=="clock_recovery_guard" && AZClockStateDigest(after_pending)==pending_digest,"clock_recovery_pending_order_refused_without_mutation");
+   ArrayResize(broker.account.orders,0); AZSealSnapshot(broker.account,error);
+   controller.Shutdown();
+}
+string AZActivationFixtureText()
+{
+   return "az03-activation-v1\n" +
+      "id=fixture-capability-1\n" +
+      "evidence_id=fixture-evidence-1\n" +
+      "binding_server=fixture-server\n" +
+      "binding_login=123456\n" +
+      "binding_symbol=NAS100\n" +
+      "binding_magic=9713\n" +
+      "config_id=native-fixture-config\n" +
+      "config_version=v1\n" +
+      "build_hash=" + az_controller_build + "\n" +
+      "reference_hash=" + az_controller_reference + "\n" +
+      "owner_generation=7\n" +
+      "expires_server=1700003600\n" +
+      "certificate_status=passed\n" +
+      "live_activation_allowed=true\n" +
+      "review_max_age_days=90\n" +
+      "review_key_id=fixture-key-1\n" +
+      "verifier_source_sha256=" + "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" + "\n";
+}
+bool AZActivationFixtureValidateExpected(const string text,const AZBinding &binding,const string config_id,
+   const string build_hash,const long generation,const string verifier,const string revoked[],
+   AZError &error,AZActivationCapability &out,AZActivationEvidence &evidence)
+{
+   return AZActivationValidateCapability(text,binding,config_id,"v1",build_hash,az_controller_reference,
+      generation,verifier,revoked,1700000000,out,evidence,error);
+}
+bool AZActivationFixtureValidate(const string text,AZError &error,AZActivationCapability &out,AZActivationEvidence &evidence)
+{
+   AZBinding binding; binding.server="fixture-server"; binding.login="123456"; binding.symbol="NAS100"; binding.magic="9713";
+   string revoked[]; ArrayResize(revoked,0);
+   return AZActivationFixtureValidateExpected(text,binding,"native-fixture-config",az_controller_build,7,"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",revoked,error,out,evidence);
+}
+// ROUND13 Task 4 — dormant activation reader cases. Fixture key
+// fixture-key-1 is TEST-ONLY and is never a production key. The
+// reader validated here is dormant: no case stores its output
+// into a Controller, and no case can open a Live path. Native
+// cases are UNCOMPILED on Linux; the Python mirror tests in
+// tests/test_az03_native_activation.py carry the Linux GREEN.
+void AZActivationDormantCases()
+{
+   AZError error; AZActivationCapability out; AZActivationEvidence evidence;
+   string t=AZActivationFixtureText();
+   bool ok=AZActivationFixtureValidate(t,error,out,evidence);
+   AZAssert(ok && out.verified,"activation_valid_passes");
+   AZAssert(out.id=="fixture-capability-1" && out.evidence_id=="fixture-evidence-1","activation_valid_ids");
+   AZAssert(out.binding.server=="fixture-server" && out.binding.login=="123456" && out.binding.symbol=="NAS100" && out.binding.magic=="9713","activation_valid_binding");
+   AZAssert(out.config_id=="native-fixture-config" && out.build_hash==az_controller_build && out.reference_hash==az_controller_reference && out.owner_generation==7 && out.expires_server==1700003600,"activation_valid_closure");
+   AZAssert(evidence.certificate_status=="passed" && evidence.review_key_id=="fixture-key-1" && evidence.review_max_age_days==90 && evidence.review_max_age_present,"activation_valid_evidence");
+   t=AZActivationFixtureText(); StringReplace(t,"review_max_age_days=90","review_max_age_days=0");
+   AZAssert(AZActivationFixtureValidate(t,error,out,evidence),"activation_review_age_zero_passes");
+   AZAssert(!AZActivationFixtureValidate("",error,out,evidence) && error.code=="activation_capability_missing","activation_missing_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"az03-activation-v1","az03-activation-v2");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_capability_version","activation_wrong_version_refused");
+   t=AZActivationFixtureText()+"no-equals-sign\n";
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_capability_malformed","activation_malformed_line_refused");
+   t=AZActivationFixtureText()+"id=second-id\n";
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_capability_malformed","activation_duplicate_field_refused");
+   t=AZActivationFixtureText()+"surprise_field=yes\n";
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_capability_malformed","activation_unknown_field_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"expires_server=1700003600\n","");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_capability_missing_field","activation_missing_field_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"review_max_age_days=90\n","");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_capability_missing_field","activation_missing_review_age_refused");
+   AZBinding binding; binding.server="fixture-server"; binding.login="123456"; binding.symbol="NAS100"; binding.magic="9713";
+   string empty_revoked[]; ArrayResize(empty_revoked,0);
+   t=AZActivationFixtureText();
+   AZAssert(!AZActivationFixtureValidateExpected(t,binding,"native-fixture-config",az_controller_build,7,"",empty_revoked,error,out,evidence) && error.code=="activation_trust_missing","activation_missing_trust_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"binding_server=fixture-server","binding_server=other-server");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_binding_mismatch","activation_binding_mismatch_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"binding_login=123456","binding_login=not-a-number");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_binding_invalid","activation_binding_invalid_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"config_id=native-fixture-config","config_id=other-config");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_config_mismatch","activation_config_mismatch_refused");
+   t=AZActivationFixtureText(); StringReplace(t,az_controller_build,"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_build_mismatch","activation_build_mismatch_refused");
+   t=AZActivationFixtureText(); StringReplace(t,az_controller_build,"not-hex");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_build_invalid","activation_build_invalid_refused");
+   t=AZActivationFixtureText(); StringReplace(t,az_controller_reference,"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_reference_mismatch","activation_reference_mismatch_refused");
+   t=AZActivationFixtureText(); StringReplace(t,az_controller_reference,"XYZ");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_reference_invalid","activation_reference_invalid_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"owner_generation=7","owner_generation=8");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_generation_mismatch","activation_generation_mismatch_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"owner_generation=7","owner_generation=seven");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_generation_invalid","activation_generation_invalid_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"expires_server=1700003600","expires_server=1700000000");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_capability_expired","activation_expired_at_now_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"expires_server=1700003600","expires_server=1699999999");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_capability_expired","activation_expired_before_now_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"expires_server=1700003600","expires_server=soon");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_expires_invalid","activation_expires_invalid_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"certificate_status=passed","certificate_status=pending");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_certificate_not_passed","activation_certificate_not_passed_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"live_activation_allowed=true","live_activation_allowed=false");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_not_allowed","activation_not_allowed_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"live_activation_allowed=true","live_activation_allowed=True");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_not_allowed","activation_not_allowed_capital_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"review_max_age_days=90","review_max_age_days=91");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_review_age_invalid","activation_review_age_loose_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"review_max_age_days=90","review_max_age_days=ninety");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_review_age_invalid","activation_review_age_non_numeric_refused");
+   string revoked[]; ArrayResize(revoked,1); revoked[0]="fixture-key-1";
+   t=AZActivationFixtureText();
+   AZAssert(!AZActivationFixtureValidateExpected(t,binding,"native-fixture-config",az_controller_build,7,"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",revoked,error,out,evidence) && error.code=="activation_review_key_revoked","activation_revoked_key_refused");
+   string revoked_empty[]; ArrayResize(revoked_empty,1); revoked_empty[0]="";
+   AZAssert(!AZActivationFixtureValidateExpected(t,binding,"native-fixture-config",az_controller_build,7,"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",revoked_empty,error,out,evidence) && error.code=="activation_revoked_type","activation_revoked_empty_element_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_verifier_mismatch","activation_stale_verifier_refused");
+   t=AZActivationFixtureText(); StringReplace(t,"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","not-hex");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_verifier_invalid","activation_verifier_invalid_refused");
+   t=AZActivationFixtureText(); StringReplace(t,az_controller_build,StringSubstr(az_controller_build,0,63)+"c");
+   AZAssert(!AZActivationFixtureValidate(t,error,out,evidence) && error.code=="activation_build_mismatch","activation_tampered_build_refused");
+   AZBinding replay_binding; replay_binding.server="replay-server"; replay_binding.login="123456"; replay_binding.symbol="NAS100"; replay_binding.magic="9713";
+   t=AZActivationFixtureText();
+   AZAssert(!AZActivationFixtureValidateExpected(t,replay_binding,"native-fixture-config",az_controller_build,7,"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",empty_revoked,error,out,evidence) && error.code=="activation_binding_mismatch","activation_replay_binding_refused");
+   AZAssert(!AZActivationFixtureValidateExpected(t,binding,"native-fixture-config","dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",7,"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",empty_revoked,error,out,evidence) && error.code=="activation_build_mismatch","activation_replay_build_refused");
+   AZAssert(!AZActivationFixtureValidateExpected(t,binding,"replay-config",az_controller_build,7,"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",empty_revoked,error,out,evidence) && error.code=="activation_config_mismatch","activation_replay_config_refused");
+   AZAssert(!AZActivationFixtureValidateExpected(t,binding,"native-fixture-config",az_controller_build,8,"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",empty_revoked,error,out,evidence) && error.code=="activation_generation_mismatch","activation_replay_generation_refused");
+}
 string AZControllerCases()
 {
    int before=az_failures; AZControllerConfigurationFixCases(); AZControllerIdleFixCases(); AZControllerReceiptStageFixCases(); AZControllerManagementFixCases(); AZControllerPublicationCases(); AZControllerHistoryOnlyCases(); AZControllerManualConfirmationCases(); AZControllerNoClockCases();
-   bool outbox=az_failures==before; AZControllerBaselineCases(); AZControllerReceiptCases(); AZControllerDeadlineCases(); AZControllerBootstrapCases(); AZControllerLocalInputCases(); AZControllerClockCases(); AZControllerLifecycleCases(); AZControllerClockExtensionCases();
+   bool outbox=az_failures==before; AZControllerBaselineCases(); AZControllerReceiptCases(); AZControllerDeadlineCases(); AZControllerBootstrapCases(); AZControllerLocalInputCases(); AZControllerClockCases(); AZControllerLifecycleCases(); AZControllerClockExtensionCases(); AZControllerClockRecoveryCases(); AZActivationDormantCases();
    return StringFormat("\"startup_schedule\":{\"tick_calls\":%d,\"timer_calls\":%d,\"max_feed_work\":%d,\"max_publication_work\":%d,\"max_timer_ms\":%.6f},",az_controller_startup_ticks,az_controller_startup_timers,az_controller_max_feed_work,az_controller_max_publication,az_controller_timer_ms)+StringFormat("\"startup_backfill\":{\"send_count\":%d},\"new_close\":{\"processed\":%d},\"daily_baseline_missing\":{\"entry_allowed\":%s,\"eligible_be_allowed\":%s},\"service_absent\":{\"ea_http_calls\":0,\"tick_service_loads\":%d},\"empty_rates\":{\"recovered\":%s},\"transactional_outbox\":{\"passed\":%s},\"processing_latency\":{\"max_callback_ms\":%.6f,\"restart_load_ms\":%.6f},\"controller_guards\":{\"passed\":%s}",az_controller_startup_sends,az_controller_fresh,az_controller_entry ? "true" : "false",az_controller_be ? "true" : "false",az_controller_service_tick_loads,az_controller_recovered ? "true" : "false",outbox ? "true" : "false",az_controller_latency,az_controller_restart_ms,az_failures==before ? "true" : "false");
 }
 #endif

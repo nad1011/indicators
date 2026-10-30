@@ -5,6 +5,11 @@ struct AZControlRequest
 {
    AZBinding binding; string action,consent_id; AZLocalConfiguration configuration;
    AZDailyEvidence baseline; AZManualConsent consent; long confirmed_server,expires_server; bool confirmed;
+   // Operating-clock proposals (Panel Review/Confirm only; a file can
+   // never confirm them). clock_lease_policy stages an authorization for
+   // one current offset and finite limits; clock_recovery stages an I3
+   // recovery candidate. Same-offset refresh never uses these actions.
+   AZClockLeasePolicy lease_policy; AZClockRecoveryProposal recovery_proposal;
    AZControlRequest() { confirmed_server=0; expires_server=0; confirmed=false; }
 };
 // Review then confirm is local to this EA instance. Files can propose evidence;
@@ -41,7 +46,8 @@ public:
       if(!AZBindingSame(request.binding,m_binding) || server<=0 ||
          (request.action!="Observe" && request.action!="Live" && request.action!="Pause" && request.action!="Resume" &&
           request.action!="configuration" && request.action!="clock_extension" && request.action!="baseline" && request.action!="adopt" && request.action!="release" &&
-          request.action!="import_migration" && request.action!="commit_migration"))
+          request.action!="import_migration" && request.action!="commit_migration" &&
+          request.action!="clock_lease_policy" && request.action!="clock_recovery"))
          return AZFail(error,"panel_request","bound supported local action required");
       m_staged=request; m_staged.confirmed=false; m_staged.confirmed_server=server; m_staged.expires_server=server+60;
       m_pending=true; m_preview=request.action;
@@ -53,6 +59,8 @@ public:
       if(request.action=="release") m_preview+=" consent="+request.consent_id+"; server SL/TP retained";
       if(request.action=="import_migration") m_preview+=" staged Observe handoff only; journal commit follows on Confirm; no Live";
       if(request.action=="commit_migration") m_preview+=" imported_observe only; journal commit then migration.commit.json; no Live";
+      if(request.action=="clock_lease_policy") m_preview+=" policy="+request.lease_policy.id+" config="+request.lease_policy.config_id+"/"+request.lease_policy.config_version+" generation="+IntegerToString(request.lease_policy.generation)+" offset="+IntegerToString(request.lease_policy.offset_seconds)+" lease600/renew300; Observe/flat required; UNCONFIRMED until Confirm";
+      if(request.action=="clock_recovery") m_preview+=" recovery generation="+IntegerToString(request.recovery_proposal.policy.generation)+" offset="+IntegerToString(request.recovery_proposal.policy.offset_seconds)+" map="+request.recovery_proposal.policy.historical_digest+" candidate lease expires="+IntegerToString(request.recovery_proposal.candidate_lease.expires_utc)+"; Observe/flat required; UNCONFIRMED until Confirm rechecks fresh lease";
       return true;
    }
    bool Confirm(const long server,AZControlRequest &request,AZError &error)
@@ -72,6 +80,8 @@ public:
       if(!AZStateCodeAZBinding(io,request.binding) || !io.Text(request.action)) return AZFail(error,"panel_file","typed action header required");
       bool ok=false;
       if(request.action=="configuration" || request.action=="clock_extension") ok=AZStateCodeAZLocalConfiguration(io,request.configuration);
+      else if(request.action=="clock_lease_policy") ok=AZOperatingCodeAZClockLeasePolicy(io,request.lease_policy);
+      else if(request.action=="clock_recovery") ok=AZOperatingCodeAZClockRecoveryProposal(io,request.recovery_proposal);
       else if(request.action=="baseline") ok=AZStateCodeAZDailyEvidence(io,request.baseline);
       else if(request.action=="adopt") ok=AZStateCodeAZManualConsent(io,request.consent);
       else if(request.action=="release") ok=io.Text(request.consent_id);

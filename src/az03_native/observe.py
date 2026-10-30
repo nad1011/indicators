@@ -133,6 +133,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from az03_native.service_contracts import (
     CALENDAR_URL,
     _map_time,
+    certify_operating_coverage,
     parse_calendar,
     validate_clock_against_map,
 )
@@ -626,6 +627,19 @@ def evaluate_clock(clock_input, *, now_server=None, now_utc=None):
         )
     except (ValueError, TypeError, KeyError) as error:
         return _result("failed", [str(error)], {})
+
+
+def evaluate_operating_coverage(coverage, evidence):
+    """Task 2 Task C evidence gate: operating coverage certification.
+
+    Delegates to the shared lease-v1/proof-head gate. Historical
+    ``az03-clock-v1`` evidence never certifies operating coverage, and
+    operating evidence never renews an expired clock proof or economics
+    window: those expiries are still denied by ``evaluate_clock`` and by
+    the native economics validity check, not by this gate.
+    """
+    accepted, reasons = certify_operating_coverage(coverage, evidence)
+    return _result("passed" if accepted else "failed", reasons, {})
 
 
 def evaluate_calendar(calendar_input, *, now_utc):

@@ -8,6 +8,25 @@
 #include "ServiceDeliveryCases.mqh"
 #include "ServiceRuntimeCases.mqh"
 #include "ServiceOptionalDeliveryCases.mqh"
+void AZOperatingServiceCases()
+{
+   AZError error; AZBinding b; b.server="fixture"; b.login="1"; b.symbol="NAS100"; b.magic="9713";
+   AZServiceSnapshot base; base.binding=b; base.id="svc-base"; base.clock_status="ready"; base.clock_source_id="cloudflare_trace+google_generate_204"; base.clock_source_version="az03-clock-v1"; base.sequence=7; base.config_id="cfg-1"; base.config_version="v1";
+   AZServiceSnapshot snap=base;
+   snap.service_instance="svc-1"; snap.consumer_instance="ea-1"; snap.challenge_nonce="n-1"; snap.produced_uptime_msc=500000; snap.pair_uptime_msc=500000;
+   snap.lease.binding=b; snap.lease.id="lease-1";
+   snap.coverage.binding=b; snap.coverage.sequence=1;
+   snap.proof_head.binding=b; snap.proof_head.last_sequence=4;
+   CAZBinaryIO wio; uchar bytes[];
+   bool encoded=AZServiceCodeV2(wio,snap) && wio.Bytes(bytes);
+   CAZBinaryIO rio; rio.Decode(bytes); AZServiceSnapshot decoded;
+   bool roundtrip=encoded && AZServiceCodeV2(rio,decoded) && rio.End();
+   AZAssert(roundtrip && decoded.service_instance=="svc-1" && decoded.consumer_instance=="ea-1" && decoded.challenge_nonce=="n-1" && decoded.produced_uptime_msc==500000 && decoded.pair_uptime_msc==500000 && decoded.lease.id=="lease-1" && decoded.coverage.sequence==1 && decoded.proof_head.last_sequence==4,"operating_service_v2_roundtrip");
+   string digest_any="",digest_v2="",digest_v1="";
+   AZAssert(AZServiceDigestAny(snap,digest_any) && AZServiceDigestV2(snap,digest_v2) && digest_any==digest_v2,"operating_service_digest_dispatch_v2");
+   AZAssert(AZServiceDigest(base,digest_v1) && digest_any!=digest_v1,"operating_service_digest_differs_from_v1");
+   AZAssert(!AZServiceHasOperating(base) && AZServiceHasOperating(snap),"operating_service_has_operating_flag");
+}
 string AZServiceCases()
 {
    CAZFakeTransport fake; AZHttpReply reply; AZError error;
@@ -72,6 +91,7 @@ string AZServiceCases()
    AZAssert(!AZServiceDecodeResponse(response,"",decoded,error) && decoded.body=="","oversize_rejected_without_truncation");
    ArrayResize(response,1048576);
    AZAssert(AZServiceDecodeResponse(response,"",decoded,error) && StringLen(decoded.body)==1048576,"one_mib_accepted_exactly");
+   AZOperatingServiceCases();
    string delivery_cases=AZServiceDeliveryCases();
    string runtime_cases=AZServiceRuntimeCases();
    string optional_cases=AZOptionalDeliveryCases();

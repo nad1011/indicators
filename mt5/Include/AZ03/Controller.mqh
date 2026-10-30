@@ -18,6 +18,11 @@ private:
    CAZServiceInputs m_local_service; CAZServiceInputs *m_services; AZServiceSnapshot m_service;
    CAZTelemetry m_telemetry; CAZObserveWriter m_observe; CAZBrokerSessionsDriver m_broker_driver; CAZPanel m_panel; AZHealth m_health;
    AZActivationCapability m_activation; AZReadiness m_ready; AZAccountSnapshot m_account;
+   // Operating clock: checkpoint from the journal trailer (never from
+   // AZState), presence flag, and the process-local runtime. The runtime
+   // is never restored: an EA restart starts with no authority and a new
+   // challenge, and a service restart needs a new marker/pair.
+   AZOperatingClockCheckpoint m_operating; bool m_operating_present; CAZClockRuntime m_clock_runtime;
    AZEvent m_status_events[]; string m_root,m_build,m_reference; long m_last_drive,m_last_service;
    bool m_initialized,m_busy,m_poisoned,m_feed_ready,m_trade_dirty,m_status_changed;
    bool m_native_configured,m_runtime_ready,m_waiting_account;
@@ -47,7 +52,11 @@ private:
    {
       event.binding=m_state.value.envelope.binding; event.name=name; event.id=id; event.reason=reason;
       event.ticket=""; event.proof_basis=basis; event.time_basis="broker"; event.utc=""; event.server_msc=m_account.server_epoch*1000;
-      long utc=0; AZError ignored; if(AZServiceClock(m_service,m_state.value.controls.configuration,m_account.server_epoch,ignored) && MappedNow(utc,ignored))
+      long utc=0; AZError ignored; bool utc_ok=false;
+      if(AZServiceHasOperating(m_service))
+      { long utc_msc=0; if(m_account.quote_ready && m_clock_runtime.Now(m_service.lease,m_account.quote,utc_msc,ignored)) { utc=utc_msc/1000; utc_ok=true; } }
+      else utc_ok=AZServiceClock(m_service,m_state.value.controls.configuration,m_account.server_epoch,ignored) && MappedNow(utc,ignored);
+      if(utc_ok)
       { event.time_basis="utc"; AZUTCText(utc,event.utc,ignored); }
    }
    void Status(const string name,const string capability,const string status,const string reason,const string recovery)
@@ -128,6 +137,16 @@ private:
          if(ArraySize(c.economics)==0 || !m_strategy.Init(c.economics[0].spec,c.clock,error)) return false;
          AZState next=m_state.value; m_feed.Checkpoint(next); if(!m_strategy.Save(next,error) || !Commit(next,error)) return false;
       }
+      if(m_operating_present)
+      {
+         if(!m_feed.SetOperatingView(m_operating.lineages,error) || !m_strategy.SetOperatingView(m_operating.lineages,error) ||
+            !m_telemetry.SetOperatingView(m_operating.lineages,error) || !m_observe.SetOperatingLineages(m_operating.lineages,error) ||
+            !m_broker_driver.SetOperatingLineages(m_operating.lineages,error)) return false;
+         m_observe.SetClockRuntime(GetPointer(m_clock_runtime));
+         m_broker_driver.SetClockRuntime(GetPointer(m_clock_runtime));
+         m_observe.SetOperatingCheckpoint(m_operating);
+         m_broker_driver.SetOperatingCheckpoint(m_operating);
+      }
       m_executor.SetBEPolicy(c.be_policy); m_runtime_ready=true; return true;
    }
    bool EffectiveLive()
@@ -191,7 +210,9 @@ private:
       }
       // Automatic baseline persistence may advance the authoritative sequence.
       if(StringLen(r.reconciliation.id)>0) r.reconciliation.state_sequence=m_state.value.journal.sequence;
-      m_ready=r; bool ready=AZPrepareReadiness(m_account,m_state.value,m_ready,error);
+      m_ready=r; bool ready;
+      if(m_operating_present) ready=AZPrepareReadinessOperating(m_account,m_state.value,m_operating.lineages,m_ready,error);
+      else ready=AZPrepareReadiness(m_account,m_state.value,m_ready,error);
       m_executor.SetReadiness(m_ready,m_state.value.controls.configuration.anchor.from_server); m_bot.SetReadiness(m_ready); m_manual.SetReadiness(m_ready);
       m_health.effective_mode=EffectiveLive() ? "Live" : "Observe"; m_health.release_ready=EffectiveLive();
       return ready;
@@ -314,8 +335,10 @@ private:
       if(!m_state.value.controls.configuration.confirmed) { Status("configuration","entry_and_management","waiting","configuration_missing","review and confirm local evidence in MT5"); return FlushStatus(error); }
       if(!m_runtime_ready && !ConfigureRuntime(error)) return false;
       long utc=0; if(!MappedNow(utc,error)) { Status("clock","entry_and_management","blocked",error.code,"supply explicit historical mapping evidence; never infer offset"); return FlushStatus(error); }
-      AZError live_clock; bool clock_ready=AZServiceClock(m_service,m_state.value.controls.configuration,a.server_epoch,live_clock);
-      Status("clock","entry_and_management",clock_ready ? "ready" : "waiting",clock_ready ? m_service.clock_proof_id : live_clock.code,"refresh independent acquisition against exact confirmed map; never infer offset");
+      AZError live_clock; bool clock_ready;
+      if(AZServiceHasOperating(m_service)) clock_ready=m_operating_present && m_account.quote_ready && AZServiceClock(m_service,m_state.value.controls.configuration,m_operating,m_clock_runtime,m_account.quote,live_clock);
+      else clock_ready=AZServiceClock(m_service,m_state.value.controls.configuration,a.server_epoch,live_clock);
+      Status("clock","entry_and_management",clock_ready ? "ready" : "waiting",clock_ready ? (AZServiceHasOperating(m_service) ? m_service.lease.id : m_service.clock_proof_id) : live_clock.code,"refresh independent acquisition against exact confirmed map; never infer offset");
       if(m_state.value.controller.startup_server==0) { AZState next=m_state.value; next.controller.startup_server=a.server_epoch; if(!Commit(next,error)) return false; }
       CaptureFeed(error); if(m_poisoned) return false;
       for(int work=0;work<8 && ArraySize(m_state.value.controller.pending_m5)>0;work++) if(!Step(error)) { m_poisoned=true; return false; }
@@ -358,6 +381,15 @@ public:
       string path=m_journal.Path();
       if(FileIsExist(path,FILE_COMMON)) { if(!m_journal.Load(m_state.value,error)) return false; m_journal.Stamp(m_state.value); }
       else { m_state.value.envelope.binding=binding; m_state.value.id="native-runtime"; if(!m_journal.Create(m_state.value,error)) return false; }
+      m_operating_present=false;
+      if(m_journal.TrailerPresent())
+      { uchar trailer[]; if(!m_journal.Trailer(trailer)) return AZFail(error,"operating_trailer_read","journal trailer unreadable");
+        bool trailer_present=false; if(!AZOperatingTrailerDecode(trailer,m_operating,trailer_present,error) || !trailer_present) return AZFail(error,"operating_trailer_partial","journal trailer must decode as a present operating trailer"); m_operating_present=true; }
+      if(!m_clock_runtime.Init(binding,m_owner.Generation(),error)) return false;
+      // Publish the fresh EA challenge before any frame can be accepted:
+      // the service echoes it only in frames from a pair begun after it.
+      AZClockChallenge challenge; if(!m_clock_runtime.Challenge(challenge,error)) return false;
+      if(!AZPublishClockChallenge(m_owner.Directory(),challenge,error)) return false;
       m_broker=broker==NULL ? GetPointer(m_native_broker) : broker;
       m_native_configured=false; m_runtime_ready=false; m_waiting_account=false;
       if(!Bootstrap(error)) { if(error.code!="broker_disconnected") return false; m_waiting_account=true; }
@@ -407,6 +439,10 @@ public:
          m_account.server_epoch<request.confirmed_server || m_account.server_epoch>request.expires_server || request.expires_server!=request.confirmed_server+60)
          return AZFail(error,"control_unconfirmed_or_expired","current owned bound native confirmation required");
       AZState next=m_state.value;
+      // Operating clock: policy/recovery branches stage a checkpoint
+      // below; it is adopted only after the tail journal commit
+      // succeeds, so a rejected proposal leaves durable state exact.
+      bool operating_commit=false; AZOperatingClockCheckpoint operating_staged;
       // Task 14: migration flags. The generic tail below commits `next`;
       // only after that commit succeeds are checkpoint/receipt files
       // written, so a failed commit never publishes migration proof.
@@ -426,8 +462,86 @@ public:
       }
       else if(request.action=="Live" || request.action=="Observe") next.controls.requested_mode=request.action;
       else if(request.action=="Pause" || request.action=="Resume") next.controls.pause_entries=request.action=="Pause";
+      else if(request.action=="clock_lease_policy")
+      {
+         // Same Observe/full-flat/resolved guard as clock_extension for
+         // an initial or changed offset. Same-offset refresh with
+         // exposure never routes through this action (runtime path).
+         if(!next.strategy.configured || !next.controls.configuration.confirmed || next.controls.requested_mode!="Observe" ||
+            !AZSnapshotValid(m_account,error) || ArraySize(m_account.positions)>0 || ArraySize(m_account.orders)>0 || ArraySize(next.positions)>0)
+            return AZFail(error,"clock_lease_policy_guard","policy authorization requires Observe, flat account and resolved amendments");
+         if(!AZManagementExecutionResolved(m_state.value,error)) return false;
+         AZClockLeasePolicy policy=request.lease_policy;
+         if(policy.build_hash!=m_build || policy.reference_hash!=m_reference)
+            return AZFail(error,"clock_lease_policy_build","policy must identify this exact bound build/reference");
+         if(!AZClockPolicyAuthorizable(policy,next.controls.configuration,m_operating,m_operating_present,true,error)) return false;
+         AZOperatingClockCheckpoint staged;
+         if(m_operating_present) staged=m_operating;
+         else { staged.last_server=m_account.server_epoch; long utc=0; if(!MappedNow(utc,error)) return false; staged.last_utc=utc; staged.accepted_service_sequence=m_state.value.controller.service_sequence; }
+         staged.policy=policy; staged.policy.confirmed=true;
+         uchar trailer[]; if(!AZOperatingTrailerEncode(staged,trailer,error)) return false;
+         if(!m_journal.SetOperatingTrailer(trailer,error)) return false;
+         operating_commit=true; operating_staged=staged;
+      }
+      else if(request.action=="clock_recovery")
+      {
+         // I3 recovery, EXPLICIT Confirm sequence (F-C2). The runtime
+         // anchor is installed ONLY by Timer accepting an operating
+         // frame (CAZClockRuntime.Accept, echoing the EA challenge the
+         // service read from clock-challenge.bin). Timer then runs the
+         // runtime-taking AZServiceClock against that frame; if that
+         // validation rejects the frame, Timer discards the frame
+         // (m_service emptied) but the anchor installed by Accept
+         // PERSISTS. Confirm below therefore does NOT silently rely on
+         // that side effect: it first checks, explicitly, that the
+         // runtime is anchored and that its service instance, challenge
+         // consumer/nonce and pair uptime match the staged lease
+         // exactly, and only then calls Now against the current bound
+         // quote. A file cannot confirm itself, and a pending order
+         // remains a blocker. Sequence: Panel Stage/Confirm (60 s
+         // window) -> Apply guards -> StageWithCheckpoint builds the
+         // candidate from the trailer checkpoint -> explicit anchor
+         // check -> Now rechecks freshness and the lease window ->
+         // expiry recheck -> journal commit plus trailer adoption.
+         AZClockRecoveryProposal proposal=request.recovery_proposal;
+         if(proposal.policy.confirmed)
+            return AZFail(error,"clock_recovery_self_confirm","a file cannot confirm a recovery policy");
+         if(!next.strategy.configured || !next.controls.configuration.confirmed || next.controls.requested_mode!="Observe" ||
+            !AZSnapshotValid(m_account,error) || ArraySize(m_account.positions)>0 || ArraySize(m_account.orders)>0 || ArraySize(next.positions)>0)
+            return AZFail(error,"clock_recovery_guard","recovery requires Observe, flat account and resolved amendments");
+         if(!AZManagementExecutionResolved(m_state.value,error)) return false;
+         CAZFileProofStore store; if(!store.Configure(m_owner.Directory(),error)) return false;
+         AZOperatingClockCheckpoint base; if(m_operating_present) base=m_operating;
+         AZState candidate; AZOperatingClockCheckpoint staged;
+         if(!AZClockRecoveryStageWithCheckpoint(m_state.value,base,proposal,store,m_clock_runtime,candidate,staged,error)) return false;
+         if(!m_account.quote_ready)
+            return AZFail(error,"operating_service_runtime","fresh bound quote required for recovery Confirm");
+         // Explicit anchor precondition: the staged lease must be the
+         // lease of the pair that anchored this runtime. Now would
+         // refuse a mismatch anyway, but Confirm must name the
+         // precondition instead of depending on Timer's anchor side
+         // effect without checking it. This check is spec-consistent
+         // (it restates Now's own lease-match rules) and changes no
+         // accepted outcome: a lease that passes it still faces Now.
+         if(!m_clock_runtime.Anchored() || m_clock_runtime.ServiceInstance()!=staged.lease.service_instance ||
+            m_clock_runtime.ConsumerInstance()!=staged.lease.consumer_instance ||
+            m_clock_runtime.ChallengeNonce()!=staged.lease.challenge_nonce ||
+            m_clock_runtime.PairUptime()!=staged.lease.pair_uptime_msc)
+            return AZFail(error,"operating_runtime_unanchored","recovery Confirm requires an anchored runtime whose service, challenge and pair match the staged lease");
+         long utc_msc=0; if(!m_clock_runtime.Now(staged.lease,m_account.quote,utc_msc,error)) return false;
+         if(utc_msc<staged.lease.observed_utc*1000 || utc_msc>=staged.lease.expires_utc*1000)
+            return AZFail(error,"operating_lease_expired","candidate lease expired before Confirm");
+         next=candidate;
+         uchar trailer[]; if(!AZOperatingTrailerEncode(staged,trailer,error)) return false;
+         if(!m_journal.SetOperatingTrailer(trailer,error)) return false;
+         operating_commit=true; operating_staged=staged;
+      }
       else if(request.action=="configuration" || request.action=="clock_extension")
       {
+         // Bare clock_extension with operating history refuses: the
+         // explicit Review/Confirm clock_recovery path is required.
+         if(request.action=="clock_extension" && m_operating_present)
+            return AZFail(error,"clock_recovery_required","operating history requires explicit clock_recovery, not clock_extension");
          AZLocalConfiguration c=request.configuration; datetime mapped=0; string digest;
          if(!AZBindingSame(c.binding,request.binding) || StringLen(c.id)==0 || StringLen(c.version)==0 || StringLen(c.source_id)==0 ||
             c.build_hash!=m_build || c.reference_hash!=m_reference || !AZBindingSame(c.clock.envelope.binding,request.binding) ||
@@ -493,6 +607,9 @@ public:
       else return AZFail(error,"control_action","unsupported local action");
       AZEvent event; Event(event,"blocked","control-"+request.action+"-"+IntegerToString(next.journal.sequence+1),"native confirmed "+request.action+"; release permission remains independent");
       if(!AZQueueEvent(next,event,error) || !Commit(next,error)) return false;
+      if(operating_commit) { m_operating=operating_staged; m_operating_present=true;
+         m_observe.SetOperatingLineages(m_operating.lineages,error); m_broker_driver.SetOperatingLineages(m_operating.lineages,error);
+         m_observe.SetOperatingCheckpoint(m_operating); m_broker_driver.SetOperatingCheckpoint(m_operating); }
       // Task 14: publish migration proof only after the journal commit.
       // The checkpoint file is the exact checkpoint bytes of the committed
       // state; the receipt keeps the ORIGINAL commit identity forever.
@@ -518,19 +635,37 @@ public:
       if(now-m_last_service>=1000)
       {
          m_last_service=now; AZServiceSnapshot staged; AZError service;
-         if(m_services.Load(staged,service))
+         if(m_services.LoadOperating(staged,service))
          {
             AZControllerCheckpoint accepted=m_state.value.controller; AZLocalConfiguration config=m_state.value.controls.configuration;
-            string digest; bool encoded=AZServiceDigest(staged,digest);
+            string digest; bool encoded=AZServiceDigestAny(staged,digest);
             bool scope=config.confirmed && accepted.service_config_id==config.id && accepted.service_config_version==config.version;
             bool reused=staged.sequence==accepted.service_sequence && digest!=accepted.service_digest;
             if(!scope || !encoded || !AZBindingSame(staged.binding,m_state.value.envelope.binding) || StringLen(staged.id)==0 || staged.sequence<=0 || staged.sequence<accepted.service_sequence || reused || staged.produced_server<=0 || staged.produced_server>m_account.server_epoch || staged.expires_server<=staged.produced_server)
             { AZServiceSnapshot empty; m_service=empty; Status("service","calendar","blocked","service_binding_sequence_or_time","repair bound committed service evidence"); }
             else
             {
-               if(staged.sequence>accepted.service_sequence)
-               { AZState next=m_state.value; next.controller.service_sequence=staged.sequence; next.controller.service_digest=digest; if(!Commit(next,error)) return false; }
-               m_service=staged; Status("service","calendar","ready",staged.id,"independent service refresh");
+               // Operating frames additionally require the bound process
+               // marker, a runtime Accept echoing the current challenge,
+               // and the runtime-taking service-clock validation against
+               // the current bound quote. Any failure blocks adoption; the
+               // previous service snapshot is discarded, never reused.
+               bool operating_blocked=false; string operating_reason="";
+               if(AZServiceHasOperating(staged))
+               {
+                  AZClockProcessMarker marker; AZError op_error;
+                  if(!m_operating_present) { operating_blocked=true; operating_reason="operating_checkpoint_absent"; }
+                  else if(!AZReadClockProcessMarker(m_owner.Directory(),marker,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
+                  else if(!m_clock_runtime.Accept(staged,marker,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
+                  else if(!m_account.quote_ready || !AZServiceClock(staged,config,m_operating,m_clock_runtime,m_account.quote,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
+                  if(operating_blocked) { AZServiceSnapshot empty; m_service=empty; Status("service","calendar","blocked",operating_reason,"repair bound committed service evidence"); }
+               }
+               if(!operating_blocked)
+               {
+                  if(staged.sequence>accepted.service_sequence)
+                  { AZState next=m_state.value; next.controller.service_sequence=staged.sequence; next.controller.service_digest=digest; if(!Commit(next,error)) return false; }
+                  m_service=staged; Status("service","calendar","ready",staged.id,"independent service refresh");
+               }
             }
          }
          else Status("service","calendar","waiting",service.code,"start independent native service; Tick never loads it");

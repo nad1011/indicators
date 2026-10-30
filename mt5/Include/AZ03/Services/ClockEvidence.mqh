@@ -3,6 +3,7 @@
 #include "../Types.mqh"
 #include "../StateCodec.mqh"
 #include "../Clock.mqh"
+#include "../OperatingClock.mqh"
 #include "Calendar.mqh"
 #include "Transport.mqh"
 // S3 clock evidence — FROZEN semantics (see the S3 wire-contract freeze).
@@ -194,4 +195,97 @@ bool AZValidateClockAgainstMap(const AZClockSample &samples[],const AZClockMap &
 }
 bool AZClockEvidenceExpired(const AZClockEvidence &evidence,const long now_msc) { return !evidence.verified || now_msc>evidence.expires_msc; }
 bool AZClockEvidenceExpiredServer(const AZClockEvidence &evidence,const long now_server) { return !evidence.verified || evidence.expires_server<=0 || now_server>=evidence.expires_server; }
+// Operating lease acquisition (az03-clock-lease-v1), mirroring the Python
+// validate_lease mirror. The caller supplies exactly two samples (one per
+// source, each already status/cache/duration-checked by
+// AZClockSampleFromReply and re-checked here), the bound broker quote
+// immediately before the first request and immediately after the last
+// request, and the pair's normalized observed_utc (minimum reference UTC;
+// it must sit within 2 s of each reference, so a wrong normalization
+// cannot smuggle a distant observation). No caller-supplied now is
+// accepted: expiry is observed_utc + 600, half-open. Exactly one candidate
+// offset from {7200, 10800} must fit both references and both bracketing
+// quotes within 2 s, and it must equal the authorized policy offset.
+// Acquisition validates structure; live use additionally requires a
+// confirmed policy through AZClockLeaseValidate.
+#define AZ03_CLOCK_LEASE_SOURCE_ID "cloudflare_trace+google_generate_204"
+#define AZ03_CLOCK_LEASE_SOURCE_VERSION "az03-clock-lease-v1"
+bool AZClockLeaseAcquire(const AZClockSample &samples[],const AZQuote &before_quote,const AZQuote &after_quote,const AZClockLeasePolicy &policy,const AZClockMap &historical,const AZBinding &binding,const string service_instance,const string consumer_instance,const string challenge_nonce,const long pair_uptime_msc,const long observed_utc,const long sequence,const string previous_digest,AZClockLease &lease,AZError &error)
+{
+   AZClockLease out; lease=out;
+   if(!AZClockLeasePolicyValid(policy,error)) return false;
+   if(ArraySize(samples)!=2) return AZFail(error,"operating_clock_source","two independent clock references required");
+   bool cloudflare=false,google=false; long low_mid=0,high_mid=0; bool have=false;
+   long min_server=0,max_server=0; bool have_server=false;
+   for(int i=0;i<ArraySize(samples);i++)
+   {
+      if(samples[i].source!="cloudflare_trace" && samples[i].source!="google_generate_204")
+         return AZFail(error,"operating_clock_source","unknown clock reference source refused");
+      if(samples[i].source=="cloudflare_trace") cloudflare=true;
+      if(samples[i].source=="google_generate_204") google=true;
+      if(samples[i].cached) return AZFail(error,"operating_clock_cached","cached clock evidence is refused");
+      if(samples[i].duration_msc<0 || samples[i].duration_msc>3000) return AZFail(error,"operating_clock_slow","clock sample duration exceeds 3 seconds");
+      if(samples[i].server_epoch<=0 || samples[i].reference_utc<=0) return AZFail(error,"operating_clock_empty","clock sample requires broker and reference epochs");
+      long midpoint=(samples[i].server_epoch*1000+samples[i].reference_utc*1000)/2;
+      if(!have) { low_mid=midpoint; high_mid=midpoint; have=true; } else { low_mid=MathMin(low_mid,midpoint); high_mid=MathMax(high_mid,midpoint); }
+      if(!have_server) { min_server=samples[i].server_epoch; max_server=samples[i].server_epoch; have_server=true; }
+      else { min_server=MathMin(min_server,samples[i].server_epoch); max_server=MathMax(max_server,samples[i].server_epoch); }
+   }
+   if(!cloudflare || !google) return AZFail(error,"operating_clock_source","two independent clock references required");
+   if(high_mid-low_mid>2000) return AZFail(error,"operating_clock_skew","local/reference midpoint difference exceeds 2 seconds");
+   if(observed_utc<=0) return AZFail(error,"operating_clock_empty","normalized observed UTC required");
+   for(int i=0;i<ArraySize(samples);i++)
+   {
+      long diff=samples[i].reference_utc-observed_utc; if(diff<0) diff=-diff;
+      if(diff>2) return AZFail(error,"operating_clock_skew","observed UTC must sit within 2 seconds of each reference");
+      datetime mapped=0; AZError map_error;
+      if(!AZMapTime(samples[i].server_epoch,historical,mapped,map_error)) { error=map_error; return false; }
+      long mdiff=(long)mapped-samples[i].reference_utc; if(mdiff<0) mdiff=-mdiff;
+      if(mdiff>2) return AZFail(error,"operating_clock_skew","mapped broker time disagrees with UTC reference by more than 2 seconds");
+   }
+   if(before_quote.bid<=0 || before_quote.ask<before_quote.bid || after_quote.bid<=0 || after_quote.ask<after_quote.bid ||
+      before_quote.server_epoch<=0 || after_quote.server_epoch<=0)
+      return AZFail(error,"operating_quote","bound bracketing quotes required");
+   if(before_quote.server_epoch>min_server || after_quote.server_epoch<max_server)
+      return AZFail(error,"operating_quote_bracket","bracketing quotes must surround the sample pair");
+   int fitting=0,fit_offset=0;
+   int candidates[2]={7200,10800};
+   for(int c=0;c<2;c++)
+   {
+      bool ok=true;
+      for(int i=0;i<ArraySize(samples);i++)
+      {
+         long d=(samples[i].server_epoch-candidates[c])-samples[i].reference_utc; if(d<0) d=-d;
+         if(d>2) ok=false;
+      }
+      long db=before_quote.server_epoch-(observed_utc+candidates[c]); if(db<0) db=-db;
+      long da=after_quote.server_epoch-(observed_utc+candidates[c]); if(da<0) da=-da;
+      if(db>2 || da>2) ok=false;
+      if(ok) { fitting++; fit_offset=candidates[c]; }
+   }
+   if(fitting!=1 || fit_offset!=policy.offset_seconds)
+      return AZFail(error,"operating_offset_ambiguous_or_unauthorized","exactly one candidate offset must fit and equal the authorized policy offset");
+   string map_digest; if(!AZClockMapDigest(historical,map_digest,error) || map_digest!=policy.historical_digest)
+      return AZFail(error,"operating_policy_map_digest","policy must bind the exact historical map digest");
+   if(!AZBindingSame(binding,policy.binding) || StringLen(service_instance)==0 || StringLen(consumer_instance)==0 ||
+      StringLen(challenge_nonce)==0 || sequence<1 || pair_uptime_msc<0)
+      return AZFail(error,"operating_lease_identity","lease identity, challenge and pair uptime required");
+   out.binding=binding; out.id="az03-clock-lease-"+IntegerToString(observed_utc)+"-"+policy.id;
+   out.policy_id=policy.id; out.historical_digest=policy.historical_digest;
+   out.source_id=AZ03_CLOCK_LEASE_SOURCE_ID; out.source_version=AZ03_CLOCK_LEASE_SOURCE_VERSION;
+   out.previous_digest=previous_digest; out.service_instance=service_instance; out.consumer_instance=consumer_instance;
+   out.challenge_nonce=challenge_nonce; out.policy_generation=policy.generation; out.sequence=sequence;
+   out.observed_server=max_server; out.observed_utc=observed_utc;
+   out.expires_server=max_server+600; out.expires_utc=observed_utc+600; out.pair_uptime_msc=pair_uptime_msc;
+   out.offset_seconds=policy.offset_seconds;
+   for(int i=0;i<ArraySize(samples);i++)
+   {
+      string text=samples[i].source+"|"+IntegerToString(samples[i].server_epoch)+"|"+IntegerToString(samples[i].reference_utc)+"|"+IntegerToString(samples[i].duration_msc);
+      string digest; if(!AZOperatingTextDigest(text,digest)) return AZFail(error,"operating_encode","sample digest failed");
+      if(samples[i].source=="cloudflare_trace") out.cloudflare_sample_digest=digest; else out.google_sample_digest=digest;
+   }
+   string quote_text=IntegerToString(before_quote.server_epoch)+"|"+IntegerToString(after_quote.server_epoch);
+   if(!AZOperatingTextDigest(quote_text,out.quote_sample_digest)) return AZFail(error,"operating_encode","quote digest failed");
+   lease=out; return true;
+}
 #endif

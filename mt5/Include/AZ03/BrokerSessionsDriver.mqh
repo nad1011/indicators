@@ -130,6 +130,11 @@ private:
    CAZMutableState *m_state; CAZOwnership *m_owner; CAZBrokerSessionsWriter m_writer;
    CAZObserveFile m_native; CAZObserveFile *m_file;
    string m_build,m_reference,m_binding,m_config_id,m_config_version,m_migration,m_directory,m_diagnostics;
+   // Operating clock (Controller only): runtime pointer (no ownership
+   // change), retained lineages and checkpoint copy. Gate refuses
+   // operating frames outright when any is absent.
+   CAZClockRuntime *m_clock_runtime; AZClockLineage m_lineages[]; bool m_lineages_set;
+   AZOperatingClockCheckpoint m_checkpoint; bool m_checkpoint_set;
    long m_active_day,m_active_weekday,m_discarded_day; string m_active_date;
    bool m_configured,m_ready,m_failed,m_suspended,m_writer_configured,m_writer_recovered;
    string BindingJson(const AZBinding &b)
@@ -219,7 +224,22 @@ private:
          StringLen(state.migration.source_home)==0)
          return AZFail(error,"broker_driver_migration_provenance","complete migration source/artifact/reference provenance required");
       datetime utc=0;
-      if(!AZServiceClock(service,c,account.server_epoch,error) || !AZMapTime(account.server_epoch,c.clock,utc,error) ||
+      // Operating frames require the bound runtime, lineages and
+      // checkpoint and validate through the runtime-taking overload
+      // plus the effective view; absent runtime/lineages, refuse
+      // fail-closed (never fall back to historical). Historical
+      // frames keep the old path byte-for-byte.
+      if(AZServiceHasOperating(service))
+      {
+         if(CheckPointer(m_clock_runtime)==POINTER_INVALID || !m_lineages_set || !m_checkpoint_set)
+            return AZFail(error,"broker_driver_operating_unbound","operating service requires bound runtime, lineages and checkpoint");
+         AZClockMap effective;
+         if(!AZOperatingView(c.clock,m_lineages,effective,error)) return false;
+         if(!account.quote_ready || !AZServiceClock(service,c,m_checkpoint,m_clock_runtime,account.quote,error) || !AZMapTime(account.server_epoch,effective,utc,error) ||
+            service.produced_server<=0 || service.produced_server>account.server_epoch || account.server_epoch>=service.expires_server)
+            return AZFail(error,"broker_driver_clock","current bound native operating service clock required; never infer local time");
+      }
+      else if(!AZServiceClock(service,c,account.server_epoch,error) || !AZMapTime(account.server_epoch,c.clock,utc,error) ||
          service.produced_server<=0 || service.produced_server>account.server_epoch || account.server_epoch>=service.expires_server)
          return AZFail(error,"broker_driver_clock","current bound native service clock required; never infer local time");
       if(!MigrationIdentity(error)) return false;
@@ -291,7 +311,17 @@ private:
       m_active_day=0; m_active_weekday=0; m_active_date=""; return true;
    }
 public:
-   CAZBrokerSessionsDriver() { m_state=NULL; m_owner=NULL; m_file=NULL; m_active_day=0; m_active_weekday=0; m_discarded_day=0; m_configured=false; m_ready=false; m_failed=false; m_suspended=false; m_writer_configured=false; m_writer_recovered=false; }
+   CAZBrokerSessionsDriver() { m_state=NULL; m_owner=NULL; m_file=NULL; m_active_day=0; m_active_weekday=0; m_discarded_day=0; m_configured=false; m_ready=false; m_failed=false; m_suspended=false; m_writer_configured=false; m_writer_recovered=false; m_clock_runtime=NULL; m_lineages_set=false; m_checkpoint_set=false; }
+   // Operating wiring (Controller only; pointer ownership unchanged).
+   void SetClockRuntime(CAZClockRuntime *runtime) { m_clock_runtime=runtime; }
+   void SetOperatingCheckpoint(const AZOperatingClockCheckpoint &checkpoint) { m_checkpoint=checkpoint; m_checkpoint_set=true; }
+   bool SetOperatingLineages(const AZClockLineage &lineages[],AZError &error)
+   {
+      if(CheckPointer(m_state)==POINTER_INVALID) return AZFail(error,"broker_driver_unbound","operating lineages require bound state");
+      AZClockMap effective; if(!AZOperatingView(m_state.value.controls.configuration.clock,lineages,effective,error)) return false;
+      int n=ArraySize(lineages); ArrayResize(m_lineages,n); for(int i=0;i<n;i++) m_lineages[i]=lineages[i];
+      m_lineages_set=true; return true;
+   }
    bool Configure(CAZMutableState *state,CAZOwnership *owner,const string build,const string reference,AZError &error,CAZObserveFile *file=NULL)
    {
       if(m_configured || CheckPointer(state)==POINTER_INVALID || CheckPointer(owner)==POINTER_INVALID || !owner.Held() || !AZObserveHash(build) || !AZObserveHash(reference))

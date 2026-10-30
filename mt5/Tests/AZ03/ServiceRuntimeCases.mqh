@@ -60,6 +60,114 @@ string AZRuntimeCalendarJson()
       "{\"title\":\"Low\",\"country\":\"USD\",\"date\":\"2026-01-06T10:00:00+07:00\",\"impact\":\"Low\",\"forecast\":\"\",\"previous\":\"\"},"+
       "{\"title\":\"EUR\",\"country\":\"EUR\",\"date\":\"2026-01-07T09:00:00+07:00\",\"impact\":\"Medium\",\"forecast\":\"\",\"previous\":\"\"}]";
 }
+string AZOperatingRuntimeHex(const string digit)
+{ string out=""; for(int i=0;i<64;i++) out+=digit; return out; }
+void AZOperatingServiceRuntimeCases()
+{
+   AZError error; AZBinding b; b.server="fixture"; b.login="1"; b.symbol="NAS100"; b.magic="9713";
+   AZClockMap map; map.envelope.binding=b; map.id="fixture-clock"; map.map_version="v1"; map.verified=true; map.evidence_id.present=true; map.evidence_id.value="fixture-evidence";
+   map.offset_seconds=10800; map.server_from=1699996400; map.server_until=1700003600;
+   ArrayResize(map.rows,2);
+   map.rows[0].server_from=1699996400; map.rows[0].server_until=1700000000; map.rows[0].utc_from=1699985600; map.rows[0].utc_until=1699989200; map.rows[0].offset_seconds=10800; map.rows[0].provenance="broker"; map.rows[0].version="v1";
+   map.rows[1].server_from=1700000000; map.rows[1].server_until=1700003600; map.rows[1].utc_from=1699989200; map.rows[1].utc_until=1699992800; map.rows[1].offset_seconds=10800; map.rows[1].provenance="broker"; map.rows[1].version="v1";
+   string map_digest=""; AZClockMapDigest(map,map_digest,error);
+   AZClockLeasePolicy policy; policy.binding=b; policy.id="policy-1"; policy.config_id="cfg-1"; policy.config_version="v1";
+   policy.build_hash=AZOperatingRuntimeHex("a"); policy.reference_hash=AZOperatingRuntimeHex("b"); policy.historical_digest=map_digest;
+   policy.generation=1; policy.offset_seconds=10800; policy.max_lease_seconds=600; policy.renew_seconds=300; policy.max_observation_gap_msc=3000; policy.confirmed=true;
+   AZLocalConfiguration configuration; configuration.binding=b; configuration.id="cfg-1"; configuration.version="v1"; configuration.clock=map; configuration.confirmed=true;
+   AZOperatingClockCheckpoint checkpoint; checkpoint.policy=policy; checkpoint.accepted_service_sequence=7;
+   CAZClockRuntime runtime; runtime.SetUptimeForTest(500000); runtime.Init(b,1,error);
+   AZServiceSnapshot frame; frame.binding=b; frame.service_instance="svc-1"; frame.consumer_instance=runtime.ConsumerInstance(); frame.challenge_nonce=runtime.ChallengeNonce();
+   frame.produced_uptime_msc=500000; frame.pair_uptime_msc=500000; frame.proof_head.last_sequence=1; frame.proof_head.last_digest=AZOperatingRuntimeHex("a");
+   AZClockProcessMarker marker; marker.binding=b; marker.service_instance="svc-1"; marker.started_uptime_msc=499000;
+   runtime.Accept(frame,marker,error);
+   AZServiceSnapshot service; service.binding=b; service.id="svc-op"; service.clock_status="ready"; service.clock_source_id="cloudflare_trace+google_generate_204"; service.clock_source_version="az03-clock-lease-v1"; service.sequence=7; service.config_id="cfg-1"; service.config_version="v1";
+   service.service_instance="svc-1"; service.consumer_instance=runtime.ConsumerInstance(); service.challenge_nonce=runtime.ChallengeNonce();
+   service.produced_uptime_msc=500000; service.pair_uptime_msc=500000;
+   service.lease.binding=b; service.lease.id="az03-clock-lease-1699989200-policy-1"; service.lease.policy_id="policy-1"; service.lease.historical_digest=map_digest;
+   service.lease.source_id="cloudflare_trace+google_generate_204"; service.lease.source_version="az03-clock-lease-v1";
+   service.lease.service_instance="svc-1"; service.lease.consumer_instance=runtime.ConsumerInstance(); service.lease.challenge_nonce=runtime.ChallengeNonce();
+   service.lease.policy_generation=1; service.lease.sequence=1; service.lease.observed_server=1700000001; service.lease.observed_utc=1699989200;
+   service.lease.expires_server=1700000601; service.lease.expires_utc=1699989800; service.lease.pair_uptime_msc=500000; service.lease.offset_seconds=10800;
+   service.coverage.binding=b; service.coverage.historical_digest=map_digest; service.coverage.policy_generation=1; service.coverage.sequence=0;
+   AZQuote quote; quote.envelope.binding=b; quote.server_epoch=1700000001; quote.bid=100; quote.ask=100.01;
+   AZAssert(AZServiceClock(service,configuration,checkpoint,runtime,quote,error),"operating_service_runtime_valid_frame");
+   CAZClockRuntime unanchored; unanchored.SetUptimeForTest(500000); unanchored.Init(b,1,error);
+   AZAssert(!AZServiceClock(service,configuration,checkpoint,unanchored,quote,error),"operating_service_runtime_unanchored_refused");
+   AZServiceSnapshot low_seq=service; low_seq.sequence=6;
+   AZAssert(!AZServiceClock(low_seq,configuration,checkpoint,runtime,quote,error),"operating_service_runtime_sequence_floor_refused");
+   AZQuote stale=quote; stale.server_epoch=1699990000;
+   AZAssert(!AZServiceClock(service,configuration,checkpoint,runtime,stale,error),"operating_service_runtime_stale_quote_refused");
+   AZServiceSnapshot v1source=service; v1source.clock_source_version="az03-clock-v1";
+   AZAssert(!AZServiceClock(v1source,configuration,checkpoint,runtime,quote,error),"operating_service_runtime_v1_source_refused");
+}
+bool AZRuntimeWriteClockPolicy(const string home,const AZClockLeasePolicy &policy)
+{
+   CAZBinaryIO io; uchar payload[]; AZClockLeasePolicy copy=policy;
+   if(!AZOperatingCodeAZClockLeasePolicy(io,copy) || !io.Bytes(payload)) return false;
+   return AZRuntimeWriteCommitted(home+"clock-policy.bin","az03-clock-policy-v1",payload);
+}
+AZQuote AZOperatingLoopQuote(const AZBinding &b,const long server)
+{ AZQuote q; q.envelope.binding=b; q.server_epoch=server; q.bid=100; q.ask=100.01; return q; }
+bool AZOperatingLoopProvision(CAZServiceProducer &producer,const string magic,AZError &error)
+{
+   if(!producer.Configure(magic,error)) return false;
+   if(!AZServiceWrite(producer.home+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic="+magic+"\nconfig_id=cfg-v1\nconfig_version=1\n")) return false;
+   if(!AZRuntimeWriteClockMap(producer.home,producer.binding,1767672000)) return false;
+   uchar map_payload[]; AZClockMap clockmap; string map_digest="";
+   if(!AZReadCommittedBinary(producer.home+"clockmap.bin","az03-clockmap-v1",map_payload,error)) return false;
+   CAZBinaryIO mio; mio.Decode(map_payload);
+   if(!AZStateCodeAZClockMap(mio,clockmap) || !mio.End() || !AZClockMapDigest(clockmap,map_digest,error)) return false;
+   AZClockLeasePolicy policy; policy.binding=producer.binding; policy.id="policy-1"; policy.config_id="cfg-v1"; policy.config_version="1";
+   policy.build_hash=AZOperatingRuntimeHex("a"); policy.reference_hash=AZOperatingRuntimeHex("b"); policy.historical_digest=map_digest;
+   policy.generation=1; policy.offset_seconds=10800; policy.max_lease_seconds=600; policy.renew_seconds=300; policy.max_observation_gap_msc=3000; policy.confirmed=true;
+   if(!AZRuntimeWriteClockPolicy(producer.home,policy)) return false;
+   AZClockChallenge challenge; challenge.binding=producer.binding; challenge.owner_generation=1; challenge.consumer_instance="ea-test"; challenge.nonce="nonce-test"; challenge.issued_uptime_msc=1000;
+   return AZPublishClockChallenge(producer.home,challenge,error);
+}
+// Task 2 FIX native Loop operating Step cases (UNCOMPILED on Linux;
+// Windows gate pending). Straight-line AZAssert calls only. The fake
+// transport's scripted Date header is changed between Steps (as the
+// existing fair-cycle cases do) so each sample's reference matches its
+// server epoch at the provisioned 10800 offset. Delivery stays disabled
+// throughout: no Outbox/Telegram involvement in any assertion here.
+void AZOperatingLoopCases()
+{
+   AZError error; const long t0=1767672000, utc0=1767661200;
+   CAZServiceProducer producer;
+   AZAssert(AZOperatingLoopProvision(producer,"9817",error),"operating_loop_provisioned");
+   CAZRuntimeTransport fake; CAZServiceLoop loop;
+   AZAssert(loop.Configure(AZ_DELIVERY_DISABLED,GetPointer(fake),GetPointer(fake),GetPointer(fake),NULL,NULL,NULL,producer.home,producer.binding,error),"operating_loop_configured");
+   AZServiceSnapshot snap; int requests;
+   fake.scripted_status=200; fake.scripted_body="{}"; fake.scripted_error=""; fake.scripted_headers="Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n";
+   loop.SetBoundQuote(AZOperatingLoopQuote(producer.binding,t0)); requests=fake.requests;
+   AZAssert(loop.Step((datetime)t0,snap,error) && fake.requests==requests+1 && loop.LastAction()=="clock" && StringLen(snap.service_instance)==0 && !FileIsExist(producer.home+"clock-proof-head.bin",FILE_COMMON),"operating_loop_first_sample_no_frame");
+   fake.scripted_headers="Date: Tue, 06 Jan 2026 01:00:01 GMT\r\n";
+   loop.SetBoundQuote(AZOperatingLoopQuote(producer.binding,t0+1)); requests=fake.requests;
+   AZAssert(loop.Step((datetime)(t0+1),snap,error) && fake.requests==requests+1 && loop.LastAction()=="clock" && snap.service_instance==loop.ServiceInstance() && snap.lease.id=="az03-clock-lease-"+IntegerToString(utc0)+"-policy-1" && ArraySize(snap.coverage.rows)==1 && snap.proof_head.last_sequence==6 && loop.OperatingLeaseValid(),"operating_loop_pair_publishes_frame");
+   AZAssert(FileIsExist(producer.home+"clock-proof/"+snap.proof_head.last_batch_name,FILE_COMMON) && FileIsExist(producer.home+"clock-proof-head.bin",FILE_COMMON),"operating_loop_proof_flushed_before_publication");
+   fake.scripted_body=AZRuntimeCalendarJson(); fake.scripted_headers="";
+   AZAssert(loop.Step((datetime)(t0+2),snap,error) && loop.LastAction()=="calendar" && snap.calendar_status=="ready" && snap.service_instance==loop.ServiceInstance() && ArraySize(snap.coverage.rows)==1,"operating_loop_calendar_keeps_frame");
+   requests=fake.requests;
+   AZAssert(loop.Step((datetime)(t0+3),snap,error) && fake.requests==requests && loop.LastAction()=="idle","operating_loop_no_early_renewal");
+   fake.scripted_body="{}"; fake.scripted_headers="Date: Tue, 06 Jan 2026 01:05:01 GMT\r\n";
+   AZQuote bad=AZOperatingLoopQuote(producer.binding,t0+301); bad.bid=0; bad.ask=0; loop.SetBoundQuote(bad);
+   AZAssert(loop.Step((datetime)(t0+301),snap,error) && loop.LastAction()=="clock","operating_loop_retry_first_sample");
+   fake.scripted_headers="Date: Tue, 06 Jan 2026 01:05:02 GMT\r\n"; loop.SetBoundQuote(bad);
+   AZAssert(loop.Step((datetime)(t0+302),snap,error) && loop.LastAction()=="clock" && snap.lease.expires_server==t0+601 && ArraySize(snap.coverage.rows)==1 && snap.proof_head.last_sequence==6,"operating_loop_failed_renewal_keeps_expiry");
+   fake.scripted_headers="Date: Tue, 06 Jan 2026 01:06:02 GMT\r\n"; loop.SetBoundQuote(AZOperatingLoopQuote(producer.binding,t0+362));
+   AZAssert(loop.Step((datetime)(t0+362),snap,error) && loop.LastAction()=="clock","operating_loop_retry_second_pair_first");
+   fake.scripted_headers="Date: Tue, 06 Jan 2026 01:06:03 GMT\r\n"; loop.SetBoundQuote(AZOperatingLoopQuote(producer.binding,t0+363));
+   AZAssert(loop.Step((datetime)(t0+363),snap,error) && loop.LastAction()=="clock" && ArraySize(snap.coverage.rows)==2 && snap.lease.sequence==2 && snap.lease.expires_server==t0+963 && snap.proof_head.last_sequence==12,"operating_loop_retry_renews");
+   CAZServiceProducer producer2;
+   AZAssert(AZOperatingLoopProvision(producer2,"9818",error),"operating_loop_failure_provisioned");
+   CAZServiceLoop loop2;
+   AZAssert(loop2.Configure(AZ_DELIVERY_DISABLED,GetPointer(fake),GetPointer(fake),GetPointer(fake),NULL,NULL,NULL,producer2.home,producer2.binding,error),"operating_loop_failure_configured");
+   fake.scripted_body="{}"; fake.scripted_headers="Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n";
+   AZAssert(loop2.Step((datetime)t0,snap,error) && loop2.LastAction()=="clock","operating_loop_failure_first_sample");
+   fake.scripted_headers="Date: Tue, 06 Jan 2026 01:00:01 GMT\r\n";
+   AZAssert(loop2.Step((datetime)(t0+1),snap,error) && loop2.LastAction()=="clock" && snap.clock_status=="ready" && StringLen(snap.service_instance)==0 && !loop2.OperatingLeaseValid(),"operating_loop_no_quote_no_frame");
+}
 string AZServiceRuntimeCases()
 {
    AZError error; AZHttpReply reply; AZCalendar calendar;
@@ -350,6 +458,8 @@ string AZServiceRuntimeCases()
    // both refused by ParseConfig, and the last-good config is kept.
    AZAssert(AZServiceWrite(producer.home+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9814\nconfig_id=cfg v2\nconfig_version=2\n") && !loop.ReloadConfig(error) && loop.ConfigId()=="cfg-v2","runtime_loop_config_id_space_refused");
    AZAssert(AZServiceWrite(producer.home+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9814\nconfig_id=cfg-v2\nconfig_version=2"+ShortToString(127)+"\n") && !loop.ReloadConfig(error) && loop.ConfigVersion()=="2","runtime_loop_config_version_del_refused");
+   AZOperatingServiceRuntimeCases();
+   AZOperatingLoopCases();
    return "\"s3_runtime\":{\"calendar\":true,\"clock\":true,\"loop\":true,\"fair\":true}";
 }
 #endif

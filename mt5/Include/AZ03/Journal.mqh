@@ -1,6 +1,7 @@
 #ifndef AZ03_JOURNAL_MQH
 #define AZ03_JOURNAL_MQH
 #include "StateCodec.mqh"
+#include "OperatingClock.mqh"
 #include "Ownership.mqh"
 #include "Regions.mqh"
 #include "Feed.mqh"
@@ -110,6 +111,11 @@ class CAZJournal
 private:
    string m_name; AZBinding m_binding; CAZOwnership *m_owner; CAZJournalFile m_native; CAZJournalFile *m_file;
    long m_sequence,m_generation; ulong m_size,m_tail_start; string m_digest; bool m_loaded,m_poisoned;
+   // Operating-clock trailer: staged for the next commit only (cleared
+   // after a successful commit), and the trailer of the last loaded
+   // record. Legacy payloads (no magic) load exactly as before.
+   uchar m_pending_trailer[]; bool m_pending_trailer_set;
+   uchar m_trailer[]; bool m_trailer_present;
 public:
    CAZJournal() { m_owner=NULL; m_file=GetPointer(m_native); m_sequence=0; m_generation=0; m_size=0; m_tail_start=0; m_loaded=false; m_poisoned=false; }
    ~CAZJournal() { Close(); }
@@ -124,6 +130,15 @@ public:
       error.code=""; error.message=""; return true;
    }
    string Path() { return m_name; }
+   bool SetOperatingTrailer(const uchar &trailer[],AZError &error)
+   {
+      AZOperatingClockCheckpoint checkpoint; bool present=false;
+      if(!AZOperatingTrailerDecode(trailer,checkpoint,present,error) || !present) return AZFail(error,"operating_trailer_partial","staged trailer must decode as a present operating trailer");
+      ArrayResize(m_pending_trailer,ArraySize(trailer)); ArrayCopy(m_pending_trailer,trailer,0,0,ArraySize(trailer));
+      m_pending_trailer_set=true; return true;
+   }
+   bool TrailerPresent() { return m_trailer_present; }
+   bool Trailer(uchar &trailer[]) { ArrayResize(trailer,ArraySize(m_trailer)); ArrayCopy(trailer,m_trailer,0,0,ArraySize(m_trailer)); return m_trailer_present; }
    void Close() { if(CheckPointer(m_file)!=POINTER_INVALID) m_file.Close(); m_loaded=false; }
    long Sequence() { return m_sequence; }
    // Task 14: SHA256 hex of the last committed journal payload. The Panel
@@ -142,6 +157,7 @@ public:
       int handle=FileOpen(m_name,FILE_BIN|FILE_COMMON|FILE_READ|FILE_SHARE_READ|FILE_SHARE_WRITE);
       if(handle==INVALID_HANDLE) { m_file.Close(); return AZFail(error,"journal_read","cannot read held journal"); }
       long sequence=0,prior_generation=0; ulong tail_start=0,size=FileSize(handle); string last_digest=""; bool ok=true; AZState latest;
+      uchar last_trailer[]; bool last_trailer_present=false;
       while(FileTell(handle)<FileSize(handle) && ok)
       {
          ulong record_start=FileTell(handle);
@@ -155,10 +171,17 @@ public:
          if(FileReadArray(handle,payload,0,n)!=(uint)n) { ok=false; break; }
          string actual; long marker=FileReadLong(handle),committed=FileReadLong(handle);
          if(marker!=0x415A3033434F4D31 || committed!=next || !AZBinaryDigest(payload,actual) || actual!=digest) { ok=false; break; }
-         CAZBinaryIO io; io.Decode(payload); AZState candidate;
+         // Operating trailer: split before the exact-End check, which
+         // applies to the legacy state part only. A present-but-invalid
+         // trailer refuses the record; absence is legacy behaviour.
+         uchar legacy[]; bool trailer_present=false; uchar trailer_bytes[]; AZError split_error;
+         if(!AZOperatingTrailerSplit(payload,legacy,trailer_bytes,trailer_present,split_error)) { error=split_error; ok=false; break; }
+         CAZBinaryIO io; io.Decode(legacy); AZState candidate;
          if(!AZStateCodeAZState(io,candidate) || !io.End() || candidate.journal.sequence!=next ||
             candidate.journal.owner_generation!=generation || !AZJournalStateValid(candidate,m_binding,error)) { ok=false; break; }
          latest=candidate; sequence=next; prior_generation=generation; tail_start=record_start; last_digest=digest;
+         last_trailer_present=trailer_present;
+         ArrayResize(last_trailer,ArraySize(trailer_bytes)); ArrayCopy(last_trailer,trailer_bytes,0,0,ArraySize(trailer_bytes));
       }
       FileClose(handle);
       if(!ok || sequence==0)
@@ -167,6 +190,9 @@ public:
       // append chain, including the last commit marker, has been verified.
       state=latest; m_sequence=sequence; m_loaded=true; m_poisoned=false;
       m_size=size; m_tail_start=tail_start; m_digest=last_digest; m_generation=prior_generation;
+      m_trailer_present=last_trailer_present;
+      ArrayResize(m_trailer,ArraySize(last_trailer)); ArrayCopy(m_trailer,last_trailer,0,0,ArraySize(last_trailer));
+      m_pending_trailer_set=false; ArrayResize(m_pending_trailer,0);
       error.code=""; error.message=""; return true;
    }
    bool Create(AZState &state,AZError &error)
@@ -194,6 +220,17 @@ public:
       CAZBinaryIO io; if(!AZStateCodeAZState(io,snapshot)) return AZFail(error,"journal_encode","full state encoding failed");
       uchar payload[]; string digest;
       if(!io.Bytes(payload) || !AZBinaryDigest(payload,digest)) return AZFail(error,"journal_hash","snapshot digest failed");
+      // A staged operating trailer rides exactly one commit: it is
+      // appended after the legacy state bytes (the record digest covers
+      // the whole payload), then cleared whether or not this commit
+      // succeeds, so a retry cannot silently re-attach stale authority.
+      if(m_pending_trailer_set)
+      {
+         int old=ArraySize(payload); ArrayResize(payload,old+ArraySize(m_pending_trailer));
+         ArrayCopy(payload,m_pending_trailer,old,0,ArraySize(m_pending_trailer));
+         if(!AZBinaryDigest(payload,digest)) return AZFail(error,"journal_hash","snapshot digest failed");
+         m_pending_trailer_set=false; ArrayResize(m_pending_trailer,0);
+      }
       CAZBinaryIO head; long tag=0x415A30334A4E4C31,next=m_sequence+1,generation=m_owner.Generation(); int size=ArraySize(payload);
       head.Long(tag); head.Long(next); head.Long(generation); head.Int(size);
       uchar header[],hashbytes[]; head.Bytes(header); StringToCharArray(digest,hashbytes,0,64,CP_UTF8);

@@ -245,6 +245,81 @@ string AZBrokerSessionsDriverCases()
       AZAssert(StringFind(raw,"\"tick_first_server\":"+IntegerToString(tuesday+3600))>=0 && StringFind(raw,"\"tick_last_server\":"+IntegerToString(tuesday+3600))>=0,"broker_driver_actual_quote_time_preserved");
       journal.Close(); owner.Release(error);
    }
+   // Fixture H (ROUND13 Task 3, G3 native boundaries, Python-mirror-only
+   // in ROUND8): exact-15s vs 16s quote age, exact active-day-start
+   // quote, a fresh pre-day quote excluded from the active day, and a
+   // next-day quote counted for its own day, not the day it rolls over
+   // from. Pump samples only; NoteTick day refusals already exist in
+   // Fixture A. All quote epochs increase, so no writer backward-tick
+   // refusal can mask a counting verdict.
+   {
+      CAZExecutionBroker broker; CAZMutableState shared; AZSetup setup; AZReadiness ready;
+      AZBrokerDriverFixture(broker,shared,setup,ready,"9787"); CAZOwnership owner; CAZJournal journal;
+      AZAssert(AZControllerOpen(owner,journal,shared,error),"g3_boundary_fixture_owned");
+      AZAssert(AZWriteMigrationReceipt(owner.Directory(),shared.value,az_controller_build,journal.Digest(),error),"g3_boundary_fixture_receipt");
+      AZServiceSnapshot service; AZBrokerDriverService(service,shared.value.envelope.binding);
+      AZBrokerDriverAt(service,broker.account,monday); CAZObserveWriter observe;
+      AZAssert(observe.Configure(GetPointer(shared),GetPointer(owner),az_controller_build,az_controller_reference,error) && observe.Pump(service,broker.account,error),"g3_boundary_observe_started");
+      CAZBrokerSessionsDriver driver;
+      AZAssert(driver.Configure(GetPointer(shared),GetPointer(owner),az_controller_build,az_controller_reference,error),"g3_boundary_configured");
+      // Pre-day fresh quote: server tuesday+5, quote monday+86399
+      // (6 s old, AZQuoteValid-passing) lies before the active day, so
+      // Tuesday begins with zero ticks.
+      AZBrokerDriverAt(service,broker.account,tuesday+5);
+      broker.account.quote.server_epoch=monday+86399; broker.account.quote.id="g3-pre-day-fresh";
+      AZAssert(driver.Pump(service,broker.account,error) && driver.ActiveDay()==tuesday,"g3_pre_day_fresh_quote_uncounted");
+      // Exact active-day start: server tuesday+10, quote exactly tuesday.
+      AZBrokerDriverAt(service,broker.account,tuesday+10);
+      broker.account.quote.server_epoch=tuesday; broker.account.quote.id="g3-day-start";
+      AZAssert(driver.Pump(service,broker.account,error),"g3_exact_day_start_quote_counted");
+      // Exact 15 s: server tuesday+3615, quote tuesday+3600 (age 15).
+      AZBrokerDriverAt(service,broker.account,tuesday+3615);
+      broker.account.quote.server_epoch=tuesday+3600; broker.account.quote.id="g3-fifteen-second-quote";
+      AZAssert(driver.Pump(service,broker.account,error),"g3_exact_fifteen_second_quote_counted");
+      // 16 s: server tuesday+3631, quote tuesday+3615 (age 16) ignored.
+      AZBrokerDriverAt(service,broker.account,tuesday+3631);
+      broker.account.quote.server_epoch=tuesday+3615; broker.account.quote.id="g3-sixteen-second-quote";
+      AZAssert(driver.Pump(service,broker.account,error),"g3_sixteen_second_quote_ignored");
+      // Rollover with a next-day quote: server wednesday+5, quote
+      // exactly wednesday (5 s old) finalizes Tuesday WITHOUT it and
+      // counts it for Wednesday instead.
+      AZBrokerDriverAt(service,broker.account,wednesday+5);
+      broker.account.quote.server_epoch=wednesday; broker.account.quote.id="g3-next-day-start";
+      AZAssert(driver.Pump(service,broker.account,error) && driver.Sequence()==1 && driver.ActiveDay()==wednesday,"g3_rollover_excludes_next_day_quote_from_prior_day");
+      AZBrokerDriverAt(service,broker.account,thursday+3600);
+      AZAssert(driver.Pump(service,broker.account,error) && driver.Sequence()==2,"g3_wednesday_finalized");
+      string raw; CAZObserveFile file;
+      AZAssert(file.Read(driver.Directory()+"records.jsonl",raw) && StringFind(raw,"\"tick_count\":2")>=0 && StringFind(raw,"\"tick_first_server\":"+IntegerToString(tuesday))>=0 && StringFind(raw,"\"tick_last_server\":"+IntegerToString(tuesday+3600))>=0,"g3_tuesday_ticks_exact_boundaries_only");
+      AZAssert(StringFind(raw,"\"tick_count\":1")>=0 && StringFind(raw,"\"tick_first_server\":"+IntegerToString(wednesday))>=0,"g3_wednesday_quote_counted_for_wednesday_only");
+      journal.Close(); owner.Release(error);
+   }
+   // Fixture I (ROUND13 Task 3, G3 rollover): a day that rolls over
+   // with quote_ready=false finalizes with 0 ticks, and the prior
+   // day's ticks do not carry into it. (Fixture G already shows a
+   // zero-tick rollover from an unquoted begin; this fixture proves
+   // the no-carry-over direction from a day that DID count a tick.)
+   {
+      CAZExecutionBroker broker; CAZMutableState shared; AZSetup setup; AZReadiness ready;
+      AZBrokerDriverFixture(broker,shared,setup,ready,"9788"); CAZOwnership owner; CAZJournal journal;
+      AZAssert(AZControllerOpen(owner,journal,shared,error),"g3_unready_fixture_owned");
+      AZAssert(AZWriteMigrationReceipt(owner.Directory(),shared.value,az_controller_build,journal.Digest(),error),"g3_unready_fixture_receipt");
+      AZServiceSnapshot service; AZBrokerDriverService(service,shared.value.envelope.binding);
+      AZBrokerDriverAt(service,broker.account,monday); CAZObserveWriter observe;
+      AZAssert(observe.Configure(GetPointer(shared),GetPointer(owner),az_controller_build,az_controller_reference,error) && observe.Pump(service,broker.account,error),"g3_unready_observe_started");
+      CAZBrokerSessionsDriver driver;
+      AZAssert(driver.Configure(GetPointer(shared),GetPointer(owner),az_controller_build,az_controller_reference,error),"g3_unready_configured");
+      AZBrokerDriverAt(service,broker.account,monday+3600);
+      AZAssert(driver.Pump(service,broker.account,error) && driver.ActiveDay()==monday,"g3_unready_monday_begins_with_quote");
+      AZBrokerDriverAt(service,broker.account,tuesday+3600); broker.account.quote_ready=false;
+      AZAssert(driver.Pump(service,broker.account,error) && driver.Sequence()==1 && driver.ActiveDay()==tuesday,"g3_unready_rollover_finalizes_monday");
+      AZBrokerDriverAt(service,broker.account,wednesday+3600); broker.account.quote_ready=false;
+      AZAssert(driver.Pump(service,broker.account,error) && driver.Sequence()==2 && driver.ActiveDay()==wednesday,"g3_unready_day_finalizes_zero_ticks");
+      string raw; CAZObserveFile file; string part="";
+      AZAssert(file.Read(driver.Directory()+"records.jsonl",raw) && StringFind(raw,"\"tick_count\":1")>=0,"g3_monday_tick_preserved");
+      int pos=StringFind(raw,"\"day_start_server\":"+IntegerToString(tuesday)); if(pos>=0) part=StringSubstr(raw,pos);
+      AZAssert(pos>=0 && StringFind(part,"\"tick_count\":0")>=0 && StringFind(part,"\"tick_first_server\":null")>=0 && StringFind(part,"\"tick_last_server\":null")>=0,"g3_unready_day_zero_ticks_no_carryover");
+      journal.Close(); owner.Release(error);
+   }
    return "\"broker_sessions_driver\":{\"synthetic_fixture\":true,\"retained\":\"broker-sessions-driver-fixture\",\"passed\":"+(az_failures==before ? "true" : "false")+"}";
 }
 #endif

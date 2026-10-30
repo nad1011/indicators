@@ -17,6 +17,13 @@ import pytest
 from az03_native import broker_driver as bd
 from az03_native import broker_sessions as bs
 from az03_native.observe import _canonical, _digest
+from az03_native.service_contracts import (
+    CLOCK_LEASE_SOURCE_VERSION,
+    CLOCK_SOURCE_ID,
+    ClockRuntime,
+    lease_policy,
+    service_clock_operating,
+)
 
 BUILD = "a" * 64
 REFERENCE = "b" * 64
@@ -1076,3 +1083,90 @@ def test_both_bundles_driver_tamper_or_missing_refused_with_writer_valid(tmp_pat
     write_sessions(driver, two_trading_days())
     evidence["broker_sessions_driver_artifacts"] = artifacts(driver)
     assert validate_broker_sessions_artifacts(evidence)
+
+
+# --- Task 2 Task C operating-coverage evidence (driver shape) ---
+
+def _driver_operating_service(version):
+    coverage = {"rows": [{"server_from": 1700000000, "server_until": 1700000001}],
+                "row_proof_records": [2]}
+    head = {"last_sequence": 4, "last_digest": "a" * 64}
+    return {"clock_source_version": version, "coverage": coverage, "proof_head": head}
+
+
+def test_operating_service_gate_requires_lease_v1():
+    assert bd.operating_service_accepted(_driver_operating_service("az03-clock-v1")) is False
+    assert bd.operating_service_accepted(
+        _driver_operating_service(CLOCK_LEASE_SOURCE_VERSION)) is True
+
+
+def _operating_runtime_setup():
+    binding = {"server": "fixture", "login": "1", "symbol": "NAS100", "magic": "9713"}
+    now = [500000]
+    runtime = ClockRuntime(monotonic=lambda: now[0])
+    challenge = runtime.init(binding, 1)
+    frame = {"service_instance": "svc-1",
+             "consumer_instance": challenge["consumer_instance"],
+             "challenge_nonce": challenge["nonce"],
+             "produced_uptime_msc": 500000, "pair_uptime_msc": 500000,
+             "proof_head": {"last_sequence": 1, "last_digest": "a" * 64}}
+    marker = {"binding": dict(binding), "service_instance": "svc-1",
+              "started_uptime_msc": 499000}
+    runtime.accept(frame, marker)
+    policy = lease_policy(binding=binding, policy_id="policy-1", config_id="cfg-1",
+                          config_version="v1", build_hash="a" * 64,
+                          reference_hash="b" * 64, historical_digest="c" * 64,
+                          generation=1, offset_seconds=10800, confirmed=True)
+    lease = {"binding": dict(binding), "id": "az03-clock-lease-1699989200-policy-1",
+             "policy_id": "policy-1", "historical_digest": "c" * 64,
+             "source_id": CLOCK_SOURCE_ID, "source_version": CLOCK_LEASE_SOURCE_VERSION,
+             "previous_digest": "",
+             "cloudflare_sample_digest": "c" * 64, "google_sample_digest": "d" * 64,
+             "quote_sample_digest": "e" * 64,
+             "service_instance": "svc-1",
+             "consumer_instance": challenge["consumer_instance"],
+             "challenge_nonce": challenge["nonce"],
+             "policy_generation": 1, "sequence": 1,
+             "observed_server": 1700000001, "observed_utc": 1699989200,
+             "expires_server": 1700000601, "expires_utc": 1699989800,
+             "pair_uptime_msc": 500000, "offset_seconds": 10800}
+    service = {"binding": dict(binding), "config_id": "cfg-1", "config_version": "v1",
+               "clock_status": "ready", "clock_source_id": CLOCK_SOURCE_ID,
+               "clock_source_version": CLOCK_LEASE_SOURCE_VERSION, "sequence": 7,
+               "lease": lease,
+               "coverage": {"rows": [], "row_proof_records": [], "proof_chain_digests": []}}
+    configuration = {"confirmed": True, "binding": dict(binding),
+                     "id": "cfg-1", "version": "v1", "clock": {}}
+    checkpoint = {"accepted_service_sequence": 7, "policy": policy, "coverage": {}}
+    quote = {"server_epoch": 1700000001, "bid": 100, "ask": 100.01}
+    return service, configuration, checkpoint, runtime, quote, marker
+
+
+def test_service_clock_operating_accepts_lease_v1_and_refuses_old_source():
+    service, configuration, checkpoint, runtime, quote, marker = _operating_runtime_setup()
+    assert service_clock_operating(service, configuration, checkpoint, runtime, quote,
+                                   marker) == 1699989200000
+    old = dict(service)
+    old["clock_source_version"] = "az03-clock-v1"
+    with pytest.raises(ValueError, match="operating_service_source"):
+        service_clock_operating(old, configuration, checkpoint, runtime, quote, marker)
+
+
+def test_g3_native_case_count_matches_suites_json():
+    """Pin the broker_sessions registry count, including ROUND13 Task 3.
+
+    Writer cases (34) + driver cases (77 pre-Task 3 + 21 G3 fixtures
+    H/I) + 1 harness ``actual_native_version`` assert, which runs once
+    per suite binary. Straight-line asserts only in the new fixtures,
+    so the static count equals the runtime count for the additions.
+    """
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).parents[1]
+    writer = (root / "mt5/Tests/AZ03/BrokerSessionsCases.mqh").read_text()
+    driver = (root / "mt5/Tests/AZ03/BrokerSessionsDriverCases.mqh").read_text()
+    total = writer.count("AZAssert(") + driver.count("AZAssert(") + 1
+    assert total == 133
+    suites = json.loads((root / "mt5/Tests/AZ03/suites.json").read_text())
+    assert suites["broker_sessions"]["case_count"] == total
