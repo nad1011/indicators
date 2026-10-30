@@ -93,7 +93,7 @@ string AZActivationFieldName(const int index)
    if(index==15) return "review_key_id";
    return "verifier_source_sha256";
 }
-bool AZActivationGet(const string keys[],const string values[],const string key,string &value)
+bool AZActivationGet(const string &keys[],const string &values[],const string key,string &value)
 {
    for(int i=0;i<ArraySize(keys);i++) if(keys[i]==key) { value=values[i]; return true; }
    return false;
@@ -102,7 +102,7 @@ bool AZActivationValidateCapability(const string capability_text,const AZBinding
    const string expected_config_id,const string expected_config_version,
    const string expected_build_hash,const string expected_reference_hash,
    const long expected_owner_generation,const string expected_verifier_source_sha256,
-   const string revoked_key_ids[],const long now_server,
+   const string &revoked_key_ids[],const long now_server,
    AZActivationCapability &out,AZActivationEvidence &evidence,AZError &error)
 {
    if(StringLen(capability_text)==0)

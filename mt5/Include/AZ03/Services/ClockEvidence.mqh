@@ -208,8 +208,6 @@ bool AZClockEvidenceExpiredServer(const AZClockEvidence &evidence,const long now
 // quotes within 2 s, and it must equal the authorized policy offset.
 // Acquisition validates structure; live use additionally requires a
 // confirmed policy through AZClockLeaseValidate.
-#define AZ03_CLOCK_LEASE_SOURCE_ID "cloudflare_trace+google_generate_204"
-#define AZ03_CLOCK_LEASE_SOURCE_VERSION "az03-clock-lease-v1"
 bool AZClockLeaseAcquire(const AZClockSample &samples[],const AZQuote &before_quote,const AZQuote &after_quote,const AZClockLeasePolicy &policy,const AZClockMap &historical,const AZBinding &binding,const string service_instance,const string consumer_instance,const string challenge_nonce,const long pair_uptime_msc,const long observed_utc,const long sequence,const string previous_digest,AZClockLease &lease,AZError &error)
 {
    AZClockLease out; lease=out;

@@ -1,5 +1,6 @@
 #ifndef AZ03_CLOCK_MAINTENANCE_CASES_MQH
 #define AZ03_CLOCK_MAINTENANCE_CASES_MQH
+#include "Services/ClockEvidence.mqh"
 AZClockMap AZClockExtensionFixture(const AZClockMap &original)
 {
    AZClockMap map=original; int n=ArraySize(map.rows); ArrayResize(map.rows,n+1);
@@ -138,15 +139,15 @@ AZClockLease AZOperatingTestLease(const string consumer,const string nonce,const
    return lease;
 }
 string AZOperatingTestQuoteHex(const AZClockQuoteProof &q)
-{ CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockQuoteProof(io,q) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
+{ AZClockQuoteProof copy=q; CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockQuoteProof(io,copy) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
 string AZOperatingTestHttpHex(const AZClockHttpProof &h)
-{ CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockHttpProof(io,h) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
+{ AZClockHttpProof copy=h; CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockHttpProof(io,copy) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
 string AZOperatingTestLeaseProofHex(const AZClockLeaseProof &l)
-{ CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockLeaseProof(io,l) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
+{ AZClockLeaseProof copy=l; CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockLeaseProof(io,copy) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
 string AZOperatingTestStepHex(const AZClockStepProof &s)
-{ CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockStepProof(io,s) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
+{ AZClockStepProof copy=s; CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockStepProof(io,copy) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
 string AZOperatingTestCoalesceHex(const AZClockCoalesceProof &c)
-{ CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockCoalesceProof(io,c) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
+{ AZClockCoalesceProof copy=c; CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockCoalesceProof(io,copy) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
 void AZOperatingClockCases()
 {
    AZError error; AZBinding b=AZOperatingTestBinding(); AZClockMap map=AZOperatingTestMap();

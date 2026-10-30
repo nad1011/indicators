@@ -483,22 +483,6 @@ struct AZActivationCapability
    long owner_generation,expires_server; bool verified;
    AZActivationCapability() { owner_generation=0; expires_server=0; verified=false; }
 };
-struct AZServiceSnapshot
-{
-   AZBinding binding; string id,clock_status,calendar_status; long sequence,produced_server,expires_server;
-   AZClockMap clock; AZCalendarEvidence calendar;
-   string clock_proof_id,clock_source_id,clock_source_version,config_id,config_version;
-   long clock_observed_server,clock_expires_server;
-   // Operating (service-v2) append, in design order, after all v1 fields.
-   // Absent/empty on a v1 snapshot; v1 remains historical-only and can
-   // never grant operating capability.
-   string service_instance,consumer_instance,challenge_nonce;
-   long produced_uptime_msc,pair_uptime_msc;
-   AZClockLease lease;
-   AZClockCoverage coverage;
-   AZClockProofHead proof_head;
-   AZServiceSnapshot() { sequence=0; produced_server=0; expires_server=0; clock_observed_server=0; clock_expires_server=0; clock_status="absent"; calendar_status="absent"; produced_uptime_msc=0; pair_uptime_msc=0; }
-};
 struct AZControllerCheckpoint
 {
    AZBar pending_m5[],pending_h1[]; long startup_server,last_strategy_close;
@@ -571,6 +555,22 @@ struct AZClockProofHead
    string last_digest,last_batch_name,last_batch_sha256;
    long retained_record_count,retained_byte_count;
    string manifest_digest;
+};
+struct AZServiceSnapshot
+{
+   AZBinding binding; string id,clock_status,calendar_status; long sequence,produced_server,expires_server;
+   AZClockMap clock; AZCalendarEvidence calendar;
+   string clock_proof_id,clock_source_id,clock_source_version,config_id,config_version;
+   long clock_observed_server,clock_expires_server;
+   // Operating (service-v2) append, in design order, after all v1 fields.
+   // Absent/empty on a v1 snapshot; v1 remains historical-only and can
+   // never grant operating capability.
+   string service_instance,consumer_instance,challenge_nonce;
+   long produced_uptime_msc,pair_uptime_msc;
+   AZClockLease lease;
+   AZClockCoverage coverage;
+   AZClockProofHead proof_head;
+   AZServiceSnapshot() { sequence=0; produced_server=0; expires_server=0; clock_observed_server=0; clock_expires_server=0; clock_status="absent"; calendar_status="absent"; produced_uptime_msc=0; pair_uptime_msc=0; }
 };
 struct AZClockLineage
 {

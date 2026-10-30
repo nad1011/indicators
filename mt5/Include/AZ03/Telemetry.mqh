@@ -44,12 +44,6 @@ private:
    // Operating view for read-only health UTC mapping only; published
    // clock id/version stay the configuration values.
    AZClockMap m_effective; bool m_use_effective;
-   bool SetOperatingView(const AZClockLineage &lineages[],AZError &error)
-   {
-      if(CheckPointer(m_state)==POINTER_INVALID) return AZFail(error,"telemetry_unbound","operating view requires bound state");
-      AZClockMap effective; if(!AZOperatingView(m_state.value.controls.configuration.clock,lineages,effective,error)) return false;
-      m_effective=effective; m_use_effective=true; return true;
-   }
    string Marker(const long sequence,const string digest)
    { return "{\"schema\":1,\"sequence\":"+IntegerToString(sequence)+",\"sha256\":"+AZJsonString(digest)+"}"; }
    string SnapshotMarker(const long sequence,const long generation,const long publication,const string digest)
@@ -158,6 +152,12 @@ private:
          ",\"margin_headroom_usd\":"+(daily ? AZTelemetryNumber(MathMin(m_account.free_margin,conservative-MathMax(m_account.margin,margins))-loss-baseline.operational_buffer) : "null")+"}";
    }
 public:
+   bool SetOperatingView(const AZClockLineage &lineages[],AZError &error)
+   {
+      if(CheckPointer(m_state)==POINTER_INVALID) return AZFail(error,"telemetry_unbound","operating view requires bound state");
+      AZClockMap effective; if(!AZOperatingView(m_state.value.controls.configuration.clock,lineages,effective,error)) return false;
+      m_effective=effective; m_use_effective=true; return true;
+   }
    CAZTelemetry() { m_state=NULL; m_owner=NULL; m_file=GetPointer(m_native); m_stream_sequence=0; m_stream_ready=false; m_account_ready=false; m_clock_expires=0; m_publication_sequence=0; }
    bool Configure(const string root,const AZBinding &binding,CAZMutableState *state,CAZOwnership *owner,const string build,const string reference,AZError &error,CAZTelemetryFile *file=NULL)
    {

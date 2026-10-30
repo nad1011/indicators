@@ -829,7 +829,7 @@ string AZActivationFixtureText()
       "verifier_source_sha256=" + "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" + "\n";
 }
 bool AZActivationFixtureValidateExpected(const string text,const AZBinding &binding,const string config_id,
-   const string build_hash,const long generation,const string verifier,const string revoked[],
+   const string build_hash,const long generation,const string verifier,const string &revoked[],
    AZError &error,AZActivationCapability &out,AZActivationEvidence &evidence)
 {
    return AZActivationValidateCapability(text,binding,config_id,"v1",build_hash,az_controller_reference,

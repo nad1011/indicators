@@ -373,7 +373,7 @@ public:
       if(now-m_produced_uptime>3000 || now-m_pair_uptime>=600000) return AZFail(error,"operating_runtime_freshness","frame age or pair age exceeded");
       if(lease.service_instance!=m_service_instance || lease.consumer_instance!=m_consumer || lease.challenge_nonce!=m_nonce ||
          lease.pair_uptime_msc!=m_pair_uptime || lease.source_id!=AZ03_CLOCK_LEASE_SOURCE_ID || lease.source_version!=AZ03_CLOCK_LEASE_SOURCE_VERSION ||
-         lease.offset_seconds!=7200 && lease.offset_seconds!=10800 || lease.expires_utc!=lease.observed_utc+600 ||
+         (lease.offset_seconds!=7200 && lease.offset_seconds!=10800) || lease.expires_utc!=lease.observed_utc+600 ||
          lease.expires_server!=lease.observed_server+600 || lease.observed_utc<=0 || lease.observed_server<=0 || lease.sequence<1)
          return AZFail(error,"operating_runtime_lease","lease must match the anchored process and fixed 600 s span");
       long derived=lease.observed_utc*1000+(now-lease.pair_uptime_msc);
@@ -570,34 +570,35 @@ public:
    virtual bool ReadBatch(const string name,uchar &bytes[],AZError &error)=0;
    virtual bool ReadArtifact(const string sha256,uchar &bytes[],AZError &error)=0;
 };
+struct AZOperatingProofBytes { uchar bytes[]; };
 class CAZMemoryProofStore : public IAZClockProofStore
 {
 private:
-   string m_batch_names[]; uchar m_batches[][0]; string m_artifact_shas[]; uchar m_artifacts[][0];
+   string m_batch_names[]; AZOperatingProofBytes m_batches[]; string m_artifact_shas[]; AZOperatingProofBytes m_artifacts[];
 public:
    bool PutBatch(const string name,const uchar &bytes[])
    {
       int n=ArraySize(m_batch_names); ArrayResize(m_batch_names,n+1); m_batch_names[n]=name;
-      ArrayResize(m_batches,n+1); ArrayResize(m_batches[n],ArraySize(bytes)); ArrayCopy(m_batches[n],bytes,0,0,ArraySize(bytes)); return true;
+      ArrayResize(m_batches,n+1); ArrayResize(m_batches[n].bytes,ArraySize(bytes)); ArrayCopy(m_batches[n].bytes,bytes,0,0,ArraySize(bytes)); return true;
    }
    bool PutArtifact(const string sha256,const uchar &bytes[],AZError &error)
    {
       string actual; if(!AZBinaryDigest(bytes,actual) || actual!=sha256) return AZFail(error,"operating_artifact_sha","artifact content address mismatch");
       int n=ArraySize(m_artifact_shas); ArrayResize(m_artifact_shas,n+1); m_artifact_shas[n]=sha256;
-      ArrayResize(m_artifacts,n+1); ArrayResize(m_artifacts[n],ArraySize(bytes)); ArrayCopy(m_artifacts[n],bytes,0,0,ArraySize(bytes)); return true;
+      ArrayResize(m_artifacts,n+1); ArrayResize(m_artifacts[n].bytes,ArraySize(bytes)); ArrayCopy(m_artifacts[n].bytes,bytes,0,0,ArraySize(bytes)); return true;
    }
    virtual bool ReadBatch(const string name,uchar &bytes[],AZError &error)
    {
       for(int i=0;i<ArraySize(m_batch_names);i++) if(m_batch_names[i]==name)
-      { ArrayResize(bytes,ArraySize(m_batches[i])); ArrayCopy(bytes,m_batches[i],0,0,ArraySize(bytes)); return true; }
+      { ArrayResize(bytes,ArraySize(m_batches[i].bytes)); ArrayCopy(bytes,m_batches[i].bytes,0,0,ArraySize(bytes)); return true; }
       return AZFail(error,"operating_batch_missing","proof batch unavailable");
    }
    virtual bool ReadArtifact(const string sha256,uchar &bytes[],AZError &error)
    {
       for(int i=0;i<ArraySize(m_artifact_shas);i++) if(m_artifact_shas[i]==sha256)
       {
-         string actual; if(!AZBinaryDigest(m_artifacts[i],actual) || actual!=sha256) return AZFail(error,"operating_artifact_sha","artifact content address mismatch");
-         ArrayResize(bytes,ArraySize(m_artifacts[i])); ArrayCopy(bytes,m_artifacts[i],0,0,ArraySize(bytes)); return true;
+         string actual; if(!AZBinaryDigest(m_artifacts[i].bytes,actual) || actual!=sha256) return AZFail(error,"operating_artifact_sha","artifact content address mismatch");
+         ArrayResize(bytes,ArraySize(m_artifacts[i].bytes)); ArrayCopy(bytes,m_artifacts[i].bytes,0,0,ArraySize(bytes)); return true;
       }
       return AZFail(error,"operating_artifact_missing","proof artifact unavailable");
    }
@@ -609,7 +610,8 @@ bool AZOperatingWrapCommitted(const string format,const uchar &payload[],uchar &
    if(ArraySize(payload)>1048576) return AZFail(error,"operating_wrapper_size","committed payload over 1MiB");
    string digest; if(!AZBinaryDigest(payload,digest)) return AZFail(error,"operating_wrapper_checksum","payload digest failed");
    string hex; if(!AZOperatingBytesToHex(payload,hex)) return AZFail(error,"operating_wrapper_hex","payload hex failed");
-   CAZBinaryIO io; if(!io.Text(format) || !io.Int(ArraySize(payload)) || !io.Text(hex) || !io.Text(digest) || !io.Text("COMMITTED") || !io.Bytes(wrapped))
+   string tag=format,marker="COMMITTED"; int count=ArraySize(payload);
+   CAZBinaryIO io; if(!io.Text(tag) || !io.Int(count) || !io.Text(hex) || !io.Text(digest) || !io.Text(marker) || !io.Bytes(wrapped))
       return AZFail(error,"operating_wrapper_encode","committed wrapper encoding failed");
    return true;
 }
@@ -649,10 +651,11 @@ bool AZOperatingEncodeProofBatch(const AZClockProofRecord &records[],const strin
 {
    int n=ArraySize(records);
    if(n<=0 || n>256) return AZFail(error,"operating_batch_size","proof batches hold 1..256 records");
-   CAZBinaryIO io; int count=n;
-   if(!AZStateCodeAZBinding(io,records[0].binding) || !io.Long(records[0].sequence) || !io.Long(records[n-1].sequence) ||
-      !io.Text(previous_name) || !io.Text(previous_sha) || !io.Length(count,1)) return AZFail(error,"operating_encode","proof batch header encoding failed");
-   for(int i=0;i<n;i++) if(!AZOperatingCodeAZClockProofRecord(io,records[i])) return AZFail(error,"operating_encode","proof batch record encoding failed");
+   CAZBinaryIO io; int count=n; AZBinding binding=records[0].binding;
+   long first=records[0].sequence,last=records[n-1].sequence; string prior_name=previous_name,prior_sha=previous_sha;
+   if(!AZStateCodeAZBinding(io,binding) || !io.Long(first) || !io.Long(last) ||
+      !io.Text(prior_name) || !io.Text(prior_sha) || !io.Length(count,1)) return AZFail(error,"operating_encode","proof batch header encoding failed");
+   for(int i=0;i<n;i++) { AZClockProofRecord copy=records[i]; if(!AZOperatingCodeAZClockProofRecord(io,copy)) return AZFail(error,"operating_encode","proof batch record encoding failed"); }
    uchar payload[]; if(!io.Bytes(payload)) return AZFail(error,"operating_encode","proof batch bytes failed");
    if(!AZOperatingWrapCommitted(AZ03_CLOCK_PROOF_BATCH_WRAPPER,payload,wrapped,error)) return false;
    name=IntegerToString(records[0].sequence)+"-"+IntegerToString(records[n-1].sequence)+"-"+records[n-1].digest+".bin"; return true;
@@ -959,7 +962,9 @@ bool AZClockProofReplay(const AZClockProofHead &head,IAZClockProofStore &store,c
             bool used=false; for(int s=0;s<ArraySize(cp.step_records);s++) if(cov_proofs[c]==cp.step_records[s]) used=true;
             if(!used) { ArrayResize(kept,kept_count+1); kept[kept_count]=cov_rows[c]; ArrayResize(kept_proofs,kept_count+1); kept_proofs[kept_count]=cov_proofs[c]; ArrayResize(kept_digests,kept_count+1); kept_digests[kept_count]=cov_digests[c]; kept_count++; }
          }
-         cov_rows=kept; cov_proofs=kept_proofs; cov_digests=kept_digests; cov_count=kept_count;
+         ArrayResize(cov_rows,kept_count); ArrayResize(cov_proofs,kept_count); ArrayResize(cov_digests,kept_count);
+         for(int c=0;c<kept_count;c++) { cov_rows[c]=kept[c]; cov_proofs[c]=kept_proofs[c]; cov_digests[c]=kept_digests[c]; }
+         cov_count=kept_count;
          ArrayResize(cov_rows,cov_count+1); cov_rows[cov_count]=cp.row;
          ArrayResize(cov_proofs,cov_count+1); cov_proofs[cov_count]=record.sequence;
          ArrayResize(cov_digests,cov_count+1); cov_digests[cov_count]=record.digest; cov_count++;

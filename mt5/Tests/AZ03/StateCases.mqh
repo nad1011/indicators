@@ -107,7 +107,8 @@ void AZOperatingTrailerCases()
    uchar body_bytes[]; ArrayResize(body_bytes,body_len); ArrayCopy(body_bytes,payload,body_start,0,body_len);
    CAZBinaryIO bio; bio.Decode(body_bytes); string bfmt,bhex,bdigest,bmarker; int bversion=0;
    bool body_ok=bio.Text(bfmt) && bio.Int(bversion) && bio.Text(bhex) && bio.Text(bdigest) && bio.Text(bmarker) && bio.End();
-   CAZBinaryIO rebuilt; rebuilt.Text(bfmt); rebuilt.Int(2); rebuilt.Text(bhex); rebuilt.Text(bdigest); rebuilt.Text(bmarker);
+   int unknown_version=2;
+   CAZBinaryIO rebuilt; rebuilt.Text(bfmt); rebuilt.Int(unknown_version); rebuilt.Text(bhex); rebuilt.Text(bdigest); rebuilt.Text(bmarker);
    uchar rebuilt_body[]; rebuilt.Bytes(rebuilt_body);
    uchar version_payload[]; int total2=ArraySize(legacy)+ArraySize(magic_bytes)+4+ArraySize(rebuilt_body); ArrayResize(version_payload,total2);
    ArrayCopy(version_payload,legacy,0,0,ArraySize(legacy)); ArrayCopy(version_payload,magic_bytes,ArraySize(legacy),0,ArraySize(magic_bytes));
