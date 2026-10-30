@@ -1,0 +1,61 @@
+"""TEST FIXTURE: exercise CLI trust wiring, NOT production certification."""
+import contextlib
+import importlib.util
+import io
+import json
+import sys
+from datetime import UTC, datetime
+from importlib import metadata
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "src"))
+from az03_native import trust_record as tr
+from az03_native.observe import TRUSTED_REVIEW_KEYS
+
+output = root / ".tmp/round9-trust-cli-demo"
+output.mkdir(exist_ok=True)
+lock = tr.load_dependency_lock(root / "contracts/az03-verifier-dependencies.json")
+audit = tr.audit_verifier_dependencies(lock, root)
+assert audit["status"] == "passed", audit
+assert audit["details"]["third_party_imports"] == ["cryptography"]
+assert metadata.version("cryptography") == "50.0.2"
+assert not TRUSTED_REVIEW_KEYS
+record = tr.build_trust_record(root)
+recordpath = output / "UNAPPROVED-TEST-FIXTURE-trust-record.json"
+recordpath.write_text(json.dumps(record))
+assert tr.verify_trust_record(record, root)["status"] == "passed"
+inputs = []
+for name, value in [("manifest", {}), ("results", []), ("observation", {})]:
+    path = output / (name + ".json")
+    path.write_text(json.dumps(value))
+    inputs += ["--" + name, str(path)]
+spec = importlib.util.spec_from_file_location("az03_verify_cli_round9_fixture", root / "scripts/verify_az03_native_release.py")
+cli = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cli)
+# The ONLY replaced function is certify(): production cannot issue a passed
+# certificate while production pins remain empty. check_activation_inputs,
+# read_json, lock loading, executing-root check and CLI exit logic are real.
+cli.certify = lambda *args, **kwargs: {
+    "status": "passed", "live_activation_allowed": True, "review_max_age_days": None,
+}
+stream = io.StringIO()
+with contextlib.redirect_stdout(stream):
+    code = cli.main([*inputs, "--trust-record", str(recordpath), "--verifier-root", str(root),
+                     "--approved-verifier-source-sha256", record["verifier_source_sha256"]])
+response = json.loads(stream.getvalue())
+assert code == 1
+trust = response["activation_trust"]
+assert trust["status"] == "failed"
+assert any("review-age policy" in reason for reason in trust["reasons"])
+assert "trust" in trust["details"] and "dependencies" in trust["details"]
+result = dict(schema="az03-round9-windows-trust-cli-fixture-v1",
+              generated_utc=datetime.now(UTC).isoformat(), test_fixture_only=True,
+              replaced_function="certify only: injected passed certificate with None age stamp",
+              actual_production_certificate_run=False, current_trust_record_approved=False,
+              production_review_key_ids=list(TRUSTED_REVIEW_KEYS), live_enabled=False,
+              exit_code=code, activation_trust=trust,
+              verifier_source_sha256=record["verifier_source_sha256"],
+              cryptography_version=metadata.version("cryptography"), dependency_audit=audit)
+(output / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+print(json.dumps(result, indent=2))

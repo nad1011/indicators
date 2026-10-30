@@ -438,3 +438,13 @@ def test_startup_file_parser_returns_valid_object():
     parsed = m.parse_observe_startup(json.dumps(startup()).encode("utf-8"))
     assert parsed["startup_kind"] == "fresh_install_self_attach"
     assert m._validate_observe_startup(parsed, BINDING, now=NOW) == BINDING
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+def test_startup_parser_preserves_strict_nonfinite_json_refusal(value):
+    document = startup()
+    document["binding"]["operator_note"] = value
+    raw = json.dumps(document).encode("utf-8")
+    with pytest.raises(ValueError, match="nonfinite JSON") as caught:
+        m.parse_observe_startup(raw)
+    assert "Observe startup self-attach procedure" in str(caught.value)

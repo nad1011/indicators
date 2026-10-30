@@ -1415,18 +1415,13 @@ MT5 only. The installer only copies files; it never attaches.
   attestation (older than 1 hour) refuses: re-run the P5
   checks and write a fresh attestation instead of reusing
   the old file.
-- CLI wording caveat (left to the migrate-script owner,
-  NOT claimed here): until that owner wires the CLI's
-  `--observe-startup` load through
-  `migration.parse_observe_startup()`, a non-dict startup
-  file given to the CLI still refuses with the generic
-  loader message ("migration object required") — still a
-  refusal, never a proceed path, but not yet the procedure
-  message. The direct-API path enforced by `apply_observe`
-  already refuses non-dict attestations with the procedure
-  prefix and the actual type. See the Stage 5 report for
-  the deferred item; do not present the CLI message as
-  already fixed.
+- CLI wording item (f) is CLOSED: ROUND8 wired
+  `--observe-startup` through `migration.parse_observe_startup()`.
+  Non-object, malformed and duplicate-key startup JSON refuses with
+  the startup procedure message before fencing. ROUND9 also restores
+  strict rejection of nonfinite JSON constants (`NaN`/`Infinity`).
+  This corrects the deferred wording in the historical Stage 5 report;
+  parser or fence success does not prove MT5 liveness.
 - Evidence to return: the attestation file itself (exact
   fields, no others), the P5 check log excerpts showing
   each check passing, and the `confirmed_utc` timestamp.

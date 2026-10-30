@@ -1,0 +1,427 @@
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+..................................................................s..... [ 21%]
+.........................................s.s...............s.s.......... [ 24%]
+.......s......................................................s.F.FFF... [ 26%]
+........................................................................ [ 29%]
+......................................................s.s......sss...... [ 32%]
+........................................................s.s.....s.....s. [ 34%]
+........................................................................ [ 37%]
+.................................................s.s..........s......... [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 80%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+.............................................sss........................ [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+.....................                                                    [100%]
+================================== FAILURES ===================================
+_____________ test_crash_after_fence_resumes_with_durable_backup ______________
+
+book = (WindowsPath('C:/Users/HaiDan/AppData/Local/Temp/pytest-of-HaiDan/pytest-786/test_crash_after_fence_resumes0/home'), {...ne, ...}, {'id': 'explicit-test-map', 'segments': [{'utc_start': 1793001600, 'utc_end': 1793232000, 'offset': 10800}]})
+tmp_path = WindowsPath('C:/Users/HaiDan/AppData/Local/Temp/pytest-of-HaiDan/pytest-786/test_crash_after_fence_resumes0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000206A523FD20>
+
+    def test_crash_after_fence_resumes_with_durable_backup(book, tmp_path, monkeypatch):
+        home, _, _ = book
+        a = build(book, tmp_path)
+        original = (home / "config.json").read_bytes()
+        monkeypatch.setattr(m, "native_cutover_guard", _staging_guard)
+        write = m._atomic_bytes
+
+        def crash(path, raw):
+            if Path(path).name == "migration-handoff.json" and b'"staged"' in raw:
+                raise OSError("isolated crash")
+            write(path, raw)
+
+        monkeypatch.setattr(m, "_atomic_bytes", crash)
+        with pytest.raises(OSError, match="isolated crash"):
+            m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())
+        assert json.loads((home / "config.json").read_text())["execution_owner"] == "handoff_pending"
+        monkeypatch.setattr(m, "_atomic_bytes", write)
+>       handoff = m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_az03_native_migration_strict.py:298:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\az03_native\migration.py:958: in apply_observe
+    _validate_observe_startup(observe_startup, artifact_binding, now=effective_now, home=home)
+src\az03_native\migration.py:940: in _validate_observe_startup
+    _check_startup_kind_against_fenced_state(home, startup["startup_kind"])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+home = WindowsPath('C:/Users/HaiDan/AppData/Local/Temp/pytest-of-HaiDan/pytest-786/test_crash_after_fence_resumes0/home')
+startup_kind = 'fresh_install_self_attach'
+
+    def _check_startup_kind_against_fenced_state(home, startup_kind):
+        """ROUND8 Stage 2 kind-vs-fenced-state cross-check (before fencing).
+
+        The two startup kinds are NOT symmetric with respect to fence
+        state, and this check enforces exactly the asymmetry the EA
+        guide defines, no more:
+
+        * ``fresh_install_self_attach`` requires an UNFENCED home: the
+          guide's stop point is "confirm the legacy home is NOT yet
+          fenced" before the self-attach. A fresh-install attestation
+          for an already-fenced home refuses, naming the resume kind.
+        * ``running_ea_migration`` is allowed in BOTH states: it is
+          the resume kind for an interrupted fence on a fenced home,
+          and it is also the first-fence kind for an already-running
+          EA whose home has not been fenced yet (guide step 4: "for
+          an already-running EA migration (no fresh install, no
+          re-attach)"). Fence state alone cannot distinguish those
+          two running-EA cases, so refusing ``running_ea_migration``
+          on an unfenced home would break the legitimate first-fence
+          case and is deliberately NOT done. The artifact/broker
+          gates still apply to both kinds after this check.
+
+        Returns the observed fenced state. Raises ``ValueError`` with
+        the startup-procedure message on the one provable mismatch
+        (fresh kind on a fenced home).
+        """
+        fenced = _is_fenced_legacy_home(home)
+        if startup_kind == "fresh_install_self_attach" and fenced:
+>           raise ValueError(
+                "observe startup refused: no running Observe EA is established; "
+                "stop before apply-observe, complete the Observe startup "
+                f"self-attach procedure in {OBSERVE_STARTUP_PROCEDURE_REF}, and supply a fresh "
+                "--observe-startup attestation for the bound EA: a "
+                "fresh_install_self_attach attestation requires an unfenced legacy home, "
+                "but this home is already fenced (migration-handoff, migration-transaction, "
+                "migration-backups, or a handoff_pending/native config); resume an "
+                "interrupted fence only with a fresh running_ea_migration attestation, "
+                "never by deleting the handoff or halt/ledger files"
+            )
+E           ValueError: observe startup refused: no running Observe EA is established; stop before apply-observe, complete the Observe startup self-attach procedure in docs/az03-mql5-ea.md: Observe startup self-attach procedure, and supply a fresh --observe-startup attestation for the bound EA: a fresh_install_self_attach attestation requires an unfenced legacy home, but this home is already fenced (migration-handoff, migration-transaction, migration-backups, or a handoff_pending/native config); resume an interrupted fence only with a fresh running_ea_migration attestation, never by deleting the handoff or halt/ledger files
+
+src\az03_native\migration.py:793: ValueError
+_______ test_every_owner_record_interruption_resumes_fenced[writeahead] _______
+
+book = (WindowsPath('C:/Users/HaiDan/AppData/Local/Temp/pytest-of-HaiDan/pytest-786/test_every_owner_record_interr0/home'), {...ne, ...}, {'id': 'explicit-test-map', 'segments': [{'utc_start': 1793001600, 'utc_end': 1793232000, 'offset': 10800}]})
+tmp_path = WindowsPath('C:/Users/HaiDan/AppData/Local/Temp/pytest-of-HaiDan/pytest-786/test_every_owner_record_interr0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000206A76CE510>
+boundary = 'writeahead'
+
+    @pytest.mark.parametrize("boundary", ["writeahead", "fenced", "staged"])
+    def test_every_owner_record_interruption_resumes_fenced(book, tmp_path, monkeypatch, boundary):
+        from az03_mt5.ownership import require_python
+
+        home, _, _ = book
+        a = build(book, tmp_path)
+        monkeypatch.setattr(m, "native_cutover_guard", _staging_guard)
+        write = m._atomic_bytes
+        hit = []
+
+        def crash(path, raw):
+            write(path, raw)
+            match = (
+                (
+                    boundary == "writeahead"
+                    and Path(path).name == "migration-handoff.json"
+                    and b'"fenced"' in raw
+                )
+                or (boundary == "fenced" and Path(path) == home / "config.json")
+                or (
+                    boundary == "staged"
+                    and Path(path).name == "migration-handoff.json"
+                    and b'"staged"' in raw
+                )
+            )
+            if match and not hit:
+                hit.append(True)
+                raise OSError("isolated durable-write crash")
+
+        monkeypatch.setattr(m, "_atomic_bytes", crash)
+        with pytest.raises(OSError):
+            m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())
+        with pytest.raises(ValueError):
+            require_python(home)
+        monkeypatch.setattr(m, "_atomic_bytes", write)
+        assert (
+>           m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())["state"]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            == "staged"
+        )
+
+tests\test_az03_native_migration_strict.py:354:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\az03_native\migration.py:958: in apply_observe
+    _validate_observe_startup(observe_startup, artifact_binding, now=effective_now, home=home)
+src\az03_native\migration.py:940: in _validate_observe_startup
+    _check_startup_kind_against_fenced_state(home, startup["startup_kind"])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+home = WindowsPath('C:/Users/HaiDan/AppData/Local/Temp/pytest-of-HaiDan/pytest-786/test_every_owner_record_interr0/home')
+startup_kind = 'fresh_install_self_attach'
+
+    def _check_startup_kind_against_fenced_state(home, startup_kind):
+        """ROUND8 Stage 2 kind-vs-fenced-state cross-check (before fencing).
+
+        The two startup kinds are NOT symmetric with respect to fence
+        state, and this check enforces exactly the asymmetry the EA
+        guide defines, no more:
+
+        * ``fresh_install_self_attach`` requires an UNFENCED home: the
+          guide's stop point is "confirm the legacy home is NOT yet
+          fenced" before the self-attach. A fresh-install attestation
+          for an already-fenced home refuses, naming the resume kind.
+        * ``running_ea_migration`` is allowed in BOTH states: it is
+          the resume kind for an interrupted fence on a fenced home,
+          and it is also the first-fence kind for an already-running
+          EA whose home has not been fenced yet (guide step 4: "for
+          an already-running EA migration (no fresh install, no
+          re-attach)"). Fence state alone cannot distinguish those
+          two running-EA cases, so refusing ``running_ea_migration``
+          on an unfenced home would break the legitimate first-fence
+          case and is deliberately NOT done. The artifact/broker
+          gates still apply to both kinds after this check.
+
+        Returns the observed fenced state. Raises ``ValueError`` with
+        the startup-procedure message on the one provable mismatch
+        (fresh kind on a fenced home).
+        """
+        fenced = _is_fenced_legacy_home(home)
+        if startup_kind == "fresh_install_self_attach" and fenced:
+>           raise ValueError(
+                "observe startup refused: no running Observe EA is established; "
+                "stop before apply-observe, complete the Observe startup "
+                f"self-attach procedure in {OBSERVE_STARTUP_PROCEDURE_REF}, and supply a fresh "
+                "--observe-startup attestation for the bound EA: a "
+                "fresh_install_self_attach attestation requires an unfenced legacy home, "
+                "but this home is already fenced (migration-handoff, migration-transaction, "
+                "migration-backups, or a handoff_pending/native config); resume an "
+                "interrupted fence only with a fresh running_ea_migration attestation, "
+                "never by deleting the handoff or halt/ledger files"
+            )
+E           ValueError: observe startup refused: no running Observe EA is established; stop before apply-observe, complete the Observe startup self-attach procedure in docs/az03-mql5-ea.md: Observe startup self-attach procedure, and supply a fresh --observe-startup attestation for the bound EA: a fresh_install_self_attach attestation requires an unfenced legacy home, but this home is already fenced (migration-handoff, migration-transaction, migration-backups, or a handoff_pending/native config); resume an interrupted fence only with a fresh running_ea_migration attestation, never by deleting the handoff or halt/ledger files
+
+src\az03_native\migration.py:793: ValueError
+_________ test_every_owner_record_interruption_resumes_fenced[fenced] _________
+
+book = (WindowsPath('C:/Users/HaiDan/AppData/Local/Temp/pytest-of-HaiDan/pytest-786/test_every_owner_record_interr1/home'), {...ne, ...}, {'id': 'explicit-test-map', 'segments': [{'utc_start': 1793001600, 'utc_end': 1793232000, 'offset': 10800}]})
+tmp_path = WindowsPath('C:/Users/HaiDan/AppData/Local/Temp/pytest-of-HaiDan/pytest-786/test_every_owner_record_interr1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000206A76CF850>
+boundary = 'fenced'
+
+    @pytest.mark.parametrize("boundary", ["writeahead", "fenced", "staged"])
+    def test_every_owner_record_interruption_resumes_fenced(book, tmp_path, monkeypatch, boundary):
+        from az03_mt5.ownership import require_python
+
+        home, _, _ = book
+        a = build(book, tmp_path)
+        monkeypatch.setattr(m, "native_cutover_guard", _staging_guard)
+        write = m._atomic_bytes
+        hit = []
+
+        def crash(path, raw):
+            write(path, raw)
+            match = (
+                (
+                    boundary == "writeahead"
+                    and Path(path).name == "migration-handoff.json"
+                    and b'"fenced"' in raw
+                )
+                or (boundary == "fenced" and Path(path) == home / "config.json")
+                or (
+                    boundary == "staged"
+                    and Path(path).name == "migration-handoff.json"
+                    and b'"staged"' in raw
+                )
+            )
+            if match and not hit:
+                hit.append(True)
+                raise OSError("isolated durable-write crash")
+
+        monkeypatch.setattr(m, "_atomic_bytes", crash)
+        with pytest.raises(OSError):
+            m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())
+        with pytest.raises(ValueError):
+            require_python(home)
+        monkeypatch.setattr(m, "_atomic_bytes", write)
+        assert (
+>           m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())["state"]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            == "staged"
+        )
+
+tests\test_az03_native_migration_strict.py:354:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\az03_native\migration.py:958: in apply_observe
+    _validate_observe_startup(observe_startup, artifact_binding, now=effective_now, home=home)
+src\az03_native\migration.py:940: in _validate_observe_startup
+    _check_startup_kind_against_fenced_state(home, startup["startup_kind"])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+home = WindowsPath('C:/Users/HaiDan/AppData/Local/Temp/pytest-of-HaiDan/pytest-786/test_every_owner_record_interr1/home')
+startup_kind = 'fresh_install_self_attach'
+
+    def _check_startup_kind_against_fenced_state(home, startup_kind):
+        """ROUND8 Stage 2 kind-vs-fenced-state cross-check (before fencing).
+
+        The two startup kinds are NOT symmetric with respect to fence
+        state, and this check enforces exactly the asymmetry the EA
+        guide defines, no more:
+
+        * ``fresh_install_self_attach`` requires an UNFENCED home: the
+          guide's stop point is "confirm the legacy home is NOT yet
+          fenced" before the self-attach. A fresh-install attestation
+          for an already-fenced home refuses, naming the resume kind.
+        * ``running_ea_migration`` is allowed in BOTH states: it is
+          the resume kind for an interrupted fence on a fenced home,
+          and it is also the first-fence kind for an already-running
+          EA whose home has not been fenced yet (guide step 4: "for
+          an already-running EA migration (no fresh install, no
+          re-attach)"). Fence state alone cannot distinguish those
+          two running-EA cases, so refusing ``running_ea_migration``
+          on an unfenced home would break the legitimate first-fence
+          case and is deliberately NOT done. The artifact/broker
+          gates still apply to both kinds after this check.
+
+        Returns the observed fenced state. Raises ``ValueError`` with
+        the startup-procedure message on the one provable mismatch
+        (fresh kind on a fenced home).
+        """
+        fenced = _is_fenced_legacy_home(home)
+        if startup_kind == "fresh_install_self_attach" and fenced:
+>           raise ValueError(
+                "observe startup refused: no running Observe EA is established; "
+                "stop before apply-observe, complete the Observe startup "
+                f"self-attach procedure in {OBSERVE_STARTUP_PROCEDURE_REF}, and supply a fresh "
+                "--observe-startup attestation for the bound EA: a "
+                "fresh_install_self_attach attestation requires an unfenced legacy home, "
+                "but this home is already fenced (migration-handoff, migration-transaction, "
+                "migration-backups, or a handoff_pending/native config); resume an "
+                "interrupted fence only with a fresh running_ea_migration attestation, "
+                "never by deleting the handoff or halt/ledger files"
+            )
+E           ValueError: observe startup refused: no running Observe EA is established; stop before apply-observe, complete the Observe startup self-attach procedure in docs/az03-mql5-ea.md: Observe startup self-attach procedure, and supply a fresh --observe-startup attestation for the bound EA: a fresh_install_self_attach attestation requires an unfenced legacy home, but this home is already fenced (migration-handoff, migration-transaction, migration-backups, or a handoff_pending/native config); resume an interrupted fence only with a fresh running_ea_migration attestation, never by deleting the handoff or halt/ledger files
+
+src\az03_native\migration.py:793: ValueError
+_________ test_every_owner_record_interruption_resumes_fenced[staged] _________
+
+book = (WindowsPath('C:/Users/HaiDan/AppData/Local/Temp/pytest-of-HaiDan/pytest-786/test_every_owner_record_interr2/home'), {...ne, ...}, {'id': 'explicit-test-map', 'segments': [{'utc_start': 1793001600, 'utc_end': 1793232000, 'offset': 10800}]})
+tmp_path = WindowsPath('C:/Users/HaiDan/AppData/Local/Temp/pytest-of-HaiDan/pytest-786/test_every_owner_record_interr2')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000206A6470C90>
+boundary = 'staged'
+
+    @pytest.mark.parametrize("boundary", ["writeahead", "fenced", "staged"])
+    def test_every_owner_record_interruption_resumes_fenced(book, tmp_path, monkeypatch, boundary):
+        from az03_mt5.ownership import require_python
+
+        home, _, _ = book
+        a = build(book, tmp_path)
+        monkeypatch.setattr(m, "native_cutover_guard", _staging_guard)
+        write = m._atomic_bytes
+        hit = []
+
+        def crash(path, raw):
+            write(path, raw)
+            match = (
+                (
+                    boundary == "writeahead"
+                    and Path(path).name == "migration-handoff.json"
+                    and b'"fenced"' in raw
+                )
+                or (boundary == "fenced" and Path(path) == home / "config.json")
+                or (
+                    boundary == "staged"
+                    and Path(path).name == "migration-handoff.json"
+                    and b'"staged"' in raw
+                )
+            )
+            if match and not hit:
+                hit.append(True)
+                raise OSError("isolated durable-write crash")
+
+        monkeypatch.setattr(m, "_atomic_bytes", crash)
+        with pytest.raises(OSError):
+            m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())
+        with pytest.raises(ValueError):
+            require_python(home)
+        monkeypatch.setattr(m, "_atomic_bytes", write)
+        assert (
+>           m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())["state"]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            == "staged"
+        )
+
+tests\test_az03_native_migration_strict.py:354:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\az03_native\migration.py:958: in apply_observe
+    _validate_observe_startup(observe_startup, artifact_binding, now=effective_now, home=home)
+src\az03_native\migration.py:940: in _validate_observe_startup
+    _check_startup_kind_against_fenced_state(home, startup["startup_kind"])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+home = WindowsPath('C:/Users/HaiDan/AppData/Local/Temp/pytest-of-HaiDan/pytest-786/test_every_owner_record_interr2/home')
+startup_kind = 'fresh_install_self_attach'
+
+    def _check_startup_kind_against_fenced_state(home, startup_kind):
+        """ROUND8 Stage 2 kind-vs-fenced-state cross-check (before fencing).
+
+        The two startup kinds are NOT symmetric with respect to fence
+        state, and this check enforces exactly the asymmetry the EA
+        guide defines, no more:
+
+        * ``fresh_install_self_attach`` requires an UNFENCED home: the
+          guide's stop point is "confirm the legacy home is NOT yet
+          fenced" before the self-attach. A fresh-install attestation
+          for an already-fenced home refuses, naming the resume kind.
+        * ``running_ea_migration`` is allowed in BOTH states: it is
+          the resume kind for an interrupted fence on a fenced home,
+          and it is also the first-fence kind for an already-running
+          EA whose home has not been fenced yet (guide step 4: "for
+          an already-running EA migration (no fresh install, no
+          re-attach)"). Fence state alone cannot distinguish those
+          two running-EA cases, so refusing ``running_ea_migration``
+          on an unfenced home would break the legitimate first-fence
+          case and is deliberately NOT done. The artifact/broker
+          gates still apply to both kinds after this check.
+
+        Returns the observed fenced state. Raises ``ValueError`` with
+        the startup-procedure message on the one provable mismatch
+        (fresh kind on a fenced home).
+        """
+        fenced = _is_fenced_legacy_home(home)
+        if startup_kind == "fresh_install_self_attach" and fenced:
+>           raise ValueError(
+                "observe startup refused: no running Observe EA is established; "
+                "stop before apply-observe, complete the Observe startup "
+                f"self-attach procedure in {OBSERVE_STARTUP_PROCEDURE_REF}, and supply a fresh "
+                "--observe-startup attestation for the bound EA: a "
+                "fresh_install_self_attach attestation requires an unfenced legacy home, "
+                "but this home is already fenced (migration-handoff, migration-transaction, "
+                "migration-backups, or a handoff_pending/native config); resume an "
+                "interrupted fence only with a fresh running_ea_migration attestation, "
+                "never by deleting the handoff or halt/ledger files"
+            )
+E           ValueError: observe startup refused: no running Observe EA is established; stop before apply-observe, complete the Observe startup self-attach procedure in docs/az03-mql5-ea.md: Observe startup self-attach procedure, and supply a fresh --observe-startup attestation for the bound EA: a fresh_install_self_attach attestation requires an unfenced legacy home, but this home is already fenced (migration-handoff, migration-transaction, migration-backups, or a handoff_pending/native config); resume an interrupted fence only with a fresh running_ea_migration attestation, never by deleting the handoff or halt/ledger files
+
+src\az03_native\migration.py:793: ValueError
+=========================== short test summary info ===========================
+FAILED tests/test_az03_native_migration_strict.py::test_crash_after_fence_resumes_with_durable_backup
+FAILED tests/test_az03_native_migration_strict.py::test_every_owner_record_interruption_resumes_fenced[writeahead]
+FAILED tests/test_az03_native_migration_strict.py::test_every_owner_record_interruption_resumes_fenced[fenced]
+FAILED tests/test_az03_native_migration_strict.py::test_every_owner_record_interruption_resumes_fenced[staged]
+4 failed, 2659 passed, 22 skipped in 131.58s (0:02:11)

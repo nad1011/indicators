@@ -828,7 +828,11 @@ def parse_observe_startup(raw):
         "--observe-startup attestation for the bound EA"
     )
     try:
-        value = json.loads(raw, object_pairs_hook=_pairs)
+        value = json.loads(
+            raw,
+            object_pairs_hook=_pairs,
+            parse_constant=lambda _: (_ for _ in ()).throw(ValueError("nonfinite JSON")),
+        )
     except (ValueError, UnicodeError, TypeError) as error:
         raise ValueError(
             prefix + f": startup attestation file could not be parsed: {error}"

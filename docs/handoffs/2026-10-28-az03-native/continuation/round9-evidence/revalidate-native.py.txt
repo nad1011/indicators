@@ -1,0 +1,40 @@
+"""Revalidate retained ROUND7 proofs; only execution was rerun in ROUND9."""
+import hashlib
+import json
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "src"))
+from az03_native.fixtures import native_sources, validate_native_evidence
+old = json.loads((root / "docs/handoffs/2026-10-28-az03-native/continuation/round7-windows-results.json").read_text())
+sources = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in sorted(native_sources(root))}
+assert sources == old["source_hashes"] and len(sources) == 82
+rows = []
+for item in old["native_suites"]:
+    proof = root / ".tmp/round7-native-final" / item["suite"] / item["nonce"] / "provenance.json"
+    evidence = json.loads(proof.read_text(encoding="utf-8-sig"))
+    accepted = validate_native_evidence(evidence, root, suite=item["suite"], invocation_nonce=item["nonce"],
+        not_before=datetime.fromisoformat(evidence["started_utc"].replace("Z", "+00:00")))
+    assert accepted["accepted"], item["suite"]
+    rows.append(dict(suite=item["suite"], nonce=item["nonce"], case_count=item["case_count"],
+        failed=item["failed"], accepted=True, provenance="ROUND7 retained proof, revalidated in ROUND9",
+        proof_path=proof.relative_to(root).as_posix(), proof_sha256=hashlib.sha256(proof.read_bytes()).hexdigest()))
+proof = root / ".tmp/round9-native-execution/c26b424498f0407a925fa368fce513ee/provenance.json"
+evidence = json.loads(proof.read_text(encoding="utf-8-sig"))
+assert validate_native_evidence(evidence, root, suite="execution", invocation_nonce=evidence["nonce"],
+    not_before=datetime.fromisoformat(evidence["started_utc"].replace("Z", "+00:00")))["accepted"]
+reference = root / ".tmp/az03-native-reference-final/manifest.json"
+reference_hash = hashlib.sha256(reference.read_bytes()).hexdigest()
+assert reference_hash == "84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a"
+summary = json.loads(Path(evidence["artifacts"]["summary"]["path"]).read_text())
+result = dict(schema="az03-round9-native-revalidation-v1", generated_utc=datetime.now(UTC).isoformat(),
+    source_hashes=sources, native_closure_unchanged_from="448dcb2c3352ffcc5b78669ec408926ad37cf142",
+    revalidated_round7_proofs=rows, fresh_round9_suites=[dict(suite="execution", nonce=evidence["nonce"],
+    case_count=summary["case_count"], failed=summary["failed"], runtime_build=summary["cases"]["actual_native_version"],
+    compile_errors=evidence["compile_errors"], compile_warnings=evidence["compile_warnings"], accepted=True,
+    proof_path=proof.relative_to(root).as_posix(), proof_sha256=hashlib.sha256(proof.read_bytes()).hexdigest())],
+    reference_sha256=reference_hash, full_native_provenance_portable=False,
+    g3_new_native_edges_run=False, real_observe_proven=False, live_enabled=False)
+(root / ".tmp/round9-native-revalidation.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+print(json.dumps(dict(revalidated_round7=len(rows), fresh_execution=summary["case_count"], native_hashes=len(sources), accepted=True)))

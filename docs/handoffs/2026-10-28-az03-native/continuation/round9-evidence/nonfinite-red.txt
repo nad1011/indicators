@@ -1,0 +1,74 @@
+FFFF                                                                     [100%]
+================================== FAILURES ===================================
+______ test_startup_parser_preserves_strict_nonfinite_json_refusal[nan] _______
+
+value = nan
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+    def test_startup_parser_preserves_strict_nonfinite_json_refusal(value):
+        document = startup()
+        document["binding"]["operator_note"] = value
+        raw = json.dumps(document).encode("utf-8")
+>       with pytest.raises(ValueError, match="nonfinite JSON") as caught:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ValueError
+
+tests\test_az03_native_stage2_followups.py:448: Failed
+______ test_startup_parser_preserves_strict_nonfinite_json_refusal[inf] _______
+
+value = inf
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+    def test_startup_parser_preserves_strict_nonfinite_json_refusal(value):
+        document = startup()
+        document["binding"]["operator_note"] = value
+        raw = json.dumps(document).encode("utf-8")
+>       with pytest.raises(ValueError, match="nonfinite JSON") as caught:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ValueError
+
+tests\test_az03_native_stage2_followups.py:448: Failed
+______ test_startup_parser_preserves_strict_nonfinite_json_refusal[-inf] ______
+
+value = -inf
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+    def test_startup_parser_preserves_strict_nonfinite_json_refusal(value):
+        document = startup()
+        document["binding"]["operator_note"] = value
+        raw = json.dumps(document).encode("utf-8")
+>       with pytest.raises(ValueError, match="nonfinite JSON") as caught:
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ValueError
+
+tests\test_az03_native_stage2_followups.py:448: Failed
+_____ test_cli_nonfinite_startup_refuses_with_procedure_before_any_fence ______
+
+tmp_path = WindowsPath('C:/Users/HaiDan/AppData/Local/Temp/pytest-of-HaiDan/pytest-790/test_cli_nonfinite_startup_ref0')
+
+    def test_cli_nonfinite_startup_refuses_with_procedure_before_any_fence(tmp_path):
+        home = tmp_path / "home"
+        home.mkdir()
+        artifact = tmp_path / "artifact.json"
+        artifact.write_text(json.dumps(dict(binding=dict(BINDING))))
+        broker = tmp_path / "broker.json"
+        broker.write_text("{}")
+        document = fresh_startup()
+        document["binding"]["operator_note"] = float("nan")
+        attestation = tmp_path / "startup.json"
+        attestation.write_text(json.dumps(document))
+        result = _cli(tmp_path, "apply-observe", "--home", str(home),
+                      "--artifact", str(artifact), "--broker", str(broker),
+                      "--observe-startup", str(attestation))
+        assert result.returncode == 1
+>       assert "nonfinite JSON" in result.stdout
+E       AssertionError: assert 'nonfinite JSON' in 'refused: complete versioned prepared artifact required\n'
+E        +  where 'refused: complete versioned prepared artifact required\n' = CompletedProcess(args=['C:\\Dev\\indicators\\.venv\\Scripts\\python.exe', 'C:\\Dev\\indicators\\.worktrees\\az03-nativ...artup_ref0\\startup.json'], returncode=1, stdout='refused: complete versioned prepared artifact required\n', stderr='').stdout
+
+tests\test_az03_native_observe_startup.py:349: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_az03_native_stage2_followups.py::test_startup_parser_preserves_strict_nonfinite_json_refusal[nan]
+FAILED tests/test_az03_native_stage2_followups.py::test_startup_parser_preserves_strict_nonfinite_json_refusal[inf]
+FAILED tests/test_az03_native_stage2_followups.py::test_startup_parser_preserves_strict_nonfinite_json_refusal[-inf]
+FAILED tests/test_az03_native_observe_startup.py::test_cli_nonfinite_startup_refuses_with_procedure_before_any_fence
+4 failed, 69 deselected in 1.75s

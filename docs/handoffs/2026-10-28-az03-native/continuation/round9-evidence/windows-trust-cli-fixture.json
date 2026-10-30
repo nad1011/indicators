@@ -1,0 +1,43 @@
+{
+  "schema": "az03-round9-windows-trust-cli-fixture-v1",
+  "generated_utc": "2026-10-30T04:10:53.357883+00:00",
+  "test_fixture_only": true,
+  "replaced_function": "certify only: injected passed certificate with None age stamp",
+  "actual_production_certificate_run": false,
+  "current_trust_record_approved": false,
+  "production_review_key_ids": [],
+  "live_enabled": false,
+  "exit_code": 1,
+  "activation_trust": {
+    "status": "failed",
+    "reasons": [
+      "certificate review_max_age_days is not the production review-age policy: it must be an integer no looser than 90 days; None (age rule disabled), a missing stamp, or a looser stamp is refused for activation"
+    ],
+    "details": {
+      "trust": {
+        "verifier_source_sha256": "59af55f4213c846d67e9508e74a19d74a1728521d6d7c7739385e7f7f1130046",
+        "files": 28,
+        "review_key_ids": []
+      },
+      "dependencies": {
+        "packages": {
+          "cryptography": "==50.0.2"
+        }
+      }
+    }
+  },
+  "verifier_source_sha256": "59af55f4213c846d67e9508e74a19d74a1728521d6d7c7739385e7f7f1130046",
+  "cryptography_version": "50.0.2",
+  "dependency_audit": {
+    "status": "passed",
+    "reasons": [],
+    "details": {
+      "third_party_imports": [
+        "cryptography"
+      ],
+      "packages": [
+        "cryptography"
+      ]
+    }
+  }
+}

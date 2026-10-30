@@ -329,3 +329,24 @@ def test_cli_apply_observe_valid_startup_still_passes_startup_gate(tmp_path):
     assert "observe startup refused" not in result.stdout
     assert "migration object required" not in result.stdout
     assert not (home / "migration-handoff.json").exists()
+
+
+def test_cli_nonfinite_startup_refuses_with_procedure_before_any_fence(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    artifact = tmp_path / "artifact.json"
+    artifact.write_text(json.dumps(dict(binding=dict(BINDING))))
+    broker = tmp_path / "broker.json"
+    broker.write_text("{}")
+    document = fresh_startup()
+    document["binding"]["operator_note"] = float("nan")
+    attestation = tmp_path / "startup.json"
+    attestation.write_text(json.dumps(document))
+    result = _cli(tmp_path, "apply-observe", "--home", str(home),
+                  "--artifact", str(artifact), "--broker", str(broker),
+                  "--observe-startup", str(attestation))
+    assert result.returncode == 1
+    assert "nonfinite JSON" in result.stdout
+    assert "Observe startup self-attach procedure" in result.stdout
+    assert not result.stderr
+    assert list(home.iterdir()) == []

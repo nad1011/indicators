@@ -295,14 +295,22 @@ def test_crash_after_fence_resumes_with_durable_backup(book, tmp_path, monkeypat
         m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())
     assert json.loads((home / "config.json").read_text())["execution_owner"] == "handoff_pending"
     monkeypatch.setattr(m, "_atomic_bytes", write)
-    handoff = m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())
+    # The interrupted first call already fenced the home. Re-check the
+    # running Observe EA and use the resume kind, never a fresh-install claim.
+    handoff = m.apply_observe(
+        home, a, envelope(), now=NOW,
+        observe_startup=startup(kind="running_ea_migration"),
+    )
     assert handoff["state"] == "staged"
     assert Path(handoff["artifact_path"]).is_file()
     assert Path(handoff["projection_path"]).read_bytes() == base64.b64decode(
         a["projection_bytes_b64"]
     )
     assert (home / "migration-backups" / a["hash"] / "config.json").read_bytes() == original
-    assert m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup()) == handoff
+    assert m.apply_observe(
+        home, a, envelope(), now=NOW,
+        observe_startup=startup(kind="running_ea_migration"),
+    ) == handoff
     assert json.loads((home / "config.json").read_text())["live_authorized"] is False
 
 
@@ -351,7 +359,10 @@ def test_every_owner_record_interruption_resumes_fenced(book, tmp_path, monkeypa
         require_python(home)
     monkeypatch.setattr(m, "_atomic_bytes", write)
     assert (
-        m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())["state"]
+        m.apply_observe(
+            home, a, envelope(), now=NOW,
+            observe_startup=startup(kind="running_ea_migration"),
+        )["state"]
         == "staged"
     )
 
