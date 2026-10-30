@@ -8,6 +8,15 @@
 
 **Tech Stack:** MQL5, Python, PowerShell, MT5 build phù hợp provenance, native Strategy Tester, browser monitor.
 
+**Checkpoint ROUND14 (2026-10-30):** Xem
+`docs/handoffs/2026-10-28-az03-native/CONTINUE-HERE-ROUND14.md` và
+`docs/superpowers/plans/2026-10-30-az03-round14-cross-device-completion.md`.
+Native Windows đã phát hiện và sửa các lỗi compile/journal/proof/hash; controller
+còn2kiểm tra chưa đạt. Máy không có Windows/MT5 nhận phần triển khai C1b và
+Tasks2–5của repair plan; máy Windows giữ native runtime/provisioning/operator.
+Chưa code-complete, chưa release-ready; Live/Telegram vẫn tắt. Các số ROUND11
+dưới đây là mốc lịch sử, không chứng nhận source ROUND14.
+
 **Spec:**
 - `docs/superpowers/specs/2026-10-24-az03-mql5-ea-design.md` — kiến trúc, migration, parity, release.
 - `docs/superpowers/specs/2026-10-30-az03-observe-provisioning-design.md` — risk và historical clock maintenance đã triển khai.
