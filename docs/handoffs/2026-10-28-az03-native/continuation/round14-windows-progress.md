@@ -38,6 +38,14 @@ verification accepted all three provenances. Details and nonces are in
 Independent C1a review is separate. These passes do not close the controller,
 producer/consumer integration, other repair tasks, actual Observe or release.
 
+C1a subsequently passed independent review and was committed locally as
+`c09aa89`. Separate M4 adds standard SHA256(empty) support and a truthful
+no-mutation sentinel: contracts RED135/2 then GREEN135/0; controller329/2,
+still rejected. Recovery checks now pass; two runtime/quote-gap cases remain
+Task4. Full current Python2770passed/22skipped, exit0; scoped Ruff/diff pass.
+M4 independent review PASS. See `round14-empty-sha-results.md` for actual
+nonces, limits and the remaining failures. No install or live authority follows.
+
 1. Reproduce and repair MQL5 compilation without changing wire bytes or loosening guards; independent review.
 2. Close stale Python service expectations against the real registry/assertion set.
 3. Repair the approved operating-clock integration and test actual file-based producer/consumer behavior. Initial targeted review found missing production tick plumbing, proof replay/checkpoint consumption, renewal/continuation and freshness gaps. Review details are private scratch until verified and recorded in the repair report.

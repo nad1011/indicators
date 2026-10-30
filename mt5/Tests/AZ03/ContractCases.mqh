@@ -10,6 +10,14 @@ string AZContractCases()
 {
    AZError error;
    AZRawProofCodecCases();
+   // Valid zero-byte preimages arise before any operating coverage is consumed.
+   // Literal standard vectors are independent of the helper under test.
+   uchar zero_bytes[]; string binary_digest="unmodified",text_digest="unmodified";
+   string empty_sha="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+   AZAssert(AZBinaryDigest(zero_bytes,binary_digest) && binary_digest==empty_sha,"empty_binary_sha256");
+   AZAssert(AZOperatingTextDigest("",text_digest) && text_digest==empty_sha,"empty_operating_text_sha256");
+   AZAssert(AZOperatingTextDigest("abc",text_digest) && text_digest=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "nonempty_operating_text_sha256_unchanged");
    string texts="[",ids="[";
    AZIdentityPart all_parts[]; ArrayResize(all_parts,AZ_IDENTITY_VECTOR_COUNT);
    for(int i=0;i<AZ_IDENTITY_VECTOR_COUNT;i++)

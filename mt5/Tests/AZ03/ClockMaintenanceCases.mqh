@@ -479,7 +479,8 @@ void AZOperatingFixCases()
    fix_proposal.candidate_lease=AZOperatingTestLease("ea-1","n-1",map_digest);
    AZClockProofHead fix_empty_head; fix_empty_head.binding=b; fix_empty_head.first_sequence=0; fix_empty_head.last_sequence=0; fix_proposal.proof_head=fix_empty_head;
    CAZMemoryProofStore fix_store; CAZClockRuntime fix_runtime; AZState fix_candidate;
-   AZAssert(!AZClockRecoveryStage(fix_original,fix_proposal,fix_store,fix_runtime,fix_candidate,error) && error.code=="clock_recovery_checkpoint_required" && fix_candidate.controls.configuration.id=="","operating_fix_recovery_stage_five_arg_refuses");
+   fix_candidate.controls.configuration.id="unmodified-candidate";
+   AZAssert(!AZClockRecoveryStage(fix_original,fix_proposal,fix_store,fix_runtime,fix_candidate,error) && error.code=="clock_recovery_checkpoint_required" && fix_candidate.controls.configuration.id=="unmodified-candidate","operating_fix_recovery_stage_five_arg_refuses");
    // F-C3: preserved digest covers contents, not counts. One feed bar,
    // one region and one attempt; changing any content changes the
    // digest at the same counts, and the canonical text carries the

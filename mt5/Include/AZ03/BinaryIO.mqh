@@ -105,6 +105,9 @@ public:
 };
 bool AZBinaryDigest(const uchar &bytes[],string &hex)
 {
+   // MQL CryptEncode rejects empty input; SHA256 still has a defined empty preimage.
+   if(ArraySize(bytes)==0)
+   { hex="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; return true; }
    uchar key[],digest[]; if(CryptEncode(CRYPT_HASH_SHA256,bytes,key,digest)!=32) return false;
    hex=""; for(int i=0;i<32;i++) hex+=StringFormat("%02x",digest[i]); return true;
 }
