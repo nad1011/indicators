@@ -14,6 +14,7 @@ param(
   [string]$ServiceBuildManifest,
   [string]$SourceWorkspace,
   [string]$PythonExecutable,
+  [switch]$PortableData,
   [switch]$Apply
 )
 $ErrorActionPreference='Stop'
@@ -85,10 +86,16 @@ if (-not (Test-Path -LiteralPath $TerminalPath -PathType Leaf) -or
     -not (Test-Path -LiteralPath $PythonExecutable -PathType Leaf)) { throw 'Explicit terminal/data/Python identity missing.' }
 if ([IO.Path]::GetFileName($TerminalPath) -cne 'terminal64.exe') { throw 'Explicit MT5 terminal64.exe required.' }
 $origin=Local-Path (Join-Path $DataPath 'origin.txt')
-if (-not (Test-Path -LiteralPath $origin -PathType Leaf)) { throw 'Terminal data origin.txt identity required.' }
-$originText=[IO.File]::ReadAllText($origin).Trim([char]0).Trim()
-if ((Local-Path $originText) -ine [IO.Path]::GetDirectoryName($TerminalPath)) {
-  throw 'Terminal/data origin identity mismatch.'
+if ($PortableData -and $DataPath.TrimEnd('\','/') -ine [IO.Path]::GetDirectoryName($TerminalPath).TrimEnd('\','/')) {
+  throw 'Portable data must equal the explicit terminal directory.'
+}
+if (-not (Test-Path -LiteralPath $origin -PathType Leaf)) {
+  if (-not $PortableData) { throw 'Terminal data origin.txt identity required.' }
+} else {
+  $originText=[IO.File]::ReadAllText($origin).Trim([char]0).Trim()
+  if ((Local-Path $originText) -ine [IO.Path]::GetDirectoryName($TerminalPath)) {
+    throw 'Terminal/data origin identity mismatch.'
+  }
 }
 $binding=Read-Object $BindingConfig
 foreach ($key in @('server','login','symbol','magic')) {

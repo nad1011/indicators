@@ -313,6 +313,13 @@ Observe; ownership and AlgoTrading unchanged.`
   -ServiceBuildManifest '<retained services build manifest>'
 ```
 
+For a verified portable terminal whose actual MT5 data directory equals the
+directory containing the explicit `terminal64.exe`, add `-PortableData`.
+Portable installations normally have no `origin.txt`; this flag permits that
+absence only at the exact terminal directory. A separate data directory or a
+contradicting existing `origin.txt` is still refused. Without the flag, the
+normal origin check remains mandatory. Never create a substitute origin file.
+
 Refuse (stop, do not force) if any planned hash differs from the
 retained manifest, if the terminal/data origin check fails, or if
 the service and EA source closures differ.

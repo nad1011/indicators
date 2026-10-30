@@ -101,7 +101,7 @@ def installation(tmp_path):
     )
 
 
-def invoke(fixture, apply=False):
+def invoke(fixture, apply=False, portable=False):
     if os.name != "nt":
         pytest.skip("actual Windows installer")
     argv = [
@@ -124,6 +124,8 @@ def invoke(fixture, apply=False):
     ]
     if apply:
         argv.append("-Apply")
+    if portable:
+        argv.append("-PortableData")
     return subprocess.run(
         argv,
         capture_output=True,
@@ -140,6 +142,49 @@ def test_actual_preview_has_no_writes(installation):
     assert result.returncode == 0, result.stderr
     assert "Preview" in result.stdout
     assert {str(p): p.read_bytes() for p in data.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_explicit_portable_target_needs_no_origin_and_preserves_terminal(installation, apply):
+    data = installation["terminal"].parent
+    installation["data"] = data
+    terminal_before = installation["terminal"].read_bytes()
+    result = invoke(installation, apply=apply, portable=True)
+    assert result.returncode == 0, result.stderr
+    assert installation["terminal"].read_bytes() == terminal_before
+    assert not (data / "origin.txt").exists()
+    target = data / "MQL5/Experts/AZ03.ex5"
+    if apply:
+        assert target.read_bytes() == Path(
+            installation["evidence"]["artifacts"]["ea_binary"]["path"]
+        ).read_bytes()
+    else:
+        assert not (data / "MQL5").exists()
+
+
+def test_portable_flag_refuses_separate_data_directory(installation):
+    result = invoke(installation, apply=True, portable=True)
+    assert result.returncode != 0
+    assert "Portable data must equal the explicit terminal directory" in result.stderr
+    assert not (installation["data"] / "MQL5").exists()
+
+
+def test_portable_layout_requires_explicit_flag(installation):
+    installation["data"] = installation["terminal"].parent
+    result = invoke(installation, apply=True)
+    assert result.returncode != 0
+    assert "Terminal data origin.txt identity required" in result.stderr
+    assert not (installation["data"] / "MQL5").exists()
+
+
+def test_portable_flag_does_not_ignore_contradicting_origin(installation):
+    data = installation["terminal"].parent
+    installation["data"] = data
+    (data / "origin.txt").write_text(str(data / "other-terminal"))
+    result = invoke(installation, apply=True, portable=True)
+    assert result.returncode != 0
+    assert "Terminal/data origin identity mismatch" in result.stderr
+    assert not (data / "MQL5").exists()
 
 
 def test_actual_apply_copies_production_binary_and_recursive_closure_with_backup(installation):
