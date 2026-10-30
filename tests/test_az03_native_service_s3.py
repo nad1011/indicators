@@ -296,11 +296,13 @@ def test_native_s3_runtime_sources_and_suite_arithmetic():
         assert forbidden not in network, forbidden
     assert "TimeCurrent" in network and "IsStopped" in network
     runtime = read_mqh("mt5/Tests/AZ03/ServiceRuntimeCases.mqh")
-    assert runtime.count("AZAssert(") == 131
+    assert runtime.count("AZAssert(") == 151
     suites = json.loads((ROOT / "mt5/Tests/AZ03/suites.json").read_text())
-    # 141 S2 + 123 S3 + 2 HTTP header + 3 committed monitor status cases.
+    # 145 base + 151 runtime (131 legacy + 5 operating service + 15 operating loop).
     optional = read_mqh("mt5/Tests/AZ03/ServiceOptionalDeliveryCases.mqh")
-    assert suites["services"]["case_count"] == 141 + 131 + optional.count("AZAssert(")
+    assert suites["services"]["case_count"] == (
+        145 + runtime.count("AZAssert(") + optional.count("AZAssert(")
+    )
     assert suites["services"]["expected_failures"] == 0
     # Fix-round native behaviours must be present in the loop/calendar
     # sources: B1 publish-on-change is unchanged, B2 rebuild attaches
@@ -320,8 +322,29 @@ def test_optional_delivery_native_startup_wiring_and_explicit_callers():
     assert "g_loop.Configure(InpDeliveryMode," in network
     assert "g_credentials.Load(" not in network
     runtime = read_mqh("mt5/Tests/AZ03/ServiceRuntimeCases.mqh")
-    assert all(mode == "AZ_DELIVERY_TELEGRAM" for mode in re.findall(
-        r"loop\d*\.Configure\(([^,]+),", runtime))
+    operating, separator, legacy = runtime.partition("string AZServiceRuntimeCases()")
+    assert separator, "legacy runtime entry point missing"
+    _, separator, operating = operating.partition("void AZOperatingLoopCases()")
+    assert separator, "operating loop entry point missing"
+    # Check every caller in each group; an empty match or a non-explicit mode
+    # must fail. Trailing Configure arguments may evolve independently.
+    caller = r"\b(loop\d*)\.Configure\(([^,]+),"
+    assert re.findall(caller, legacy) == [
+        (name, "AZ_DELIVERY_TELEGRAM")
+        for name in ("loop", "loop2", "loop3", "loop4", "loop5", "loop6", "loop7", "loop8", "loop9")
+    ]
+    assert re.findall(caller, operating) == [
+        ("loop", "AZ_DELIVERY_DISABLED"), ("loop2", "AZ_DELIVERY_DISABLED"),
+    ]
+    # Operating clock coverage must stay independent of credentials, outbox
+    # and Telegram. Verify all three dependencies are explicitly NULL.
+    disabled = (
+        r"\b(loop\d*)\.Configure\(AZ_DELIVERY_DISABLED,\s*"
+        r"GetPointer\(fake\),\s*GetPointer\(fake\),\s*GetPointer\(fake\),\s*"
+        r"NULL,\s*NULL,\s*NULL,"
+    )
+    assert re.findall(disabled, operating) == ["loop", "loop2"]
+    assert len(re.findall(caller, runtime)) == 11
 
 
 @pytest.mark.parametrize("mode", [None, "disabled", "telegram"])

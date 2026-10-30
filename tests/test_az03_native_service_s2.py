@@ -3,9 +3,9 @@
 These Python checks read the committed MQL bytes and assert exact
 Vietnamese code points / UTF-8 hex, producer timestamp wiring and
 outbox fail-closed behaviour. They are NOT native proof: the real
-evidence is the Windows MetaEditor services suite (264 assertions:
-141 at S2 plus 123 S3 runtime assertions in ServiceRuntimeCases.mqh,
-mt5/Tests/AZ03/suites.json), which cannot run on this Linux VM.
+evidence is the Windows MetaEditor services suite (348 assertions:
+145 base, 151 runtime and 52 optional-delivery assertions; see
+mt5/Tests/AZ03/suites.json). These checks do not run native MQL5.
 """
 
 import json
@@ -141,11 +141,19 @@ def test_outbox_retry_retention_and_mock_telegram_delivery_cases_present():
 
 def test_services_suite_count_reflects_new_native_assertions():
     suites = json.loads((ROOT / "mt5/Tests/AZ03/suites.json").read_text())
-    # 138 (WIP RED baseline) + 3 new undated-rejection assertions (S2)
-    # + 123 S3 runtime assertions in ServiceRuntimeCases.mqh
-    # (59 original S3 + 64 S3 fix-round).
-    optional = (ROOT / "mt5/Tests/AZ03/ServiceOptionalDeliveryCases.mqh").read_text()
-    assert suites["services"]["case_count"] == 272 + optional.count("AZAssert(")
+    cases = read_mqh("mt5/Tests/AZ03/ServiceCases.mqh")
+    delivery = read_mqh("mt5/Tests/AZ03/ServiceDeliveryCases.mqh")
+    runtime = read_mqh("mt5/Tests/AZ03/ServiceRuntimeCases.mqh")
+    optional = read_mqh("mt5/Tests/AZ03/ServiceOptionalDeliveryCases.mqh")
+    # Harness assertion + source sites + extra loop executions: malformed
+    # credentials (4-1), hosts (8-1), matrix 3*(10-1), confirmations (5-1),
+    # strict JSON (6-1). Branch-only matrix assertions execute once each.
+    base_count = 1 + cases.count("AZAssert(") + delivery.count("AZAssert(")
+    base_count += 3 + 7 + 27 + 4 + 5
+    assert base_count == 145
+    assert base_count + runtime.count("AZAssert(") == 296
+    assert optional.count("AZAssert(") == 52
+    assert suites["services"]["case_count"] == 296 + optional.count("AZAssert(")
     assert suites["services"]["expected_failures"] == 0
     # Execution counts belong to its own regression tests; O1 later added 17
     # assertions there without changing the S2 service contract.
