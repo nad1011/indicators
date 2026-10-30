@@ -5,9 +5,11 @@
 #include "Identity.mqh"
 #include "Numeric.mqh"
 #include "ContractVectors.mqh"
+#include "RawProofCodecCases.mqh"
 string AZContractCases()
 {
    AZError error;
+   AZRawProofCodecCases();
    string texts="[",ids="[";
    AZIdentityPart all_parts[]; ArrayResize(all_parts,AZ_IDENTITY_VECTOR_COUNT);
    for(int i=0;i<AZ_IDENTITY_VECTOR_COUNT;i++)

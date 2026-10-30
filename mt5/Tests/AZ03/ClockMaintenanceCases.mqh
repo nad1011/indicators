@@ -138,16 +138,16 @@ AZClockLease AZOperatingTestLease(const string consumer,const string nonce,const
    lease.cloudflare_sample_digest=AZOperatingTestHex("c"); lease.google_sample_digest=AZOperatingTestHex("d"); lease.quote_sample_digest=AZOperatingTestHex("e");
    return lease;
 }
-string AZOperatingTestQuoteHex(const AZClockQuoteProof &q)
-{ AZClockQuoteProof copy=q; CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockQuoteProof(io,copy) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
-string AZOperatingTestHttpHex(const AZClockHttpProof &h)
-{ AZClockHttpProof copy=h; CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockHttpProof(io,copy) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
-string AZOperatingTestLeaseProofHex(const AZClockLeaseProof &l)
-{ AZClockLeaseProof copy=l; CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockLeaseProof(io,copy) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
-string AZOperatingTestStepHex(const AZClockStepProof &s)
-{ AZClockStepProof copy=s; CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockStepProof(io,copy) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
-string AZOperatingTestCoalesceHex(const AZClockCoalesceProof &c)
-{ AZClockCoalesceProof copy=c; CAZBinaryIO io; uchar bytes[]; string hex=""; return AZOperatingCodeAZClockCoalesceProof(io,copy) && io.Bytes(bytes) && AZOperatingBytesToHex(bytes,hex) ? hex : ""; }
+bool AZOperatingTestQuotePayload(const AZClockQuoteProof &q,uchar &payload[])
+{ AZClockQuoteProof copy=q; CAZBinaryIO io; return AZOperatingCodeAZClockQuoteProof(io,copy) && io.Bytes(payload); }
+bool AZOperatingTestHttpPayload(const AZClockHttpProof &h,uchar &payload[])
+{ AZClockHttpProof copy=h; CAZBinaryIO io; return AZOperatingCodeAZClockHttpProof(io,copy) && io.Bytes(payload); }
+bool AZOperatingTestLeaseProofPayload(const AZClockLeaseProof &l,uchar &payload[])
+{ AZClockLeaseProof copy=l; CAZBinaryIO io; return AZOperatingCodeAZClockLeaseProof(io,copy) && io.Bytes(payload); }
+bool AZOperatingTestStepPayload(const AZClockStepProof &s,uchar &payload[])
+{ AZClockStepProof copy=s; CAZBinaryIO io; return AZOperatingCodeAZClockStepProof(io,copy) && io.Bytes(payload); }
+bool AZOperatingTestCoalescePayload(const AZClockCoalesceProof &c,uchar &payload[])
+{ AZClockCoalesceProof copy=c; CAZBinaryIO io; return AZOperatingCodeAZClockCoalesceProof(io,copy) && io.Bytes(payload); }
 void AZOperatingClockCases()
 {
    AZError error; AZBinding b=AZOperatingTestBinding(); AZClockMap map=AZOperatingTestMap();
@@ -272,34 +272,34 @@ void AZOperatingClockCases()
    uchar g_body[]; StringToCharArray("g-body",g_body,0,WHOLE_ARRAY,CP_UTF8); ArrayResize(g_body,ArraySize(g_body)-1);
    string cf_sha="",g_sha=""; AZBinaryDigest(cf_body,cf_sha); AZBinaryDigest(g_body,g_sha);
    string prev="";
-   records[0].binding=b; records[0].sequence=1; records[0].lineage_id="lineage-1"; records[0].kind="quote"; records[0].previous_digest=prev; records[0].payload_hex=AZOperatingTestQuoteHex(q1);
+   records[0].binding=b; records[0].sequence=1; records[0].lineage_id="lineage-1"; records[0].kind="quote"; records[0].previous_digest=prev; AZOperatingTestQuotePayload(q1,records[0].payload);
    AZOperatingProofRecordDigest(records[0],records[0].digest,error); prev=records[0].digest;
    AZClockHttpProof hcf; hcf.source="cloudflare_trace"; hcf.status=200; hcf.response_headers="Date: Fri, 01 Dec 2023 00:00:00 GMT"; hcf.response_body_sha256=cf_sha; hcf.request_start_uptime_msc=500000; hcf.request_end_uptime_msc=500100; hcf.before=q1; hcf.after=q1b;
-   records[1].binding=b; records[1].sequence=2; records[1].lineage_id="lineage-1"; records[1].kind="http"; records[1].previous_digest=prev; records[1].payload_hex=AZOperatingTestHttpHex(hcf);
+   records[1].binding=b; records[1].sequence=2; records[1].lineage_id="lineage-1"; records[1].kind="http"; records[1].previous_digest=prev; AZOperatingTestHttpPayload(hcf,records[1].payload);
    AZOperatingProofRecordDigest(records[1],records[1].digest,error); prev=records[1].digest;
    AZClockHttpProof hg; hg.source="google_generate_204"; hg.status=204; hg.response_headers="Date: Fri, 01 Dec 2023 00:00:01 GMT"; hg.response_body_sha256=g_sha; hg.request_start_uptime_msc=500100; hg.request_end_uptime_msc=500200; hg.before=q1; hg.after=q1b;
-   records[2].binding=b; records[2].sequence=3; records[2].lineage_id="lineage-1"; records[2].kind="http"; records[2].previous_digest=prev; records[2].payload_hex=AZOperatingTestHttpHex(hg);
+   records[2].binding=b; records[2].sequence=3; records[2].lineage_id="lineage-1"; records[2].kind="http"; records[2].previous_digest=prev; AZOperatingTestHttpPayload(hg,records[2].payload);
    AZOperatingProofRecordDigest(records[2],records[2].digest,error); prev=records[2].digest;
    AZClockLeaseProof lp; lp.lease=AZOperatingTestLease("ea-1","n-1",map_digest); lp.cloudflare_http_record=2; lp.google_http_record=3;
-   records[3].binding=b; records[3].sequence=4; records[3].lineage_id="lineage-1"; records[3].kind="lease"; records[3].previous_digest=prev; records[3].payload_hex=AZOperatingTestLeaseProofHex(lp);
+   records[3].binding=b; records[3].sequence=4; records[3].lineage_id="lineage-1"; records[3].kind="lease"; records[3].previous_digest=prev; AZOperatingTestLeaseProofPayload(lp,records[3].payload);
    AZOperatingProofRecordDigest(records[3],records[3].digest,error); prev=records[3].digest;
-   records[4].binding=b; records[4].sequence=5; records[4].lineage_id="lineage-1"; records[4].kind="quote"; records[4].previous_digest=prev; records[4].payload_hex=AZOperatingTestQuoteHex(q2);
+   records[4].binding=b; records[4].sequence=5; records[4].lineage_id="lineage-1"; records[4].kind="quote"; records[4].previous_digest=prev; AZOperatingTestQuotePayload(q2,records[4].payload);
    AZOperatingProofRecordDigest(records[4],records[4].digest,error); prev=records[4].digest;
    AZClockStepProof sp1; sp1.from_quote_record=1; sp1.to_quote_record=5; sp1.lease_record=4;
    sp1.row.server_from=1700000000; sp1.row.server_until=1700000001; sp1.row.utc_from=1699989200; sp1.row.utc_until=1699989201; sp1.row.offset_seconds=10800; sp1.row.provenance="broker"; sp1.row.version="v1";
-   records[5].binding=b; records[5].sequence=6; records[5].lineage_id="lineage-1"; records[5].kind="step"; records[5].previous_digest=prev; records[5].payload_hex=AZOperatingTestStepHex(sp1);
+   records[5].binding=b; records[5].sequence=6; records[5].lineage_id="lineage-1"; records[5].kind="step"; records[5].previous_digest=prev; AZOperatingTestStepPayload(sp1,records[5].payload);
    AZOperatingProofRecordDigest(records[5],records[5].digest,error); prev=records[5].digest;
-   records[6].binding=b; records[6].sequence=7; records[6].lineage_id="lineage-1"; records[6].kind="quote"; records[6].previous_digest=prev; records[6].payload_hex=AZOperatingTestQuoteHex(q3);
+   records[6].binding=b; records[6].sequence=7; records[6].lineage_id="lineage-1"; records[6].kind="quote"; records[6].previous_digest=prev; AZOperatingTestQuotePayload(q3,records[6].payload);
    AZOperatingProofRecordDigest(records[6],records[6].digest,error); prev=records[6].digest;
    AZClockStepProof sp2; sp2.from_quote_record=5; sp2.to_quote_record=7; sp2.lease_record=4;
    sp2.row.server_from=1700000001; sp2.row.server_until=1700000002; sp2.row.utc_from=1699989201; sp2.row.utc_until=1699989202; sp2.row.offset_seconds=10800; sp2.row.provenance="broker"; sp2.row.version="v1";
-   records[7].binding=b; records[7].sequence=8; records[7].lineage_id="lineage-1"; records[7].kind="step"; records[7].previous_digest=prev; records[7].payload_hex=AZOperatingTestStepHex(sp2);
+   records[7].binding=b; records[7].sequence=8; records[7].lineage_id="lineage-1"; records[7].kind="step"; records[7].previous_digest=prev; AZOperatingTestStepPayload(sp2,records[7].payload);
    AZOperatingProofRecordDigest(records[7],records[7].digest,error); prev=records[7].digest;
-   records[8].binding=b; records[8].sequence=9; records[8].lineage_id="lineage-1"; records[8].kind="quote"; records[8].previous_digest=prev; records[8].payload_hex=AZOperatingTestQuoteHex(q4);
+   records[8].binding=b; records[8].sequence=9; records[8].lineage_id="lineage-1"; records[8].kind="quote"; records[8].previous_digest=prev; AZOperatingTestQuotePayload(q4,records[8].payload);
    AZOperatingProofRecordDigest(records[8],records[8].digest,error); prev=records[8].digest;
    AZClockStepProof sp3; sp3.from_quote_record=7; sp3.to_quote_record=9; sp3.lease_record=4;
    sp3.row.server_from=1700000002; sp3.row.server_until=1700000003; sp3.row.utc_from=1699989202; sp3.row.utc_until=1699989203; sp3.row.offset_seconds=10800; sp3.row.provenance="broker"; sp3.row.version="v1";
-   records[9].binding=b; records[9].sequence=10; records[9].lineage_id="lineage-1"; records[9].kind="step"; records[9].previous_digest=prev; records[9].payload_hex=AZOperatingTestStepHex(sp3);
+   records[9].binding=b; records[9].sequence=10; records[9].lineage_id="lineage-1"; records[9].kind="step"; records[9].previous_digest=prev; AZOperatingTestStepPayload(sp3,records[9].payload);
    AZOperatingProofRecordDigest(records[9],records[9].digest,error); prev=records[9].digest;
    // F-C6c: the prior digest is the coverage digest of the three step
    // rows exactly as they stood before this coalesce (binding b,
@@ -313,10 +313,12 @@ void AZOperatingClockCases()
    AZClockCoalesceProof cp; cp.prior_coverage_digest=pre_cov_digest;
    ArrayResize(cp.step_records,3); cp.step_records[0]=6; cp.step_records[1]=8; cp.step_records[2]=10;
    cp.row.server_from=1700000000; cp.row.server_until=1700000003; cp.row.utc_from=1699989200; cp.row.utc_until=1699989203; cp.row.offset_seconds=10800; cp.row.provenance="broker"; cp.row.version="v1";
-   records[10].binding=b; records[10].sequence=11; records[10].lineage_id="lineage-1"; records[10].kind="coalesce"; records[10].previous_digest=prev; records[10].payload_hex=AZOperatingTestCoalesceHex(cp);
+   records[10].binding=b; records[10].sequence=11; records[10].lineage_id="lineage-1"; records[10].kind="coalesce"; records[10].previous_digest=prev; AZOperatingTestCoalescePayload(cp,records[10].payload);
    AZOperatingProofRecordDigest(records[10],records[10].digest,error);
    uchar wrapped[]; string batch_name="";
-   AZAssert(AZOperatingEncodeProofBatch(records,"","",wrapped,batch_name,error) && batch_name=="1-11-"+records[10].digest+".bin","operating_proof_batch_name");
+   bool batch_encoded=AZOperatingEncodeProofBatch(records,"","",wrapped,batch_name,error);
+   string expected_batch_sha=""; AZBinaryDigest(wrapped,expected_batch_sha);
+   AZAssert(batch_encoded && batch_name=="v2-"+expected_batch_sha+".bin","operating_proof_batch_name");
    string batch_sha=""; AZBinaryDigest(wrapped,batch_sha);
    CAZMemoryProofStore store; store.PutBatch(batch_name,wrapped);
    AZAssert(store.PutArtifact(cf_sha,cf_body,error) && store.PutArtifact(g_sha,g_body,error),"operating_proof_artifacts");
@@ -330,7 +332,7 @@ void AZOperatingClockCases()
    AZClockProofRecord corrupt_records[]; ArrayResize(corrupt_records,11);
    for(int i=0;i<11;i++) corrupt_records[i]=records[i];
    AZClockQuoteProof bad_q=q1; bad_q.bid=101;
-   corrupt_records[0].payload_hex=AZOperatingTestQuoteHex(bad_q);
+   AZOperatingTestQuotePayload(bad_q,corrupt_records[0].payload);
    uchar corrupt_wrapped[]; string corrupt_name="";
    AZAssert(AZOperatingEncodeProofBatch(corrupt_records,"","",corrupt_wrapped,corrupt_name,error),"operating_proof_corrupt_batch_encodes");
    string corrupt_sha=""; AZBinaryDigest(corrupt_wrapped,corrupt_sha);
@@ -352,7 +354,7 @@ void AZOperatingClockCases()
    string skip_manifest=""; AZOperatingProofHeadDigest(skip_head,skip_manifest,error); skip_head.manifest_digest=skip_manifest;
    AZAssert(!AZClockProofReplay(skip_head,skip_store,no_lineages,replayed,error),"operating_proof_skipped_sequence_refused");
    AZClockProofRecord many[]; ArrayResize(many,257);
-   for(int i=0;i<257;i++) { many[i].binding=b; many[i].sequence=i+1; many[i].lineage_id="lineage-1"; many[i].kind="quote"; many[i].payload_hex=""; many[i].digest=AZOperatingTestHex("a"); }
+   for(int i=0;i<257;i++) { many[i].binding=b; many[i].sequence=i+1; many[i].lineage_id="lineage-1"; many[i].kind="quote"; ArrayResize(many[i].payload,0); many[i].digest=AZOperatingTestHex("a"); }
    uchar many_wrapped[]; string many_name="";
    AZAssert(!AZOperatingEncodeProofBatch(many,"","",many_wrapped,many_name,error),"operating_proof_batch_256_limit");
    // I3 recovery stage (pure candidate construction).
@@ -431,30 +433,30 @@ bool AZOperatingFixBuildReplay(const AZClockRow &step_row,const long from_server
    string cf_sha="",g_sha=""; AZBinaryDigest(cf_body,cf_sha); AZBinaryDigest(g_body,g_sha);
    if(!store.PutArtifact(cf_sha,cf_body,error) || !store.PutArtifact(g_sha,g_body,error)) return false;
    int count=use_coalesce ? 8 : 7; ArrayResize(records,count); string prev="";
-   records[0].binding=b; records[0].sequence=1; records[0].lineage_id="lineage-1"; records[0].kind="quote"; records[0].previous_digest=prev; records[0].payload_hex=AZOperatingTestQuoteHex(q1);
+   records[0].binding=b; records[0].sequence=1; records[0].lineage_id="lineage-1"; records[0].kind="quote"; records[0].previous_digest=prev; AZOperatingTestQuotePayload(q1,records[0].payload);
    AZOperatingProofRecordDigest(records[0],records[0].digest,error); prev=records[0].digest;
    AZClockHttpProof hcf; hcf.source="cloudflare_trace"; hcf.status=200; hcf.response_headers="Date: Fri, 01 Dec 2023 00:00:00 GMT"; hcf.response_body_sha256=cf_sha; hcf.request_start_uptime_msc=500000; hcf.request_end_uptime_msc=500100; hcf.before=q1; hcf.after=q1b;
-   records[1].binding=b; records[1].sequence=2; records[1].lineage_id="lineage-1"; records[1].kind="http"; records[1].previous_digest=prev; records[1].payload_hex=AZOperatingTestHttpHex(hcf);
+   records[1].binding=b; records[1].sequence=2; records[1].lineage_id="lineage-1"; records[1].kind="http"; records[1].previous_digest=prev; AZOperatingTestHttpPayload(hcf,records[1].payload);
    AZOperatingProofRecordDigest(records[1],records[1].digest,error); prev=records[1].digest;
    AZClockHttpProof hg; hg.source="google_generate_204"; hg.status=204; hg.response_headers="Date: Fri, 01 Dec 2023 00:00:01 GMT"; hg.response_body_sha256=g_sha; hg.request_start_uptime_msc=500100; hg.request_end_uptime_msc=500200; hg.before=q1; hg.after=q1b;
-   records[2].binding=b; records[2].sequence=3; records[2].lineage_id="lineage-1"; records[2].kind="http"; records[2].previous_digest=prev; records[2].payload_hex=AZOperatingTestHttpHex(hg);
+   records[2].binding=b; records[2].sequence=3; records[2].lineage_id="lineage-1"; records[2].kind="http"; records[2].previous_digest=prev; AZOperatingTestHttpPayload(hg,records[2].payload);
    AZOperatingProofRecordDigest(records[2],records[2].digest,error); prev=records[2].digest;
    AZClockLeaseProof lp; lp.lease=AZOperatingTestLease("ea-1","n-1",map_digest); lp.cloudflare_http_record=2; lp.google_http_record=3;
-   records[3].binding=b; records[3].sequence=4; records[3].lineage_id="lineage-1"; records[3].kind="lease"; records[3].previous_digest=prev; records[3].payload_hex=AZOperatingTestLeaseProofHex(lp);
+   records[3].binding=b; records[3].sequence=4; records[3].lineage_id="lineage-1"; records[3].kind="lease"; records[3].previous_digest=prev; AZOperatingTestLeaseProofPayload(lp,records[3].payload);
    AZOperatingProofRecordDigest(records[3],records[3].digest,error); prev=records[3].digest;
    AZClockQuoteProof qf; qf.symbol="NAS100"; qf.server_msc=from_server*1000; qf.observed_uptime_msc=500000; qf.active_lease_record=4; qf.bid=100; qf.ask=100.01;
-   records[4].binding=b; records[4].sequence=5; records[4].lineage_id="lineage-1"; records[4].kind="quote"; records[4].previous_digest=prev; records[4].payload_hex=AZOperatingTestQuoteHex(qf);
+   records[4].binding=b; records[4].sequence=5; records[4].lineage_id="lineage-1"; records[4].kind="quote"; records[4].previous_digest=prev; AZOperatingTestQuotePayload(qf,records[4].payload);
    AZOperatingProofRecordDigest(records[4],records[4].digest,error); prev=records[4].digest;
    AZClockQuoteProof qt; qt.symbol="NAS100"; qt.server_msc=to_server*1000; qt.observed_uptime_msc=500001; qt.active_lease_record=4; qt.bid=100; qt.ask=100.01;
-   records[5].binding=b; records[5].sequence=6; records[5].lineage_id="lineage-1"; records[5].kind="quote"; records[5].previous_digest=prev; records[5].payload_hex=AZOperatingTestQuoteHex(qt);
+   records[5].binding=b; records[5].sequence=6; records[5].lineage_id="lineage-1"; records[5].kind="quote"; records[5].previous_digest=prev; AZOperatingTestQuotePayload(qt,records[5].payload);
    AZOperatingProofRecordDigest(records[5],records[5].digest,error); prev=records[5].digest;
    AZClockStepProof sp; sp.from_quote_record=5; sp.to_quote_record=6; sp.lease_record=4; sp.row=step_row;
-   records[6].binding=b; records[6].sequence=7; records[6].lineage_id="lineage-1"; records[6].kind="step"; records[6].previous_digest=prev; records[6].payload_hex=AZOperatingTestStepHex(sp);
+   records[6].binding=b; records[6].sequence=7; records[6].lineage_id="lineage-1"; records[6].kind="step"; records[6].previous_digest=prev; AZOperatingTestStepPayload(sp,records[6].payload);
    AZOperatingProofRecordDigest(records[6],records[6].digest,error); prev=records[6].digest;
    if(use_coalesce)
    {
       AZClockCoalesceProof cp; cp.prior_coverage_digest=coalesce_prior; ArrayResize(cp.step_records,1); cp.step_records[0]=7; cp.row=step_row;
-      records[7].binding=b; records[7].sequence=8; records[7].lineage_id="lineage-1"; records[7].kind="coalesce"; records[7].previous_digest=prev; records[7].payload_hex=AZOperatingTestCoalesceHex(cp);
+      records[7].binding=b; records[7].sequence=8; records[7].lineage_id="lineage-1"; records[7].kind="coalesce"; records[7].previous_digest=prev; AZOperatingTestCoalescePayload(cp,records[7].payload);
       AZOperatingProofRecordDigest(records[7],records[7].digest,error);
    }
    uchar wrapped[]; string batch_name="";

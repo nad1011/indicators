@@ -14,8 +14,8 @@
 #define AZ03_CLOCK_LEASE_SOURCE_ID "cloudflare_trace+google_generate_204"
 #define AZ03_CLOCK_LEASE_SOURCE_VERSION "az03-clock-lease-v1"
 #define AZ03_SERVICE_WRAPPER_V2 "az03-service-v2"
-#define AZ03_CLOCK_PROOF_BATCH_WRAPPER "az03-clock-proof-batch-v1"
-#define AZ03_CLOCK_PROOF_HEAD_WRAPPER "az03-clock-proof-head-v1"
+#define AZ03_CLOCK_PROOF_BATCH_WRAPPER "az03-clock-proof-batch-v2"
+#define AZ03_CLOCK_PROOF_HEAD_WRAPPER "az03-clock-proof-head-v2"
 #define AZ03_STATE_TRAILER_FORMAT "az03-state-operating-trailer-v1"
 bool AZOperatingIsHex64(const string value)
 {
@@ -25,6 +25,26 @@ bool AZOperatingIsHex64(const string value)
       int c=StringGetCharacter(value,i);
       if(!((c>='0' && c<='9') || (c>='a' && c<='f'))) return false;
    }
+   return true;
+}
+bool AZOperatingProofBatchName(const string sha256,string &name,AZError &error)
+{
+   if(!AZOperatingIsHex64(sha256)) return AZFail(error,"operating_batch_name","complete lowercase batch SHA256 required");
+   name="v2-"+sha256+".bin"; return true;
+}
+bool AZOperatingProofPathCapacity(const string absolute_home,AZError &error)
+{
+   int n=StringLen(absolute_home);
+   string normalized=absolute_home; StringReplace(normalized,"/","\\");
+   int first=n>0 ? StringGetCharacter(normalized,0) : 0;
+   bool letter=(first>='A' && first<='Z') || (first>='a' && first<='z');
+   bool drive=n>=3 && letter && StringGetCharacter(normalized,1)==':' && StringGetCharacter(normalized,2)=='\\';
+   int server_end=StringFind(normalized,"\\",2),share_end=StringFind(normalized,"\\",server_end+1);
+   bool unc=n>=5 && StringSubstr(normalized,0,2)=="\\\\" && server_end>2 && share_end>server_end+1;
+   bool trailing=n>0 && (StringGetCharacter(absolute_home,n-1)=='/' || StringGetCharacter(absolute_home,n-1)=='\\');
+   // MQL StringLen counts UTF16 units; longest final destination is artifacts/<64hex>.
+   if((!drive && !unc) || !trailing || n+83>259 || n+86>259 || n+20>259)
+      return AZFail(error,"operating_path_capacity","absolute proof destinations exceed supported path capacity");
    return true;
 }
 bool AZOperatingTextDigest(const string text,string &digest)
@@ -46,7 +66,15 @@ bool AZOperatingHexToBytes(const string hex,uchar &bytes[],AZError &error)
 }
 bool AZOperatingBytesToHex(const uchar &bytes[],string &hex)
 {
-   hex=""; for(int i=0;i<ArraySize(bytes);i++) hex+=StringFormat("%02x",bytes[i]); return true;
+   int n=ArraySize(bytes); if(n>33554432) return false;
+   uchar ascii[]; if(ArrayResize(ascii,n*2)!=n*2) return false;
+   const string digits="0123456789abcdef";
+   for(int i=0;i<n;i++)
+   {
+      ascii[i*2]=(uchar)StringGetCharacter(digits,bytes[i]>>4);
+      ascii[i*2+1]=(uchar)StringGetCharacter(digits,bytes[i]&15);
+   }
+   hex=n==0 ? "" : CharArrayToString(ascii,0,n*2,CP_UTF8); return true;
 }
 // Typed codecs for the operating structs, in design field order. BinaryIO
 // array discipline mirrors the generated AZState codec (Length, then items).
@@ -189,9 +217,10 @@ bool AZOperatingCodeAZClockTransitionProof(CAZBinaryIO &io,AZClockTransitionProo
 }
 bool AZOperatingCodeAZClockProofRecord(CAZBinaryIO &io,AZClockProofRecord &v)
 {
+   int start=io.Position();
    if(!AZStateCodeAZBinding(io,v.binding) || !io.Long(v.sequence) || !io.Text(v.lineage_id) || !io.Text(v.kind) ||
-      !io.Text(v.previous_digest) || !io.Text(v.payload_hex) || !io.Text(v.digest)) return false;
-   return io.Good();
+      !io.Text(v.previous_digest) || !io.Octets(v.payload,65536) || !io.Text(v.digest)) return false;
+   return io.Good() && io.Position()-start<=65536;
 }
 bool AZOperatingEncodePolicy(const AZClockLeasePolicy &v,uchar &bytes[],AZError &error)
 { AZClockLeasePolicy copy=v; CAZBinaryIO io; if(!AZOperatingCodeAZClockLeasePolicy(io,copy) || !io.Bytes(bytes)) return AZFail(error,"operating_encode","lease policy encoding failed"); return true; }
@@ -228,10 +257,11 @@ bool AZOperatingTransitionDigest(const AZClockTransitionProof &v,string &digest,
 bool AZOperatingRecordDigest(const AZClockProofRecord &v,string &digest,AZError &error)
 {
    // Digest covers all preceding fields, including the length-prefixed
-   // payload hex, excluding only digest itself.
+   // raw payload, excluding only digest itself.
    AZClockProofRecord copy=v; copy.digest=""; CAZBinaryIO io; uchar bytes[];
    if(!AZStateCodeAZBinding(io,copy.binding) || !io.Long(copy.sequence) || !io.Text(copy.lineage_id) || !io.Text(copy.kind) ||
-      !io.Text(copy.previous_digest) || !io.Text(copy.payload_hex) || !io.Bytes(bytes)) return AZFail(error,"operating_encode","record digest encoding failed");
+      !io.Text(copy.previous_digest) || !io.Octets(copy.payload,65536) || !io.Bytes(bytes)) return AZFail(error,"operating_encode","record digest encoding failed");
+   if(ArraySize(bytes)+68>65536) return AZFail(error,"operating_record_size","full proof record over 64KiB");
    return AZBinaryDigest(bytes,digest);
 }
 // State trailer: magic + int body length + BinaryIO body (format, version,
@@ -607,18 +637,26 @@ public:
 // COMMITTED), mirroring AZReadCommittedBinary.
 bool AZOperatingWrapCommitted(const string format,const uchar &payload[],uchar &wrapped[],AZError &error)
 {
-   if(ArraySize(payload)>1048576) return AZFail(error,"operating_wrapper_size","committed payload over 1MiB");
+   uchar format_bytes[]; int format_size=StringToCharArray(format,format_bytes,0,WHOLE_ARRAY,CP_UTF8)-1;
+   if(format_size<0 || 93+(long)format_size+2*(long)ArraySize(payload)>1048576)
+      return AZFail(error,"operating_wrapper_size","complete wrapper over 1MiB");
    string digest; if(!AZBinaryDigest(payload,digest)) return AZFail(error,"operating_wrapper_checksum","payload digest failed");
    string hex; if(!AZOperatingBytesToHex(payload,hex)) return AZFail(error,"operating_wrapper_hex","payload hex failed");
    string tag=format,marker="COMMITTED"; int count=ArraySize(payload);
    CAZBinaryIO io; if(!io.Text(tag) || !io.Int(count) || !io.Text(hex) || !io.Text(digest) || !io.Text(marker) || !io.Bytes(wrapped))
       return AZFail(error,"operating_wrapper_encode","committed wrapper encoding failed");
+   if(ArraySize(wrapped)>1048576) return AZFail(error,"operating_wrapper_size","complete wrapper over 1MiB");
    return true;
 }
 bool AZOperatingUnwrapCommitted(const uchar &wrapped[],const string format,uchar &payload[],AZError &error)
 {
+   if(ArraySize(wrapped)>1048576) return AZFail(error,"operating_wrapper_size","complete wrapper over 1MiB");
    CAZBinaryIO io; io.Decode(wrapped); string tag,hex,digest,marker; int n=0;
-   if(!io.Text(tag) || tag!=format || !io.Int(n) || n<=0 || n>1048576 || !io.Text(hex) || StringLen(hex)!=n*2 || !io.Text(digest) || !io.Text(marker) || marker!="COMMITTED" || !io.End())
+   if(!io.Text(tag)) return AZFail(error,"operating_wrapper_format","complete wrapper required");
+   if((format==AZ03_CLOCK_PROOF_BATCH_WRAPPER || format==AZ03_CLOCK_PROOF_HEAD_WRAPPER) &&
+      (tag=="az03-clock-proof-batch-v1" || tag=="az03-clock-proof-head-v1"))
+      return AZFail(error,"operating_proof_prototype_version","prototype hex proof cannot grant authority");
+   if(tag!=format || !io.Int(n) || n<=0 || n>1048576 || !io.Text(hex) || StringLen(hex)!=n*2 || !io.Text(digest) || !io.Text(marker) || marker!="COMMITTED" || !io.End())
       return AZFail(error,"operating_wrapper_format","complete checksummed committed wrapper required");
    if(!AZOperatingHexToBytes(hex,payload,error)) return false;
    string actual; if(!AZBinaryDigest(payload,actual) || actual!=digest) return AZFail(error,"operating_wrapper_checksum","committed wrapper checksum mismatch");
@@ -637,11 +675,13 @@ bool AZOperatingProofRecordDigest(const AZClockProofRecord &record,string &diges
    // codec appends digest last, so encode the prefix fields directly.
    CAZBinaryIO io; uchar bytes[];
    if(!AZStateCodeAZBinding(io,copy.binding) || !io.Long(copy.sequence) || !io.Text(copy.lineage_id) || !io.Text(copy.kind) ||
-      !io.Text(copy.previous_digest) || !io.Text(copy.payload_hex) || !io.Bytes(bytes)) return AZFail(error,"operating_encode","record digest encoding failed");
+      !io.Text(copy.previous_digest) || !io.Octets(copy.payload,65536) || !io.Bytes(bytes)) return AZFail(error,"operating_encode","record digest encoding failed");
+   if(ArraySize(bytes)+68>65536) return AZFail(error,"operating_record_size","full proof record over 64KiB");
    return AZBinaryDigest(bytes,digest);
 }
 bool AZOperatingDecodeProofRecord(const uchar &bytes[],AZClockProofRecord &record,AZError &error)
 {
+   if(ArraySize(bytes)>65536) return AZFail(error,"operating_record_size","full proof record over 64KiB");
    CAZBinaryIO io; io.Decode(bytes); AZClockProofRecord staged;
    if(!AZOperatingCodeAZClockProofRecord(io,staged) || !io.End()) return AZFail(error,"operating_record_decode","complete proof record required");
    string digest; if(!AZOperatingProofRecordDigest(staged,digest,error) || digest!=staged.digest) return AZFail(error,"operating_record_digest","proof record digest mismatch");
@@ -658,7 +698,8 @@ bool AZOperatingEncodeProofBatch(const AZClockProofRecord &records[],const strin
    for(int i=0;i<n;i++) { AZClockProofRecord copy=records[i]; if(!AZOperatingCodeAZClockProofRecord(io,copy)) return AZFail(error,"operating_encode","proof batch record encoding failed"); }
    uchar payload[]; if(!io.Bytes(payload)) return AZFail(error,"operating_encode","proof batch bytes failed");
    if(!AZOperatingWrapCommitted(AZ03_CLOCK_PROOF_BATCH_WRAPPER,payload,wrapped,error)) return false;
-   name=IntegerToString(records[0].sequence)+"-"+IntegerToString(records[n-1].sequence)+"-"+records[n-1].digest+".bin"; return true;
+   string batch_sha; if(!AZBinaryDigest(wrapped,batch_sha)) return AZFail(error,"operating_batch_sha","wrapped batch digest failed");
+   return AZOperatingProofBatchName(batch_sha,name,error);
 }
 bool AZOperatingDecodeProofBatch(const uchar &wrapped[],AZClockProofRecord &records[],string &previous_name,string &previous_sha,long &first_sequence,long &last_sequence,AZError &error)
 {
@@ -809,6 +850,8 @@ bool AZClockProofReplay(const AZClockProofHead &head,IAZClockProofStore &store,c
    int batch_count=0;
    while(true)
    {
+      string canonical; if(!AZOperatingProofBatchName(expected_sha,canonical,error) || name!=canonical)
+         return AZFail(error,"operating_batch_name","proof batch name must match linked SHA256");
       uchar raw[]; if(!store.ReadBatch(name,raw,error)) return false;
       if((long)ArraySize(raw)>1073741824) return AZFail(error,"operating_proof_capacity","proof batch over limit");
       string actual; if(!AZBinaryDigest(raw,actual) || actual!=expected_sha) return AZFail(error,"operating_batch_sha","proof batch content address mismatch");
@@ -840,7 +883,7 @@ bool AZClockProofReplay(const AZClockProofHead &head,IAZClockProofStore &store,c
       if(record.sequence!=idx+1) return AZFail(error,"operating_record_sequence","proof sequence must advance by one");
       if(record.previous_digest!=previous_digest) return AZFail(error,"operating_record_chain","proof previous-digest chain broken");
       previous_digest=record.digest;
-      uchar payload_bytes[]; if(!AZOperatingHexToBytes(record.payload_hex,payload_bytes,error)) return false;
+      uchar payload_bytes[]; ArrayCopy(payload_bytes,record.payload);
       CAZBinaryIO pio; pio.Decode(payload_bytes);
       if(record.kind=="quote")
       {
@@ -899,9 +942,9 @@ bool AZClockProofReplay(const AZClockProofHead &head,IAZClockProofStore &store,c
             return AZFail(error,"operating_step_proof_ref","step proof must reference earlier quote and lease records");
          // Decode the referenced quote/lease payloads to validate the step.
          uchar fq_bytes[],tq_bytes[],lq_bytes[]; AZClockQuoteProof fq,tq; AZClockLeaseProof lproof;
-         if(!AZOperatingHexToBytes(all[sp.from_quote_record-1].payload_hex,fq_bytes,error)) return false;
-         if(!AZOperatingHexToBytes(all[sp.to_quote_record-1].payload_hex,tq_bytes,error)) return false;
-         if(!AZOperatingHexToBytes(all[sp.lease_record-1].payload_hex,lq_bytes,error)) return false;
+         ArrayCopy(fq_bytes,all[sp.from_quote_record-1].payload);
+         ArrayCopy(tq_bytes,all[sp.to_quote_record-1].payload);
+         ArrayCopy(lq_bytes,all[sp.lease_record-1].payload);
          CAZBinaryIO fio; fio.Decode(fq_bytes); if(!AZOperatingCodeAZClockQuoteProof(fio,fq) || !fio.End()) return AZFail(error,"operating_step_proof","from-quote proof undecodable");
          CAZBinaryIO tio; tio.Decode(tq_bytes); if(!AZOperatingCodeAZClockQuoteProof(tio,tq) || !tio.End()) return AZFail(error,"operating_step_proof","to-quote proof undecodable");
          CAZBinaryIO lio; lio.Decode(lq_bytes); if(!AZOperatingCodeAZClockLeaseProof(lio,lproof) || !lio.End()) return AZFail(error,"operating_step_proof","lease proof undecodable");

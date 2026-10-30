@@ -51,7 +51,7 @@ REFERENCE_HASH = "84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d32833
 MINIMUM_CASES = {
     "smoke": 1,
     "smoke-red": 1,
-    "contracts": 93,
+    "contracts": 132,
     "feed": 72,
     "h1": 118,
     "ifvg": 253,

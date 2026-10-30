@@ -8,7 +8,7 @@
     "expected_failures": 1
   },
   "contracts": {
-    "case_count": 93,
+    "case_count": 132,
     "expected_failures": 0
   },
   "feed": {

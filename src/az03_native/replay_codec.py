@@ -25,14 +25,6 @@ def save_closure(source, roots=ROOTS):
             if not declaration:
                 continue
             primitive, members = declaration.split(None, 1)
-            if primitive not in {
-                "bool",
-                "int",
-                "long",
-                "double",
-                "string",
-            } and not primitive.startswith("AZ"):
-                raise ValueError("unsupported codec member declaration: " + declaration)
             for member in members.split(","):
                 name = re.fullmatch(r"(\w+)(?:\[(\d*)\])?", member.strip())
                 if not name:
@@ -47,6 +39,8 @@ def save_closure(source, roots=ROOTS):
         for child, _, _ in structs[kind]:
             if child.startswith("AZ"):
                 visit(child)
+            elif child not in {"bool", "int", "long", "double", "string"}:
+                raise ValueError("unsupported codec member declaration: " + child)
         result[kind] = structs[kind]
 
     for kind in roots:

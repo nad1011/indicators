@@ -656,6 +656,7 @@ struct AZClockProofRecord
 {
    AZBinding binding;
    long sequence;
-   string lineage_id,kind,previous_digest,payload_hex,digest;
+   string lineage_id,kind,previous_digest,digest;
+   uchar payload[];
 };
 #endif

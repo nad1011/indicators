@@ -237,28 +237,28 @@ private:
       if(m_config.loaded && (staged.config_id!=m_config.config_id || staged.config_version!=m_config.config_version)) return AZFail(error,"operating_policy_config","clock policy must identify the loaded configuration");
       m_operating_policy=staged; m_operating_policy_loaded=true; return true;
    }
-   bool OperatingProofHex(const AZClockQuoteProof &q,string &hex,AZError &error)
+   bool OperatingProofPayload(const AZClockQuoteProof &q,uchar &payload[],AZError &error)
    {
-      CAZBinaryIO io; uchar bytes[]; AZClockQuoteProof copy=q;
-      if(!AZOperatingCodeAZClockQuoteProof(io,copy) || !io.Bytes(bytes) || !AZOperatingBytesToHex(bytes,hex)) return AZFail(error,"operating_encode","quote proof encoding failed");
+      CAZBinaryIO io; AZClockQuoteProof copy=q;
+      if(!AZOperatingCodeAZClockQuoteProof(io,copy) || !io.Bytes(payload)) return AZFail(error,"operating_encode","quote proof encoding failed");
       return true;
    }
-   bool OperatingProofHex(const AZClockHttpProof &h,string &hex,AZError &error)
+   bool OperatingProofPayload(const AZClockHttpProof &h,uchar &payload[],AZError &error)
    {
-      CAZBinaryIO io; uchar bytes[]; AZClockHttpProof copy=h;
-      if(!AZOperatingCodeAZClockHttpProof(io,copy) || !io.Bytes(bytes) || !AZOperatingBytesToHex(bytes,hex)) return AZFail(error,"operating_encode","HTTP proof encoding failed");
+      CAZBinaryIO io; AZClockHttpProof copy=h;
+      if(!AZOperatingCodeAZClockHttpProof(io,copy) || !io.Bytes(payload)) return AZFail(error,"operating_encode","HTTP proof encoding failed");
       return true;
    }
-   bool OperatingProofHex(const AZClockLeaseProof &l,string &hex,AZError &error)
+   bool OperatingProofPayload(const AZClockLeaseProof &l,uchar &payload[],AZError &error)
    {
-      CAZBinaryIO io; uchar bytes[]; AZClockLeaseProof copy=l;
-      if(!AZOperatingCodeAZClockLeaseProof(io,copy) || !io.Bytes(bytes) || !AZOperatingBytesToHex(bytes,hex)) return AZFail(error,"operating_encode","lease proof encoding failed");
+      CAZBinaryIO io; AZClockLeaseProof copy=l;
+      if(!AZOperatingCodeAZClockLeaseProof(io,copy) || !io.Bytes(payload)) return AZFail(error,"operating_encode","lease proof encoding failed");
       return true;
    }
-   bool OperatingProofHex(const AZClockStepProof &s,string &hex,AZError &error)
+   bool OperatingProofPayload(const AZClockStepProof &s,uchar &payload[],AZError &error)
    {
-      CAZBinaryIO io; uchar bytes[]; AZClockStepProof copy=s;
-      if(!AZOperatingCodeAZClockStepProof(io,copy) || !io.Bytes(bytes) || !AZOperatingBytesToHex(bytes,hex)) return AZFail(error,"operating_encode","step proof encoding failed");
+      CAZBinaryIO io; AZClockStepProof copy=s;
+      if(!AZOperatingCodeAZClockStepProof(io,copy) || !io.Bytes(payload)) return AZFail(error,"operating_encode","step proof encoding failed");
       return true;
    }
    // Operating acquisition for one completed pair, in design order:
@@ -323,13 +323,13 @@ private:
       for(int i=0;i<6;i++)
       {
          records[i].binding=m_binding; records[i].sequence=base_seq+i; records[i].lineage_id=lineage_id; records[i].kind=kinds[i]; records[i].previous_digest=prev;
-         string hex="";
-         if(i==0) { if(!OperatingProofHex(before_proof,hex,error)) return false; }
-         else if(i==1 || i==2) { if(!OperatingProofHex(proofs[i-1],hex,error)) return false; }
-         else if(i==3) { if(!OperatingProofHex(lease_proof,hex,error)) return false; }
-         else if(i==4) { if(!OperatingProofHex(after_proof,hex,error)) return false; }
-         else if(!OperatingProofHex(step_proof,hex,error)) return false;
-         records[i].payload_hex=hex;
+         uchar payload[];
+         if(i==0) { if(!OperatingProofPayload(before_proof,payload,error)) return false; }
+         else if(i==1 || i==2) { if(!OperatingProofPayload(proofs[i-1],payload,error)) return false; }
+         else if(i==3) { if(!OperatingProofPayload(lease_proof,payload,error)) return false; }
+         else if(i==4) { if(!OperatingProofPayload(after_proof,payload,error)) return false; }
+         else if(!OperatingProofPayload(step_proof,payload,error)) return false;
+         ArrayCopy(records[i].payload,payload);
          if(!AZOperatingProofRecordDigest(records[i],records[i].digest,error)) return false;
          prev=records[i].digest;
       }
@@ -349,6 +349,8 @@ private:
       uchar wrapped[]; string batch_name="";
       if(!AZOperatingEncodeProofBatch(records,m_operating_prev_batch_name,m_operating_prev_batch_sha,wrapped,batch_name,error)) return false;
       string batch_sha=""; if(!AZBinaryDigest(wrapped,batch_sha)) return AZFail(error,"operating_encode","proof batch digest failed");
+      string absolute_home=TerminalInfoString(TERMINAL_COMMONDATA_PATH)+"\\Files\\"+m_home;
+      if(!AZOperatingProofPathCapacity(absolute_home,error)) return false;
       FolderCreate(m_home+"clock-proof",FILE_COMMON); FolderCreate(m_home+"clock-proof/artifacts",FILE_COMMON);
       if(!AZLoopWriteBinary(m_home+"clock-proof/"+batch_name,wrapped,error)) return false;
       for(int i=0;i<2;i++)

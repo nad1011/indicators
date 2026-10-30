@@ -22,6 +22,22 @@ Status: **IN PROGRESS / NOT RELEASE-READY**. Live and Telegram remain disabled.
 
 ## Work order
 
+### C1a FIX1 actual Windows acceptance
+
+The 260-character proof path failure was reproduced as MQL5003; identical bytes
+at shorter paths succeeded. The independently reviewed locator amendment uses a
+fixed71-character name derived from the complete wrapped batch SHA256, with exact
+name/link/content checks and a259-UTF16-unit absolute path preflight. The optional
+services fixture collision is repaired with an unused binding and fail-fast setup;
+all assertions and ownership guards are retained.
+
+Fresh6230 results: services348/0, contracts132/0, state103/0. All applicable
+compiles0errors/0warnings; original runners and separate actual-checkout
+verification accepted all three provenances. Details and nonces are in
+`round14-codec-native-results.md`. Isolated tools restored and hash checked.
+Independent C1a review is separate. These passes do not close the controller,
+producer/consumer integration, other repair tasks, actual Observe or release.
+
 1. Reproduce and repair MQL5 compilation without changing wire bytes or loosening guards; independent review.
 2. Close stale Python service expectations against the real registry/assertion set.
 3. Repair the approved operating-clock integration and test actual file-based producer/consumer behavior. Initial targeted review found missing production tick plumbing, proof replay/checkpoint consumption, renewal/continuation and freshness gaps. Review details are private scratch until verified and recorded in the repair report.

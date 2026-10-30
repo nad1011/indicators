@@ -467,6 +467,12 @@ class _Reader:
             raise ValueError("binary_text_size")
         return self._take(size).decode("utf-8")
 
+    def octets(self, maximum: int) -> bytes:
+        size = self.integer()
+        if size < 0 or size > maximum:
+            raise ValueError("operating_record_size")
+        return self._take(size)
+
     def end(self):
         if self.pos != len(self.data):
             raise ValueError("binary_trailing")
@@ -733,8 +739,8 @@ PROOF_RECORD_MAX_BYTES = 65536
 PROOF_MAX_RECORDS = 1048576
 PROOF_MAX_BYTES = 1073741824
 COVERAGE_MAX_ROWS = 512
-PROOF_BATCH_WRAPPER = "az03-clock-proof-batch-v1"
-PROOF_HEAD_WRAPPER = "az03-clock-proof-head-v1"
+PROOF_BATCH_WRAPPER = "az03-clock-proof-batch-v2"
+PROOF_HEAD_WRAPPER = "az03-clock-proof-head-v2"
 STATE_TRAILER_MAGIC = b"AZ03-OPERATING-TRAILER-V1"
 STATE_TRAILER_FORMAT = "az03-state-operating-trailer-v1"
 
@@ -1285,16 +1291,25 @@ def _enc_service_snapshot_fields(snapshot: dict) -> bytes:
 
 
 def _wrap_committed(fmt: str, payload: bytes) -> bytes:
-    if len(payload) > 1048576:
+    if len(_b_text(fmt)) + 89 + 2 * len(payload) > 1048576:
         raise ValueError("operating_wrapper_size")
     digest = hashlib.sha256(payload).hexdigest()
-    return (_b_text(fmt) + _b_int(len(payload)) + _b_text(payload.hex())
-            + _b_text(digest) + _b_text("COMMITTED"))
+    wrapped = (_b_text(fmt) + _b_int(len(payload)) + _b_text(payload.hex())
+               + _b_text(digest) + _b_text("COMMITTED"))
+    if len(wrapped) > 1048576:
+        raise ValueError("operating_wrapper_size")
+    return wrapped
 
 
 def _unwrap_committed(data: bytes, fmt: str) -> bytes:
+    if len(data) > 1048576:
+        raise ValueError("operating_wrapper_size")
     reader = _Reader(data)
-    if reader.text() != fmt:
+    tag = reader.text()
+    if (fmt in (PROOF_BATCH_WRAPPER, PROOF_HEAD_WRAPPER)
+            and tag in ("az03-clock-proof-batch-v1", "az03-clock-proof-head-v1")):
+        raise ValueError("operating_proof_prototype_version")
+    if tag != fmt:
         raise ValueError("operating_wrapper_format")
     size = reader.integer()
     if size <= 0 or size > 1048576:
@@ -1446,9 +1461,11 @@ def _record_canonical(record: dict, *, with_digest: bool) -> bytes:
     payload_bytes = payload if type(payload) is bytes else encode_payload(record["kind"], payload)
     out = (_enc_binding(record["binding"]) + _b_long(record["sequence"])
            + _b_text(record["lineage_id"]) + _b_text(record["kind"])
-           + _b_text(record["previous_digest"]) + _b_text(payload_bytes.hex()))
+           + _b_text(record["previous_digest"]) + _b_int(len(payload_bytes)) + payload_bytes)
     if with_digest:
         out += _b_text(record["digest"])
+    if len(out) + (0 if with_digest else 68) > PROOF_RECORD_MAX_BYTES:
+        raise ValueError("operating_record_size")
     return out
 
 
@@ -1472,15 +1489,11 @@ def decode_proof_record(data: bytes) -> dict:
     record = {"binding": _dec_binding(reader), "sequence": reader.long(),
               "lineage_id": reader.text(), "kind": reader.text(),
               "previous_digest": reader.text()}
-    payload_hex = reader.text()
+    payload_bytes = reader.octets(PROOF_RECORD_MAX_BYTES)
     record["digest"] = reader.text()
     reader.end()
-    try:
-        payload_bytes = bytes.fromhex(payload_hex)
-    except ValueError:
-        raise ValueError("operating_record_hex") from None
-    if payload_bytes.hex() != payload_hex:
-        raise ValueError("operating_record_hex")
+    if len(data) > PROOF_RECORD_MAX_BYTES:
+        raise ValueError("operating_record_size")
     expected = hashlib.sha256(
         _record_canonical({**record, "payload": payload_bytes},
                           with_digest=False)).hexdigest()
@@ -1488,6 +1501,25 @@ def decode_proof_record(data: bytes) -> dict:
         raise ValueError("operating_record_digest")
     record["payload"] = decode_payload(record["kind"], payload_bytes)
     return record
+
+
+def proof_batch_name(sha256: str) -> str:
+    if (not isinstance(sha256, str) or len(sha256) != 64
+            or any(ch not in "0123456789abcdef" for ch in sha256)):
+        raise ValueError("operating_batch_name")
+    return f"v2-{sha256}.bin"
+
+
+def proof_path_capacity(absolute_home: str) -> bool:
+    # Windows MQL counts UTF16 code units, including the complete Common/Files root.
+    from pathlib import PureWindowsPath
+
+    if not absolute_home or not absolute_home.endswith(("/", "\\")):
+        return False
+    if not PureWindowsPath(absolute_home).is_absolute():
+        return False
+    units = len(absolute_home.encode("utf-16-le")) // 2
+    return all(units + suffix <= 259 for suffix in (83, 86, 20))
 
 
 def encode_proof_batch(records, *, previous_name: str, previous_sha: str):
@@ -1500,7 +1532,7 @@ def encode_proof_batch(records, *, previous_name: str, previous_sha: str):
     for record in records:
         payload += _record_canonical(record, with_digest=True)
     wrapped = _wrap_committed(PROOF_BATCH_WRAPPER, payload)
-    name = f"{first['sequence']}-{last['sequence']}-{last['digest']}.bin"
+    name = proof_batch_name(hashlib.sha256(wrapped).hexdigest())
     return name, wrapped
 
 
@@ -1518,14 +1550,8 @@ def decode_proof_batch(data: bytes) -> dict:
         rec = {"binding": _dec_binding(reader), "sequence": reader.long(),
                "lineage_id": reader.text(), "kind": reader.text(),
                "previous_digest": reader.text()}
-        payload_hex = reader.text()
+        payload_bytes = reader.octets(PROOF_RECORD_MAX_BYTES)
         rec["digest"] = reader.text()
-        try:
-            payload_bytes = bytes.fromhex(payload_hex)
-        except ValueError:
-            raise ValueError("operating_record_hex") from None
-        if payload_bytes.hex() != payload_hex:
-            raise ValueError("operating_record_hex")
         expected = hashlib.sha256(
             _record_canonical({**rec, "payload": payload_bytes},
                               with_digest=False)).hexdigest()
@@ -1726,6 +1752,8 @@ def replay_proof_head(head, store, *, lineages) -> dict:
     name = head["last_batch_name"]
     expected_sha = head["last_batch_sha256"]
     while True:
+        if name != proof_batch_name(expected_sha):
+            raise ValueError("operating_batch_name")
         raw = store.read_batch(name)
         if hashlib.sha256(raw).hexdigest() != expected_sha:
             raise ValueError("operating_batch_sha")

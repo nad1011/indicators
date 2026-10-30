@@ -39,6 +39,7 @@ public:
       ArrayCopy(bytes,m_bytes); return true;
    }
    bool Good() { return m_good; }
+   int Position() { return m_at; }
    bool Reading() { return m_read; }
    bool End() { return m_good && (!m_read || m_at==ArraySize(m_bytes)); }
    bool Long(long &value)
@@ -73,6 +74,12 @@ public:
       if(!Int(value) || value<0 || minimum_width<1 || value>67108864/minimum_width ||
          (m_read && value>(ArraySize(m_bytes)-m_at)/minimum_width))
       { m_good=false; return false; } return true;
+   }
+   bool Octets(uchar &value[],const int maximum)
+   {
+      int n=m_read ? 0 : ArraySize(value);
+      if(maximum<0 || !Length(n) || n>maximum) { m_good=false; return false; }
+      return Transfer(value,n);
    }
    bool Text(string &value)
    {
