@@ -19,4 +19,3 @@ Read AGENTS.md, round14 plan/frozen sidecar contracts, task-1 brief and task-1b 
 - Candidate expiry basis: contract says issued uptime+60000 but request has no separate stage-issued field. Existing challenge has issued_uptime_msc, potentially older than Stage. Parent ruled Stage uptime may differ from challenge issuance: codec checks positive bounded expiry; exact Stage lifetime verification remains Task4.
 - Zero candidate coverage expressly means no rows/references/digests arrays; metadata may still bind historical/policy. Do not silently require all metadata zero unless frozen contract says so.
 - No ceremony tests marked complete. policy_confirm_requires_fresh_candidate, candidate_replaced_challenge_refused, candidate_stage_valid_confirm_stale_refused, candidate_pending_order_refused, policy_export_requires_committed_journal, policy_same_ids_wrong_build_reference_refused and policy_export_crash_repair_no_reconfirm remain Task4 pending.
-
