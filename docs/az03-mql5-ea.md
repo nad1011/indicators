@@ -469,6 +469,16 @@ Exact operator steps, in order:
    only by re-running `apply-observe` with a fresh attestation
    for the already-running EA (kind `running_ea_migration`
    below), never by deleting the handoff or the halt/ledger files.
+   ROUND8 Stage 2 (e) asymmetry, stated in words: a
+   `fresh_install_self_attach` attestation is valid only for a
+   home that is not yet fenced; an already-fenced home resumes
+   only with `running_ea_migration`. `running_ea_migration`
+   is also the kind for a first fence of an already-running EA
+   whose home is not yet fenced. `apply_observe` enforces the
+   fresh-on-fenced refusal before fencing; it does not refuse a
+   running attestation on an unfenced home, because fence state
+   alone cannot distinguish a first fence from a resume for a
+   running EA.
 2. **Self-attach Observe.** In MT5 only, attach the installed
    AZ03 EA to the bound NAS100 chart (Navigator > Expert Advisors
    > AZ03, onto the chart). Set the EA inputs exactly to the
@@ -522,6 +532,15 @@ Exact operator steps, in order:
    Step 6 still apply. A stale attestation (older than 1 hour at
    `apply-observe` time) refuses: re-run the step-3 checks and
    write a fresh attestation instead of reusing the old file.
+   ROUND8 Stage 2 (a) activation-reader note (not a CLI-wiring
+   note): a certificate stamped `review_max_age_days=None` is
+   refused by the activation reader (`check_activation_inputs`)
+   even though `certify()` can stamp `None` for test/
+   deterministic callers. The production verify CLI passes no
+   `review_max_age_days`, so production certificates stamp
+   exactly 90 days and pass that reader check. A `None`-stamped
+   certificate is auditable but must never be presented as
+   activation evidence.
 5. **Then import, then user-only commit.** Only with the
    attestation file in hand, run Step 5 `apply-observe` with
    `--observe-startup '<startup attestation JSON>'`. Then
@@ -848,6 +867,21 @@ installer gate to `certificate.py`:
   Other `pyproject.toml` dependencies are not imported by the
   verifier path; if verifier code ever imports a new package, the
   lock must be updated in a reviewed change.
+  ROUND8 Stage 2 (d) lock-vs-import audit note: the audit
+  (`trust_record.audit_verifier_dependencies`, AST scan of the
+  verifier scope against `contracts/az03-verifier-dependencies.json`)
+  is a reviewed-change-time check, not a runtime activation gate:
+  any verifier change that adds a third-party import must update
+  the lock in the same reviewed change, or the audit test on the
+  real tree fails. The trust record must only be approved after
+  running that audit on the final frozen tree. This is a process
+  control, not a runtime gate — it is deliberately not wired into
+  `check_activation_inputs()`, so a trust record approved without
+  running the audit would not be caught by the activation gate
+  itself (see the ROUND8 Stage 5 ceremony checklist for the
+  required evidence). A future runtime tripwire in the production
+  verify-CLI trust path is a recommendation only, not present
+  code.
 - Activation reader: `check_activation_inputs()` accepts ONLY the
   output of `certify()` (status `passed` with
   `live_activation_allowed` exactly True — a truthy bundle flag
@@ -995,4 +1029,581 @@ no activation evidence is installed:
    required.
 
 Release certification is still pending. Live stays disabled.
+
+## ROUND8 Stage 5 — Trust ceremony checklist (PREPARE, do NOT perform)
+
+This section is a preparation checklist only. It does not perform
+the ceremony, does not pin any key, and does not change any guard.
+The production trust pin stays EMPTY (`observe.py`
+`TRUSTED_REVIEW_KEYS = MappingProxyType({})`) until the real
+ceremony below is completed, reviewed, and landed as a reviewed
+source change. No fixture/test key — in particular never
+`fixture-key-1`, whose private bytes are in test files — may be
+created, pinned, or used to pass any gate. If any stop condition
+below fires, stop, do not pin, do not certify for activation, and
+do not proceed to the replacement condition until the condition
+is resolved and re-verified from the failing step.
+
+### C1. Reviewer identity, verified via an independent channel
+
+- Step: the operator confirms the reviewer's real identity
+  through a channel independent of the evidence bundle — for
+  example a previously established contact channel, not a file
+  inside the bundle and not a message that arrived with the
+  bundle.
+- Stop if: the identity cannot be confirmed independently, or
+  the only identity evidence is bundle-supplied.
+- Evidence the Windows lane / operator must return: the
+  independent channel used, the date/time of confirmation, and
+  the reviewer identity exactly as confirmed — recorded outside
+  the bundle. No bundle-supplied identity statement counts.
+
+### C2. Second-channel fingerprint verification
+
+- Step: the reviewer provides their Ed25519 public key (raw
+  32 bytes, encoded as agreed) and its fingerprint through a
+  channel independent of the bundle and, where possible,
+  independent of the channel used in C1 (a second channel).
+  The operator records the fingerprint exactly as received,
+  without trusting any fingerprint that appears inside a
+  review, bundle, or certificate.
+- Stop if: the fingerprint differs between channels, only one
+  channel can be used and it is the bundle channel, or a
+  private key is offered or received at any point. A private
+  key must never be committed, emailed as trust, or placed in
+  the repo. The private key stays with the reviewer only.
+- Evidence to return: both channels used, the fingerprint as
+  received on each channel, and confirmation that no private
+  key was transmitted. A mismatch is a stop, not a
+  "use the newer one" decision.
+
+### C3. Recorded trust decision OUTSIDE the bundle
+
+- Step: the operator writes down, outside the bundle, the
+  decision being made — reviewer identity, key id to be used,
+  fingerprint, date, and the exact verifier source the pin
+  will go into — and gets it reviewed as a separate change.
+- Stop if: the decision is not written down, it names a
+  test-fixture key (in particular `fixture-key-1`), a key
+  whose private half is known to anyone other than the
+  reviewer, or a key id already used for a different
+  reviewer.
+- Evidence to return: the out-of-bundle decision record
+  (location/reference, date, reviewer, key id, fingerprint,
+  verifier source) and its separate review record.
+
+### C4. Pin into reviewed verifier source
+
+- Step: the key id, reviewer identity, and raw public key
+  are added to `observe.py` `TRUSTED_REVIEW_KEYS` in a reviewed
+  source change (no other guard, schema, or strategy change
+  in the same change if it can be avoided). The production
+  pin stays EMPTY until this reviewed change lands.
+- Stop if: the change touches any guard, it pins anything
+  other than the C2 key, or the pinned public key does not
+  match the C2 fingerprint.
+- Evidence to return: the reviewed change reference, the
+  diff confined to the pin, and the fingerprint recomputed
+  from the landed source matching C2.
+
+### C5. Second-channel pin verification + fresh trust record over the FINAL FROZEN tree only
+
+- Step: a second party (or the operator via a second
+  independent channel) recomputes the pinned key's
+  fingerprint from the landed verifier source, compares it
+  with the C2 fingerprint, and builds a fresh trust record
+  with `build_trust_record()` over the final frozen verifier
+  tree, obtaining `verifier_source_sha256`. That record
+  becomes the current approved record only after this
+  second-channel comparison passes. The record's scope is
+  every `.py` under `src/az03_native/`,
+  `scripts/verify_az03_native_release.py`,
+  `contracts/az03-native-v1.schema.json`,
+  `contracts/az03-verifier-dependencies.json`, and
+  `pyproject.toml`; it carries file SHA256/size per file,
+  the aggregate, and the sorted `review_key_ids` as a
+  cross-check only — never as a source of trust, and it
+  contains no key, private key, or signature.
+- Never over a development tree: a trust record built over
+  any tree other than the final frozen tree that will ship
+  is not the approved record. Any source change after the
+  record is built — including a pin change, a lock change,
+  or any verifier file change — invalidates it and requires
+  a new record over the new frozen tree. A record taken
+  from a bundle instead of being built and verified
+  independently is not approval.
+- Stop if: the fingerprint differs, the trust record was
+  built from a different tree than the landed source, the
+  record is bundle-supplied, or the tree changed after the
+  record was built.
+- Evidence to return: the frozen-tree identifier/hash, the
+  second-channel fingerprint comparison result, the fresh
+  `verifier_source_sha256`, the full file map, and the
+  independent channel by which the approved record was
+  obtained. An approved verifier-source hash obtained
+  independently (not from the bundle alone) must be recorded,
+  recomputed, and approved as identical — all three, per
+  `verify_trust_record()`.
+
+### C6. Dependency pin and lock-vs-import audit before approval
+
+- Dependency: the verifier's only third-party import is
+  `cryptography`, pinned `==50.0.2` in
+  `contracts/az03-verifier-dependencies.json` (declared as
+  `cryptography>=43` in `pyproject.toml`). The Windows lane
+  must install exactly the pinned version before an
+  activation trust check, or the check refuses. The lock
+  file is inside the verifier scope, so changing the pin
+  changes the verifier source hash and requires a new
+  approved trust record.
+- Audit (ROUND8 Stage 2 (d), reviewed-change-time check):
+  run `trust_record.audit_verifier_dependencies()` /
+  the audit test on the real (final frozen) tree, not on a
+  fixture tree, and confirm the AST scan finds exactly
+  `["cryptography"]` and the lock audit passes. The trust
+  record must only be approved after running this audit.
+  This is a process control, not a runtime gate: it is
+  deliberately not wired into `check_activation_inputs()`,
+  so approving a record without running the audit would
+  not be caught by the activation gate itself. The
+  `check_verifier_dependencies()` runtime check only
+  verifies that locked packages are installed at pinned
+  versions; it does not detect an unpinned new import.
+  A recommended future runtime tripwire in the production
+  verify-CLI trust path is not present code and must not
+  be claimed.
+- Stop if: the installed cryptography version differs from
+  `==50.0.2`, the audit finds an imported-but-unlocked
+  package or a locked-but-unimported (stale) package, or
+  the audit was not run on the final frozen tree.
+- Evidence to return: installed cryptography version,
+  audit result (imports list, lock result), and the tree
+  the audit ran against.
+
+### C7. Fresh certification only, with the current approved record
+
+- Step: only after C1–C6 pass may a certificate be produced
+  for activation purposes, with the review signed by the
+  newly pinned key (Ed25519, `az03-final-review-v1`), dated
+  within 90 days of certification
+  (`REVIEW_MAX_AGE_DAYS = 90`), and checked with the current
+  approved trust record
+  (`verify_az03_native_release.py --trust-record ...`,
+  with `--verifier-root` resolving to the executing
+  checkout, `--approved-verifier-source-sha256` matching
+  the C5 record, and `--revoked-review-key-id` as
+  applicable). The activation reader additionally requires
+  `review_max_age_days` to be an integer between 0 and 90
+  inclusive: a `None`-stamped certificate refuses even
+  though `certify()` can stamp `None` for test callers,
+  and the production CLI stamps exactly 90.
+- A certificate produced before the ceremony, or with an
+  older trust record, does not become valid retroactively.
+  Without a trust record, the verify script checks the
+  certificate ONLY and says `activation_trust: not_checked`
+  — exit 0 then does NOT establish verifier-source trust.
+  Passing this gate still does NOT activate Live (see the
+  DESIGN-ONLY activation section below).
+- Evidence to return: the fresh certificate (status,
+  `live_activation_allowed`, certification UTC actually
+  used), the trust-check result under `activation_trust`,
+  the review date/key id, and the trust record reference
+  used. Out-of-band installer and Telegram
+  result/permission dispositions are checked separately
+  by the release reviewer; neither is a `certify()` gate
+  and certificate exit 0 proves neither.
+
+### C8. Revocation procedure, including demonstrated stale-copy refusal
+
+- Immediate refusal: supply the key id as a revoked key
+  (`--revoked-review-key-id`, or `revoked_key_ids` to
+  `evaluate_review()`/`certify()`) for immediate refusal
+  even if the key is still pinned. Revoked ids must be a
+  collection (list/tuple/set/frozenset) of non-empty
+  strings: a bare string refuses on type, never by
+  substring matching (ROUND8 Stage 2 (b)).
+- Durable revocation: remove the pin from reviewed verifier
+  source, issue a new approved trust record for the new
+  source, and re-certify. The current approved record
+  retires superseded ones.
+- Demonstrated stale-copy refusal (mandatory, not assumed):
+  run the OLD verifier tree (still containing the removed
+  pin) against the NEW record and confirm refusal, before
+  relying on revocation. A stale verifier copy that still
+  contains a removed pin is detectable only by the
+  trust-record hash check — `evaluate_review()` alone
+  cannot know that its own source copy is stale.
+- Stop if: the stale-copy refusal cannot be demonstrated,
+  or any activation step proceeds on a certificate produced
+  by the revoked key after revocation was decided.
+- Evidence to return: the revocation decision record, the
+  new approved record, the stale-copy refusal run (old
+  tree vs new record, exit/refusal text), and the fresh
+  re-certification result.
+
+## ROUND8 Stage 5 — Observe startup / binding / provisioning checklist (PREPARE, do NOT perform)
+
+This checklist prepares — it does not perform — the
+operator/reviewer steps in "Operator provisioning
+(Observe-only)" Steps 0–9 and the "Observe startup self-attach
+procedure (fresh install)". No script in this repository
+attaches the EA, changes AlgoTrading, commits a migration, or
+sends anything. Every attach, import, and `committed_native`
+step below is a manual MT5 action by the operator/user, in
+MT5 only. The installer only copies files; it never attaches.
+
+### P0. Before anything: confirm the prerequisites, in order
+
+- Exact terminal binary and data directory verified
+  (`<terminal>\terminal64.exe` exists,
+  `<data>\origin.txt` names the terminal directory, terminal
+  binary hash matches the validated controller build
+  provenance).
+- Exact binding JSON (server, login, symbol, magic;
+  login/magic as decimal strings) — operator's own verified
+  values only; placeholder example values in the guide are
+  not a real account, and no token or password goes in this
+  file or on any command line.
+- Retained, validated controller build manifest (and, if the
+  service is also installed, a services build manifest from
+  the same terminal runtime and source closure).
+- Stop if any planned hash differs from the retained
+  manifest, the terminal/data origin check fails, or the
+  service and EA source closures differ.
+
+### P1. Steps 0–1: installer preview, then apply (copies only)
+
+- Step 0 preview changes nothing: output lists one `Planned:`
+  line per file with its SHA256 and ends
+  `Preview only: no files changed. Observe; ownership and
+  AlgoTrading unchanged.`
+- Step 1 apply, same command with `-Apply`: every installed
+  file's hash is re-checked after replacement, replaced
+  originals are kept under `<data>\.az03-native-backups\`,
+  and the output states no chart/service attachment and no
+  AlgoTrading change. Installing files is NOT attaching the
+  EA: do not attach it to a chart here.
+- Evidence to return: Step 0 preview output, Step 1 apply
+  output with post-replacement hashes, and the backup
+  location.
+
+### P2. Steps 2–4: credentials, monitor, input proposal (no activation)
+
+- Step 2 credentials are operator-typed only
+  (`Read-Host -AsSecureString`); the token is never passed
+  as an argument, printed, or stored elsewhere by the
+  script. The credentials file exists only under the exact
+  bound home
+  `%APPDATA%\MetaQuotes\Terminal\Common\Files\AZ03-Native\<binding SHA256>\`
+  with an owner-only ACL. The operator separately confirms
+  MT5 Tools > Options > Expert Advisors > Allow WebRequest
+  lists exactly the required URLs, and adds no others.
+  This step provisions credentials only; it does not
+  activate the service or send anything.
+- Step 3 monitor is optional and presentation-only; apply
+  additionally requires `-OwnershipHome` and matching
+  committed-native Observe migration evidence, and never
+  attaches the EA or changes AlgoTrading.
+- Step 4 input proposal: preview is the default and writes
+  nothing; only an explicit `--write` writes the proposal,
+  and only after MT5 review/confirmation can it be applied
+  elsewhere. A `refused: ...` line with a nonzero exit
+  means the proposal was not written — stop and fix the
+  input, do not work around the refusal.
+
+### P3. Step 5 inspect/prepare, then STOP before apply-observe on a fresh install
+
+- Run Step 5 `inspect` and `prepare` (not `apply-observe`):
+  the migration artifact exists, its hash is the printed
+  hash, and its binding is the exact binding below.
+- On a fresh install, STOP before Step 5 `apply-observe`
+  (the legacy fence): `apply-observe` refuses before
+  fencing anything when the startup attestation is missing,
+  stale (older than 1 hour), ambiguous, or bound to a
+  different binding. A refusal that names the startup
+  procedure is the fence working, not an error to work
+  around. Do not leave the legacy owner fenced while
+  waiting for an undocumented EA startup step.
+- Confirmed identity must agree in every leg before the
+  attach: binding (server/login/symbol/magic, login/magic
+  as decimal strings), build hash, frozen reference hash
+  (`84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a`),
+  and the prepared artifact hash. Any mismatch between
+  legs stops the procedure before the attach.
+
+### P4. Self-attach: manual MT5 attach only, exact inputs
+
+- Step 1 stop point: confirm the legacy home is NOT yet
+  fenced — its `config.json` does not name
+  `handoff_pending` and no `migration-handoff.json` exists
+  for this artifact. If it is already fenced, do not re-run
+  this procedure to "fix" it: an interrupted fence is
+  resumed only by re-running `apply-observe` with a fresh
+  attestation for the already-running EA (kind
+  `running_ea_migration`), never by deleting the handoff
+  or the halt/ledger files. (Asymmetry, ROUND8 Stage 2 (e):
+  `fresh_install_self_attach` is valid only for an
+  unfenced home; `running_ea_migration` is also the kind
+  for a first fence of an already-running EA whose home
+  is not yet fenced; `apply_observe` enforces the
+  fresh-on-fenced refusal before fencing and does not
+  refuse a running attestation on an unfenced home,
+  because fence state alone cannot distinguish a first
+  fence from a resume for a running EA.)
+- Step 2 self-attach, in MT5 only: attach the installed
+  AZ03 EA to the bound NAS100 chart (Navigator > Expert
+  Advisors > AZ03, onto the chart). Set the EA inputs
+  exactly to the binding: `BoundServer` to the exact
+  server, `BoundLogin` to the exact login string, and
+  `AZ03Magic` to the exact magic string — do not leave
+  the magic input at its default unless that default is
+  the binding's magic. Do not attach the EA to any other
+  chart, symbol, or account, and do not attach any other
+  EA or service in this step. The operator is logged in
+  to the exact account/server named by the binding, on a
+  NAS100 chart. The EA itself refuses any other chart or
+  binding at startup (`INIT_FAILED` when the chart is
+  not NAS100, when the bound server/login do not match
+  the logged account, or when the login is not a decimal
+  string).
+
+### P5. Post-attach checks — ALL must pass before any attestation
+
+- Experts/Journal logs show EA startup success and no
+  `INIT_FAILED`.
+- The EA Panel/health shows effective Observe (never Live,
+  never an entry request).
+- The EA's owner is held for the bound directory.
+- The account snapshot is connected and complete and its
+  binding equals the artifact binding.
+- There is no open position, pending order, or amendment,
+  and no halt or unclear execution.
+- "Running, not collecting" distinction: the EA is
+  attached, its Timer is alive, and it reports Observe —
+  but the native Observe writer stays `waiting` until
+  Step 6 import and `committed_native`, because collection
+  requires `committed_native` migration. No Observe records
+  are expected yet, and their absence at this point is
+  not a failure and must never be backfilled.
+- If any check fails, stop and resolve it before writing
+  the attestation; never write an attestation for an EA
+  that is not verified running.
+
+### P6. Attestation — only after P5, strict, fresh, binding-bound
+
+- Write a local JSON file (kept with the migration
+  evidence, never inside a bundle) with exactly these
+  fields, no others, for the bound EA:
+  `schema` = `az03-observe-startup-v1`,
+  `binding` = `{server, login, symbol: NAS100, magic}`,
+  `mode` = `Observe`, `observe_running` = `true`,
+  `startup_kind` = `fresh_install_self_attach` (fresh
+  install) or `running_ea_migration` (already-running EA
+  migration, no fresh install, no re-attach — with the
+  same P5 checks re-run and re-confirmed at the time
+  written in `confirmed_utc`; a re-attach is not
+  performed to satisfy the fence),
+  `confirmed_utc` = UTC time the P5 checks passed (ISO
+  8601 with timezone),
+  `procedure_ref` =
+  `docs/az03-mql5-ea.md: Observe startup self-attach procedure`.
+- Attestation rules enforced by the fence (ROUND6 Stage 4,
+  ROUND8 Stage 2 (e)/(f) in owned code): strict schema,
+  Observe mode, binding equal to the artifact binding,
+  confirmed within 1 hour at `apply-observe` time, and
+  the fresh-on-fenced cross-check (P4). A stale
+  attestation (older than 1 hour) refuses: re-run the P5
+  checks and write a fresh attestation instead of reusing
+  the old file.
+- CLI wording caveat (left to the migrate-script owner,
+  NOT claimed here): until that owner wires the CLI's
+  `--observe-startup` load through
+  `migration.parse_observe_startup()`, a non-dict startup
+  file given to the CLI still refuses with the generic
+  loader message ("migration object required") — still a
+  refusal, never a proceed path, but not yet the procedure
+  message. The direct-API path enforced by `apply_observe`
+  already refuses non-dict attestations with the procedure
+  prefix and the actual type. See the Stage 5 report for
+  the deferred item; do not present the CLI message as
+  already fixed.
+- Evidence to return: the attestation file itself (exact
+  fields, no others), the P5 check log excerpts showing
+  each check passing, and the `confirmed_utc` timestamp.
+  Attestation is an operator declaration, not MT5 liveness
+  proof (see P8).
+
+### P7. Then apply-observe, MT5-only import, user-only committed_native
+
+- Only with the attestation file in hand, run Step 5
+  `apply-observe` with `--observe-startup '<startup
+  attestation JSON>'`. It verifies the broker envelope,
+  fences Python with `handoff_pending`, and writes the
+  staged handoff only. No halt/ledger file is deleted and
+  no order is closed to force migration.
+- Then Step 6, in MT5 only: the user imports the staged
+  handoff in Observe mode and then explicitly confirms
+  `committed_native`. No script performs this commit.
+  Verification: the EA's own `migration.commit.json` pair
+  exists with the expected commit sequence/generation,
+  and the native Observe writer's Gate accepts the state
+  (its `observe_collection` telemetry component leaves
+  `waiting` otherwise). If the writer reports waiting,
+  restore the confirmed clock/config/migration evidence;
+  never backfill coverage. After the user confirms the
+  commit, Python may mirror it — and only mirror it —
+  with `finalize-observe`, which stays fail-closed without
+  journal-bound native proof.
+- Then Step 7 Observe collection (Controller Timer
+  60-second heartbeats while the snapshot is connected and
+  complete; shutdown without a fresh snapshot/clock proof
+  leaves an unclosed session whose restart interval is an
+  explicit `gap`, never a filled interval) and Step 8 real
+  broker session evidence (at least two full broker trading
+  days plus a rollover and an accepted setup, via the
+  production driver; native fixture success cannot
+  substitute). Step 9 release-evidence verification is
+  read-only and never activating.
+
+### P8. Honest cross-reference: the ROUND7 fence demo is NOT real Observe proof
+
+- The ROUND7 fence demo
+  (`continuation/round7-windows-fence-demo.json`) is a
+  synthetic CLI demo on an isolated synthetic home:
+  `synthetic_fixture: true`,
+  `real_mt5_liveness_proven: false`,
+  `committed_native: false`, `live_enabled: false`,
+  `production_root_touched: false`. Its steps
+  (`prepare` 0, `missing_attestation_refused` 1,
+  `stale_attestation_refused` 1, `fresh_attestation_staged`
+  0, `cannot_finalize_without_MT5_commit` 1) prove CLI
+  fence behaviour on synthetic data, NOT that a real
+  Observe EA is running.
+- The same honesty applies to the attestation itself: an
+  offline script cannot query MT5, so the fence proves a
+  fresh, binding-bound attestation naming this procedure
+  was supplied — it does not by itself prove MT5 liveness,
+  and the native import/commit gates in Step 6 still apply.
+  No ROUND7 figure, fence-demo outcome, or attestation
+  file may be presented as real Observe, real MT5 liveness,
+  or `committed_native` evidence.
+
+### P9. Full stop conditions — refuse, keep everything, stay in Observe
+
+Refuse, keep everything, and stay in Observe if any of these
+fires at any point: halt; unclear or unreconciled execution;
+any open position, pending order, or amendment; wrong
+account/server/symbol/magic; expired evidence (clock proof,
+daily evidence, certification evidence older than its window,
+or a startup attestation older than 1 hour); a changed
+artifact or installed-file hash; any binding/build/config/
+reference/migration identity mismatch; an `INIT_FAILED` or
+non-Observe Panel state; anything needing a chart attach
+beyond the one approved Observe attach in P4; anything
+needing an AlgoTrading or Live change; anything needing a
+Telegram send; any evaluation or demo order; or any
+demo/evaluation ownership mixing. When a stop condition
+fires, preserve all evidence and halt/ledger files, leave
+the EA in effective Observe (or, if it was never attached,
+leave the legacy home unfenced), and resolve the condition
+before retrying — never delete, close, or relabel anything
+to make the sequence pass, and never enable AlgoTrading or
+Live as part of this procedure to force a running EA: if
+the EA does not run, stop; any AlgoTrading change is a
+separate operator authorization outside this procedure,
+not a step of it.
+
+## ROUND8 Stage 5 — Native activation reader/integration: DESIGN-ONLY status
+
+This section states the exact remaining status. Nothing in it
+activates anything, and nothing in this round replaces the
+production refusal or the Tester-only guard.
+
+### What design exists
+
+- The production release-evidence path is a DESIGN-ONLY
+  document (written in ROUND4 Stage 4): the evidence bundle
+  it requires (full pytest on the final frozen source, native
+  suites on post-Task-14 hashes, real same-broker Observe of
+  at least 2 full server trading days + 1 rollover + 1 accepted
+  setup, real broker trading-day/session evidence from a
+  production driver, a real monitor run, a real PowerShell
+  installer run, a real Telegram send only with separate
+  permission, user-only MT5 `committed_native`, and a trusted
+  signed final review over the exact frozen closure and the
+  exact retained target artifact hash), how each piece is
+  verified (adapter/gate/hash/identity legs), who signs what
+  with which key, the verifier-source trust record, the
+  ceremony above, and the exact replacement condition for
+  `InstallActivationEvidence` (in order: complete bundle +
+  verify-script exit 0; release-reviewer out-of-band checks
+  + a passing pure `request_activation()` check; only then a
+  separately reviewed and approved native change; fail-closed
+  at every step).
+- The activation reader is implemented in code, not design:
+  `check_activation_inputs()` accepts ONLY the output of
+  `certify()` (status `passed` with `live_activation_allowed`
+  exactly True) plus a trust record that passes
+  `verify_trust_record()` plus the dependency lock check,
+  and — since ROUND8 Stage 2 (a) — only a certificate whose
+  `review_max_age_days` stamp is an integer between 0 and 90
+  inclusive. It reads no environment variable, bundle field,
+  caller flag, or bundle-supplied key as trust. The verify
+  CLI exposes this as `--trust-record` / `--verifier-root` /
+  `--approved-verifier-source-sha256` / `--dependency-lock` /
+  `--revoked-review-key-id`, with `--verifier-root` required
+  to resolve to the executing checkout.
+- The native activation seam exists but refuses: the
+  Controller's `InstallActivationEvidence` returns
+  `release_producer_unavailable` ("Task14/15 local release
+  validation is not implemented; effective Observe retained"),
+  and `EffectiveLive` requires Tester mode, an `AZ03-Test/`
+  root, a verified activation, and the remaining
+  binding/confirmation conditions.
+
+### What review is still needed
+
+- A separately reviewed and approved native change that
+  replaces the `release_producer_unavailable` refusal with a
+  path installing ONLY evidence satisfying the replacement
+  condition, and that replaces or qualifies the Tester-only
+  `EffectiveLive` guard deliberately, with its own review,
+  rather than deleting it. That change does not exist in
+  this round and is not drafted here.
+- Independent signed final review on the frozen release
+  (Ed25519, `az03-final-review-v1`, over the exact frozen
+  closure and the exact retained target artifact hash),
+  after the C1–C8 ceremony above, with the current approved
+  trust record — not before, and not over a development tree.
+- The ROUND6 deferred items that remain open for that
+  future change: the trust ceremony itself (pin still
+  EMPTY), the native activation integration, real Observe,
+  and user MT5 `committed_native` (see the Stage 5 report).
+
+### What Windows verification is required
+
+- The replacement native change, when it exists, must be
+  verified on Windows/MT5 — compile, native suites on the
+  changed closure, and the activation path itself — before
+  any activation claim. No Linux code review, no synthetic
+  fence demo, and no certificate exit 0 substitutes for that.
+- The Windows lane must also re-run, on the final frozen
+  source, the full Python suite, the trust/review/startup
+  test files, and the verify-CLI trust path (including a
+  `None`-stamped certificate through `--trust-record`
+  exiting 1 with the review-age reason), plus the Stage 3
+  native boundary asserts if adopted (see the Stage 5
+  report, §5). ROUND7 figures prove the `448dcb2` closure
+  only and do not carry over to any changed closure.
+
+### What must NOT be replaced in this round — stated plainly
+
+- The production refusal
+  (`release_producer_unavailable`) must NOT be replaced in
+  this round.
+- The Tester-only `EffectiveLive` guard must NOT be replaced,
+  qualified, deleted, or loosened in this round.
+- No activation evidence is installed by anything in this
+  round. Effective mode stays Observe. Live stays disabled.
+  Release certification is still pending.
 

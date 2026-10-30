@@ -25,6 +25,7 @@ from az03_native.migration import (
     apply_observe,
     build_migration,
     finalize_observe,
+    parse_observe_startup,
 )
 
 
@@ -86,8 +87,16 @@ def main(argv=None):
         else:
             artifact = _document(_bytes(args.artifact))
             broker = _document(_bytes(args.broker))
+            # --observe-startup only: parse through the procedure-named
+            # loader, so a non-dict startup file refuses naming the
+            # Observe startup self-attach procedure in
+            # docs/az03-mql5-ea.md, not the generic migration-loader
+            # message. Artifact/broker loads stay on _document.
+            # parse_observe_startup takes the same raw bytes _document
+            # took, returns the parsed object only, and leaves
+            # validation to apply_observe.
             startup = (
-                _document(_bytes(args.observe_startup))
+                parse_observe_startup(_bytes(args.observe_startup))
                 if args.observe_startup
                 else None
             )

@@ -361,7 +361,15 @@ def test_dependency_lock_file_is_strict_and_pinned():
 
 
 def _passed_certificate():
-    return {"status": "passed", "live_activation_allowed": True, "artifact_bindings": {}}
+    # ROUND8 Stage 2: the activation reader now requires the
+    # production review-age stamp (90 days); a minimal certificate
+    # without it is refused, so the passing fixture carries it.
+    return {
+        "status": "passed",
+        "live_activation_allowed": True,
+        "review_max_age_days": 90,
+        "artifact_bindings": {},
+    }
 
 
 def _activation_inputs(tmp_path, monkeypatch, *, certificate=None):

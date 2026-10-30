@@ -722,7 +722,128 @@ def native_cutover_guard(home, binding, *, staged_root=None, artifact=None):
         yield root
 
 
-def _validate_observe_startup(startup, binding, *, now=None):
+def _is_fenced_legacy_home(home):
+    """True when the legacy home already shows fencing durable state.
+
+    Fencing evidence is any of: ``migration-handoff.json``,
+    ``migration-transaction.json``, or a ``migration-backups/``
+    directory (created only by ``apply_observe``), or a
+    ``config.json`` whose ``execution_owner`` is ``handoff_pending``
+    or ``native``. A ``config.json`` that exists but cannot be
+    parsed counts as fenced: its state is unknown, so a caller
+    must not be allowed to claim the home is unfenced on the
+    strength of an unreadable file. A missing home, or a home
+    with none of these markers, is unfenced. This is a filesystem
+    observation only; it says nothing about MT5 liveness.
+    """
+    try:
+        home_path = Path(home)
+    except (TypeError, ValueError):
+        return False
+    if not home_path.is_dir():
+        return False
+    if (
+        (home_path / "migration-handoff.json").exists()
+        or (home_path / "migration-transaction.json").exists()
+        or (home_path / "migration-backups").exists()
+    ):
+        return True
+    config_path = home_path / "config.json"
+    if config_path.is_file():
+        try:
+            config = _document(config_path.read_bytes())
+        except (ValueError, OSError):
+            return True
+        if isinstance(config, dict) and config.get("execution_owner") in (
+            "handoff_pending",
+            "native",
+        ):
+            return True
+    return False
+
+
+def _check_startup_kind_against_fenced_state(home, startup_kind):
+    """ROUND8 Stage 2 kind-vs-fenced-state cross-check (before fencing).
+
+    The two startup kinds are NOT symmetric with respect to fence
+    state, and this check enforces exactly the asymmetry the EA
+    guide defines, no more:
+
+    * ``fresh_install_self_attach`` requires an UNFENCED home: the
+      guide's stop point is "confirm the legacy home is NOT yet
+      fenced" before the self-attach. A fresh-install attestation
+      for an already-fenced home refuses, naming the resume kind.
+    * ``running_ea_migration`` is allowed in BOTH states: it is
+      the resume kind for an interrupted fence on a fenced home,
+      and it is also the first-fence kind for an already-running
+      EA whose home has not been fenced yet (guide step 4: "for
+      an already-running EA migration (no fresh install, no
+      re-attach)"). Fence state alone cannot distinguish those
+      two running-EA cases, so refusing ``running_ea_migration``
+      on an unfenced home would break the legitimate first-fence
+      case and is deliberately NOT done. The artifact/broker
+      gates still apply to both kinds after this check.
+
+    Returns the observed fenced state. Raises ``ValueError`` with
+    the startup-procedure message on the one provable mismatch
+    (fresh kind on a fenced home).
+    """
+    fenced = _is_fenced_legacy_home(home)
+    if startup_kind == "fresh_install_self_attach" and fenced:
+        raise ValueError(
+            "observe startup refused: no running Observe EA is established; "
+            "stop before apply-observe, complete the Observe startup "
+            f"self-attach procedure in {OBSERVE_STARTUP_PROCEDURE_REF}, and supply a fresh "
+            "--observe-startup attestation for the bound EA: a "
+            "fresh_install_self_attach attestation requires an unfenced legacy home, "
+            "but this home is already fenced (migration-handoff, migration-transaction, "
+            "migration-backups, or a handoff_pending/native config); resume an "
+            "interrupted fence only with a fresh running_ea_migration attestation, "
+            "never by deleting the handoff or halt/ledger files"
+        )
+    return fenced
+
+
+def parse_observe_startup(raw):
+    """Parse a startup attestation file's bytes/text, procedure-named.
+
+    Returns the parsed JSON object (validation still belongs to
+    ``_validate_observe_startup``). Malformed JSON, duplicate
+    keys, or a non-object JSON value (list, string, number, null)
+    raises ``ValueError`` naming the Observe startup self-attach
+    procedure in ``docs/az03-mql5-ea.md`` and the actual JSON
+    type found -- not the generic migration-loader message. This
+    is the loader the apply-observe CLI should use for its
+    ``--observe-startup`` file, so that a non-dict startup file
+    refuses with the procedure message instead of a generic
+    "migration object required" refusal; callers that already
+    pass a parsed attestation to ``apply_observe`` get the same
+    procedure-named refusal from ``_validate_observe_startup``
+    for a non-dict value.
+    """
+    prefix = (
+        "observe startup refused: no running Observe EA is established; "
+        "stop before apply-observe, complete the Observe startup "
+        f"self-attach procedure in {OBSERVE_STARTUP_PROCEDURE_REF}, and supply a fresh "
+        "--observe-startup attestation for the bound EA"
+    )
+    try:
+        value = json.loads(raw, object_pairs_hook=_pairs)
+    except (ValueError, UnicodeError, TypeError) as error:
+        raise ValueError(
+            prefix + f": startup attestation file could not be parsed: {error}"
+        ) from error
+    if not isinstance(value, dict):
+        raise ValueError(
+            prefix
+            + f": startup attestation must be a JSON object, got {type(value).__name__}; "
+            "write the attestation exactly as specified in the Observe startup "
+            "self-attach procedure"
+        )
+    return value
+
+
+def _validate_observe_startup(startup, binding, *, now=None, home=None):
     """Strict Observe startup attestation gate for apply_observe.
 
     Refuses (fail closed) on: no attestation; a non-object or
@@ -736,7 +857,14 @@ def _validate_observe_startup(startup, binding, *, now=None):
     artifact binding; or a confirmation timestamp that is future
     or older than ``OBSERVE_STARTUP_MAX_AGE``. The fence is checked
     before any fencing or staging, so a refusal leaves the legacy
-    home unfenced and unchanged.
+    home unfenced and unchanged. When ``home`` is given, the
+    kind-vs-fenced-state cross-check
+    (``_check_startup_kind_against_fenced_state``) runs last, so
+    a fresh-install attestation for an already-fenced home
+    refuses before any fencing; without ``home`` (direct
+    attestation-only validation) that cross-check is skipped and
+    ``apply_observe`` -- which always passes ``home`` -- is the
+    enforcing caller.
 
     This gate does NOT prove MT5 liveness: an offline script cannot.
     It proves only that the operator supplied a fresh, binding-bound
@@ -754,9 +882,14 @@ def _validate_observe_startup(startup, binding, *, now=None):
         "--observe-startup attestation for the bound EA"
     )
     if startup is None:
-        raise ValueError(prefix)
+        raise ValueError(prefix + ": no attestation supplied")
     if not isinstance(startup, dict):
-        raise ValueError(prefix + ": attestation must be an object")
+        raise ValueError(
+            prefix
+            + f": attestation must be an object, got {type(startup).__name__}; "
+            "write the attestation exactly as specified in the Observe startup "
+            "self-attach procedure"
+        )
     if set(startup) != {
         "schema",
         "binding",
@@ -803,6 +936,8 @@ def _validate_observe_startup(startup, binding, *, now=None):
             prefix + ": attestation confirmation is stale; re-check the running "
             "Observe EA and write a fresh attestation"
         )
+    if home is not None:
+        _check_startup_kind_against_fenced_state(home, startup["startup_kind"])
     return attested
 
 
@@ -820,7 +955,7 @@ def apply_observe(home, artifact, broker, *, now=None, observe_startup=None):
     """
     effective_now = now or datetime.now(UTC)
     artifact_binding = artifact.get("binding") if isinstance(artifact, dict) else None
-    _validate_observe_startup(observe_startup, artifact_binding, now=effective_now)
+    _validate_observe_startup(observe_startup, artifact_binding, now=effective_now, home=home)
     ok, errors = verify_migration(artifact, broker, now=effective_now)
     if not ok:
         raise ValueError("; ".join(errors))

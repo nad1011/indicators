@@ -317,6 +317,60 @@ def test_broker_session_native_artifacts_require_fixed_hash_bound_bytes(tmp_path
     assert not validate_broker_sessions_artifacts(evidence)
 
 
+def test_broker_sessions_validator_symmetry_commit_tamper_and_manifest_deletion(tmp_path):
+    """ROUND8 Stage 3 review symmetry cells, in the runner/fixtures scope.
+
+    No validator change: validate_broker_sessions_artifacts is read
+    only here. For BOTH bundles (writer and driver), separately:
+    (a) manifest.commit.json content tamper with the evidence hash
+    updated to the tampered bytes is refused (the chain check
+    finds the commit marker no longer matches the manifest digest);
+    (b) manifest.json deletion from disk is refused (the hash read
+    fails). After each refusal the bundle is restored and validates
+    again, proving the other bundle was valid throughout and the
+    tampered/deleted bundle alone caused the refusal.
+    """
+    from test_az03_native_broker_sessions import two_trading_days, write_sessions
+
+    from az03_native import broker_sessions as bs
+    from az03_native.fixtures import validate_broker_sessions_artifacts
+
+    def artifacts_for(root):
+        return {name: {"path": str(root / name),
+                       "sha256": hashlib.sha256((root / name).read_bytes()).hexdigest()}
+                for name in ("manifest.json", "manifest.commit.json", "records.jsonl")}
+
+    writer = write_sessions(tmp_path / "state/broker-sessions-fixture", two_trading_days())
+    driver = write_sessions(tmp_path / "state/broker-sessions-driver-fixture", two_trading_days())
+    evidence = {"artifacts": {"summary": {"path": str(writer.parent / "native_summary.json")}},
+                "broker_sessions_artifacts": artifacts_for(writer),
+                "broker_sessions_driver_artifacts": artifacts_for(driver)}
+    assert validate_broker_sessions_artifacts(evidence)
+    for key, root in (("broker_sessions_artifacts", writer),
+                      ("broker_sessions_driver_artifacts", driver)):
+        bundle = evidence[key]
+        # (a) Commit-marker content tamper, evidence hash updated.
+        commit = root / "manifest.commit.json"
+        original_commit = commit.read_bytes()
+        marker = json.loads(original_commit)
+        marker["sha256"] = "0" * 64
+        commit.write_bytes(bs._canonical(marker))
+        bundle["manifest.commit.json"]["sha256"] = hashlib.sha256(
+            commit.read_bytes()).hexdigest()
+        assert not validate_broker_sessions_artifacts(evidence)
+        commit.write_bytes(original_commit)
+        bundle["manifest.commit.json"]["sha256"] = hashlib.sha256(
+            original_commit).hexdigest()
+        assert validate_broker_sessions_artifacts(evidence)
+        # (b) Manifest deletion from disk.
+        manifest = root / "manifest.json"
+        original_manifest = manifest.read_bytes()
+        manifest.unlink()
+        assert not validate_broker_sessions_artifacts(evidence)
+        manifest.write_bytes(original_manifest)
+        assert validate_broker_sessions_artifacts(evidence)
+
+
 @pytest.mark.skipif(os.environ.get("AZ03_NATIVE_INTEGRATION") != "1",
                     reason="opt-in native broker-session gate requires isolated MT5")
 def test_native_broker_sessions_literal_bytes():

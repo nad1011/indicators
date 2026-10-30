@@ -63,6 +63,7 @@ import ast
 import hashlib
 import json
 import re
+import sys
 from importlib import metadata
 from pathlib import Path
 
@@ -152,6 +153,16 @@ def parse_review_key_ids_from_source(text):
     multiple assignments, a non-dict value, a dict unpacking, or a
     non-string key. Only the assignment's keys are read; reviewer
     identities and public keys in the source are never used here.
+
+    ROUND8 Stage 2: annotated assignments (``AnnAssign``) are covered
+    on the same terms as plain assignments -- ``TRUSTED_REVIEW_KEYS:
+    dict = {...}`` and ``TRUSTED_REVIEW_KEYS =
+    MappingProxyType({...})`` with an annotation parse exactly like
+    their unannotated forms. An annotation-only declaration (no
+    value) assigns nothing and does not count as an assignment, so
+    it still returns ``None`` rather than inventing a pin; an
+    annotated assignment combined with a plain assignment counts
+    as multiple assignments and refuses.
     """
     try:
         tree = ast.parse(text)
@@ -159,14 +170,22 @@ def parse_review_key_ids_from_source(text):
         raise ValueError(
             "verifier observe.py source is not parseable for review key ids"
         ) from error
-    assignments = [
-        node.value
-        for node in tree.body
-        if isinstance(node, ast.Assign)
-        and len(node.targets) == 1
-        and isinstance(node.targets[0], ast.Name)
-        and node.targets[0].id == "TRUSTED_REVIEW_KEYS"
-    ]
+    assignments = []
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id == "TRUSTED_REVIEW_KEYS"
+        ):
+            assignments.append(node.value)
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "TRUSTED_REVIEW_KEYS"
+            and node.value is not None
+        ):
+            assignments.append(node.value)
     if not assignments:
         return None
     if len(assignments) != 1:
@@ -433,6 +452,138 @@ def check_verifier_dependencies(lock, installed=None):
         return _result("failed", [str(error)], {})
 
 
+# Verifier-local package roots: first-party code, never a lock package.
+_LOCAL_VERIFIER_PACKAGES = frozenset({"az03_native", "az03_mt5"})
+
+
+def verifier_third_party_imports(root):
+    """AST-collected third-party top-level imports of the verifier scope.
+
+    Scans every ``.py`` file under ``root/src/az03_native/`` (the
+    trust-record scope) plus ``root/scripts/verify_az03_native_release.py``
+    when present, with ``ast`` only -- a module name mentioned in a
+    comment, docstring, or string literal is not an import and does
+    not count, and a dynamic ``import_module("pkg...")`` string
+    argument does count, so neither a grep miss nor a grep false
+    positive can hide or invent a dependency. Standard-library
+    modules (``sys.stdlib_module_names``) and verifier-local roots
+    (``az03_native``, ``az03_mt5``) are excluded; everything else
+    is third-party. Raises ``ValueError`` naming the file when a
+    verifier file is not parseable, because an unparseable verifier
+    cannot be audited. Returns the sorted third-party names.
+    """
+    root = Path(root)
+    files = []
+    src = root / "src" / "az03_native"
+    if src.is_dir():
+        for path in sorted(src.rglob("*.py")):
+            if "__pycache__" not in path.parts:
+                files.append(path)
+    script = root / "scripts" / "verify_az03_native_release.py"
+    if script.is_file():
+        files.append(script)
+    stdlib = set(getattr(sys, "stdlib_module_names", ()))
+    third_party = set()
+    for path in files:
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (SyntaxError, UnicodeError, OSError) as error:
+            raise ValueError(
+                f"verifier file is not parseable for import audit: "
+                f"{path.relative_to(root).as_posix() if path.is_relative_to(root) else path}"
+            ) from error
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    third_party.add(alias.name.split(".")[0])
+            elif isinstance(node, ast.ImportFrom):
+                if node.level == 0 and node.module:
+                    third_party.add(node.module.split(".")[0])
+            elif isinstance(node, ast.Call):
+                func = node.func
+                name = None
+                if isinstance(func, ast.Name) and func.id == "import_module":
+                    name = "import_module"
+                elif (
+                    isinstance(func, ast.Attribute)
+                    and func.attr == "import_module"
+                ):
+                    name = "import_module"
+                if name is not None and node.args:
+                    arg = node.args[0]
+                    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                        third_party.add(arg.value.split(".")[0])
+    return sorted(third_party - stdlib - _LOCAL_VERIFIER_PACKAGES)
+
+
+def audit_verifier_dependencies(lock, root):
+    """ROUND8 Stage 2 lock-vs-import audit (fail on any drift).
+
+    Compares the dependency lock's package names against
+    ``verifier_third_party_imports(root)`` exactly: an imported
+    third-party package missing from the lock is an unpinned
+    verifier dependency, and a locked package no verifier file
+    imports is a stale pin -- both fail, because either drift
+    means the lock no longer describes the verifier that runs.
+    This audit is a reviewed-change-time check, not a runtime
+    gate inside ``check_activation_inputs()``: fixture verifier
+    trees deliberately contain no real verifier imports, so
+    wiring it into the activation gate would refuse fixture
+    activation tests for a reason unrelated to trust. The audit
+    result for the real tree at ``448dcb2`` is: imports
+    ``{cryptography}`` == lock ``{cryptography}`` -- no lock
+    change was needed, and the lock file is unchanged by this
+    stage. Returns a passed/failed result dict; it never raises
+    on malformed input.
+    """
+    try:
+        if not isinstance(lock, dict) or set(lock) != {"schema", "packages"}:
+            raise ValueError("dependency lock requires schema and packages only")
+        if lock["schema"] != DEPENDENCY_LOCK_SCHEMA:
+            raise ValueError("unsupported dependency lock schema")
+        if not isinstance(lock["packages"], list) or not lock["packages"]:
+            raise ValueError("dependency lock packages required")
+        names = []
+        for package in lock["packages"]:
+            if not isinstance(package, dict) or set(package) != {
+                "name",
+                "pinned",
+                "required_for",
+                "declared_in",
+            }:
+                raise ValueError("dependency lock package has missing or unknown fields")
+            if not isinstance(package["name"], str) or not package["name"]:
+                raise ValueError("dependency lock package name required")
+            if not isinstance(package["pinned"], str) or not package["pinned"].startswith("=="):
+                raise ValueError("dependency lock pin must be an exact == version")
+            names.append(package["name"])
+        if len(names) != len(set(names)):
+            raise ValueError("dependency lock package names must be unique")
+        imported = verifier_third_party_imports(root)
+        locked = set(names)
+        missing = sorted(set(imported) - locked)
+        stale = sorted(locked - set(imported))
+        reasons = []
+        if missing:
+            reasons.append(
+                "verifier imports third-party package(s) missing from dependency lock: "
+                + ", ".join(missing)
+            )
+        if stale:
+            reasons.append(
+                "dependency lock names package(s) no verifier file imports: " + ", ".join(stale)
+            )
+        if reasons:
+            return _result("failed", reasons, {"third_party_imports": imported})
+        return _result(
+            "passed",
+            [],
+            {"third_party_imports": imported, "packages": sorted(locked)},
+        )
+    except (ValueError, TypeError, OSError) as error:
+        return _result("failed", [str(error)], {})
+
+
 def check_activation_inputs(
     certificate,
     trust_record,
@@ -461,6 +612,19 @@ def check_activation_inputs(
     (explicit operator action + confirmation + capability binding)
     and the native Controller guard change are still required, and
     the native guard still refuses production Live on its own.
+
+    ROUND8 Stage 2 review-age policy (refuse, never silently
+    accept): the certificate's ``review_max_age_days`` stamp must
+    be an integer (booleans refused) no looser than the production
+    policy of 90 days (``observe.REVIEW_MAX_AGE_DAYS``). A stamp of
+    ``None`` -- the age rule disabled for test/deterministic
+    ``certify()`` callers -- refuses, as does a missing stamp or
+    a stamp looser than 90 days, because such a certificate may
+    rest on an arbitrarily stale review. A stricter stamp (fewer
+    than 90 days) passes: its review is at least as fresh as the
+    production policy requires. The production verify script
+    passes no ``review_max_age_days``, so production certificates
+    stamp exactly 90 and are unaffected.
     """
     reasons = []
     details = {}
@@ -471,6 +635,13 @@ def check_activation_inputs(
         or certificate.get("live_activation_allowed") is not True
     ):
         reasons.append("certificate is not passed with live activation allowed")
+    stamp = certificate.get("review_max_age_days")
+    if type(stamp) is not int or not 0 <= stamp <= observe_module.REVIEW_MAX_AGE_DAYS:
+        reasons.append(
+            "certificate review_max_age_days is not the production review-age policy: "
+            "it must be an integer no looser than 90 days; None (age rule disabled), "
+            "a missing stamp, or a looser stamp is refused for activation"
+        )
     trust = verify_trust_record(
         trust_record,
         verifier_root,

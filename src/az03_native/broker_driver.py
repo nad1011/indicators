@@ -481,14 +481,22 @@ class BrokerDriverTracker:
         )
         return _ok()
 
-    def sample_quote(self, quote, epoch):
-        """Mirror AZQuoteValid plus exact binding and quote-ID deduplication.
+    def sample_quote(self, quote, epoch, *, quote_ready=True):
+        """Mirror SampleQuote: AZQuoteValid plus exact binding and quote-ID deduplication.
 
         An unavailable quote is not activity. It must not block day rollover.
         The actual quote timestamp, never the Timer clock, bounds activity.
+        ROUND8: ``quote_ready`` is checked here, inside the sampler, exactly
+        as the native ``SampleQuote`` checks ``account.quote_ready`` itself;
+        it is not left to a caller pre-filter. A quote dict that itself
+        carries ``quote_ready`` False is likewise refused, fail closed.
         """
         self.suspended = False
+        if quote_ready is not True:
+            return _ok()
         if not isinstance(quote, dict):
+            return _ok()
+        if quote.get("quote_ready") is False:
             return _ok()
         try:
             stamp = quote.get("server_epoch")
@@ -513,13 +521,15 @@ class BrokerDriverTracker:
             self.last_quote_id = quote["id"]
         return result
 
-    def pump(self, epoch, *, collect, clock, observe_trailing_kind=None, actual_quote=None):
+    def pump(self, epoch, *, collect, clock, observe_trailing_kind=None,
+             actual_quote=None, quote_ready=True):
         """Mirror of the native Pump for one server epoch.
 
         ``collect(day_start, weekday)`` returns ``(trade, quote)``
         session lists for finalization, mirroring the broker API
-        query. Only a fresh, bound, distinct ``actual_quote`` is activity;
-        absent quotes still permit finalizing a day with zero observed ticks.
+        query. Only a fresh, bound, distinct ``actual_quote`` with
+        ``quote_ready`` is activity; absent quotes still permit finalizing
+        a day with zero observed ticks.
 
         NOTE (Stage 2 review F3d, kept explicit): this method does
         NOT run ``gate_driver()``; it is a lifecycle mirror and
@@ -538,9 +548,9 @@ class BrokerDriverTracker:
             if not result["ok"]:
                 self.suspended = True
                 return result
-            return self.sample_quote(actual_quote, epoch)
+            return self.sample_quote(actual_quote, epoch, quote_ready=quote_ready)
         if day_start == self.active_day:
-            return self.sample_quote(actual_quote, epoch)
+            return self.sample_quote(actual_quote, epoch, quote_ready=quote_ready)
         if day_start < self.active_day:
             self.suspended = True
             return _fail("broker_driver_day")
@@ -553,7 +563,7 @@ class BrokerDriverTracker:
             if not result["ok"]:
                 self.suspended = True
                 return result
-            return self.sample_quote(actual_quote, epoch)
+            return self.sample_quote(actual_quote, epoch, quote_ready=quote_ready)
         trade, quote = collect(self.active_day, self.active_weekday)
         result = self.finalize_active(
             epoch,
@@ -569,7 +579,7 @@ class BrokerDriverTracker:
         if not result["ok"]:
             self.suspended = True
             return result
-        return self.sample_quote(actual_quote, epoch)
+        return self.sample_quote(actual_quote, epoch, quote_ready=quote_ready)
 
     def gated_pump(
         self,
@@ -610,5 +620,6 @@ class BrokerDriverTracker:
             collect=collect,
             clock=clock,
             observe_trailing_kind=observe_trailing_kind,
-            actual_quote=account.get("quote") if account.get("quote_ready") is True else None,
+            actual_quote=account.get("quote"),
+            quote_ready=account.get("quote_ready") is True,
         )

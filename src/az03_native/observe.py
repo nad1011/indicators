@@ -902,10 +902,30 @@ def evaluate_review(
     a removed pin is detectable only by the trust-record hash check
     in ``az03_native.trust_record`` -- this function alone cannot
     know that its own source copy is stale.
+
+    ROUND8 Stage 2 tightening (fail, not substring): ``revoked_key_ids``
+    must be a list, tuple, set, or frozenset of non-empty strings.
+    A bare string is refused outright, even when it equals the
+    review's ``key_id``: the old ``key_id in revoked_key_ids`` test
+    treated a string as a substring container, so a bare string
+    naming a longer string that merely contains the key id would
+    falsely revoke, and a bare string equal to the key id would
+    revoke only by accident of substring semantics. A non-string
+    element is likewise refused. The production CLI passes a tuple
+    built from ``--revoked-review-key-id``, so this tightening
+    changes no CLI behaviour; it closes the direct-API caller path.
     """
     try:
         if not isinstance(review, dict):
             raise ValueError("review must be an object")
+        if not isinstance(revoked_key_ids, (list, tuple, set, frozenset)):
+            raise ValueError(
+                "revoked_key_ids must be a list, tuple, set, or frozenset "
+                "of key ids, not a bare string or other single value"
+            )
+        if any(not isinstance(key, str) or not key for key in revoked_key_ids):
+            raise ValueError("revoked_key_ids must contain only non-empty string key ids")
+        revoked_set = set(revoked_key_ids)
         required = {
             "schema",
             "reviewer",
@@ -970,7 +990,7 @@ def evaluate_review(
         key_id = review["key_id"]
         if not isinstance(key_id, str) or key_id not in TRUSTED_REVIEW_KEYS:
             raise ValueError("review signing key is not independently pinned")
-        if revoked_key_ids and key_id in revoked_key_ids:
+        if key_id in revoked_set:
             raise ValueError("review signing key is revoked")
         reviewer, public_key = TRUSTED_REVIEW_KEYS[key_id]
         if review["reviewer"] != reviewer:

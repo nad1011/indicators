@@ -894,3 +894,185 @@ def test_rollover_without_new_quote_does_not_copy_previous_day_activity():
     assert driver.active_day == TUESDAY and driver.tick_count == 0
     assert sample(driver, WEDNESDAY + 3600, quote_ready=False)["ok"]
     assert driver.records[1]["tick_count"] == 0
+
+
+# --- ROUND8: quote-activity gaps found on re-verification ---
+
+
+def test_timer_progress_with_stale_or_unready_quotes_is_not_round6_tick():
+    """ROUND6 discriminator: Timer pumps must never count as ticks.
+
+    Under the ROUND6 driver, Pump called ``NoteTick(server_epoch)`` on
+    every Timer pump, so the first pump below would already have set
+    ``tick_count`` to 1. Under the ROUND7 fix, Timer progress plus a
+    stale previous-day quote (or no ready quote at all) counts nothing:
+    the Monday record finalizes with 0 ticks, and a later genuinely
+    fresh quote on Tuesday counts exactly once. The assertion after
+    every pump (not just on the final record) is what discriminates:
+    a ROUND6 mirror fails at the first pump.
+    """
+    driver = tracker()
+    for second in (0, 3600, 7200, 79200, 86399):
+        assert sample(driver, MONDAY + second, quote_ready=False)["ok"]
+        assert driver.tick_count == 0
+    assert sample(driver, TUESDAY + 1, quote_ready=True,
+                  quote=actual_quote(TUESDAY - 1))["ok"]
+    assert driver.tick_count == 0
+    assert [record["tick_count"] for record in driver.records] == [0]
+    assert driver.records[0]["tick_first_server"] is None
+    assert driver.records[0]["tick_last_server"] is None
+    assert sample(driver, TUESDAY + 3600, quote_ready=True,
+                  quote=actual_quote(TUESDAY + 3595))["ok"]
+    assert driver.tick_count == 1
+    assert driver.tick_first == driver.tick_last == TUESDAY + 3595
+
+
+def test_missing_quote_rollover_still_closes_day_with_zero_ticks():
+    """A rollover Pump with no ready quote still finalizes a 0-tick day."""
+    driver = tracker()
+    assert sample(driver, MONDAY + 3600, quote_ready=False)["ok"]
+    assert sample(driver, TUESDAY + 1, quote_ready=False)["ok"]
+    assert [record["tick_count"] for record in driver.records] == [0]
+    assert driver.records[0]["tick_first_server"] is None
+    assert driver.active_day == TUESDAY and driver.tick_count == 0
+
+
+def test_quote_ready_is_checked_by_direct_pump_not_only_gated_pump():
+    """ROUND8 gap: before this fix, direct ``pump`` had no quote_ready.
+
+    The native ``SampleQuote`` checks ``account.quote_ready`` itself;
+    the mirror previously relied on ``gated_pump`` pre-filtering the
+    quote to ``None``. A direct ``pump`` caller passing a valid quote
+    with ``quote_ready=False`` therefore counted it. The sampler now
+    checks the flag itself, so both paths refuse, and a later ready
+    quote still counts.
+    """
+    driver = tracker()
+    quote = actual_quote(MONDAY + 3600)
+    assert driver.pump(MONDAY + 3600, collect=collect_one_day,
+                       clock=clock(MONDAY + 3600), actual_quote=quote,
+                       quote_ready=False)["ok"]
+    assert driver.tick_count == 0
+    assert driver.sample_quote(quote, MONDAY + 3601, quote_ready=False)["ok"]
+    assert driver.tick_count == 0
+    assert driver.sample_quote({**quote, "quote_ready": False},
+                               MONDAY + 3602)["ok"]
+    assert driver.tick_count == 0
+    assert driver.pump(MONDAY + 3603, collect=collect_one_day,
+                       clock=clock(MONDAY + 3603), actual_quote=quote)["ok"]
+    assert driver.tick_count == 1
+    assert driver.tick_first == driver.tick_last == MONDAY + 3600
+
+
+def test_quote_exactly_15_seconds_old_counts_and_16_seconds_old_does_not():
+    """Freshness boundary: 15 s old is fresh, 16 s old is stale (native
+    ``AZQuoteValid``: ``server - server_epoch <= 15``)."""
+    driver = tracker()
+    assert sample(driver, MONDAY + 3600, quote_ready=True,
+                  quote=actual_quote(MONDAY + 3585))["ok"]
+    assert driver.tick_count == 1
+    assert driver.tick_first == driver.tick_last == MONDAY + 3585
+    stale = tracker()
+    assert sample(stale, MONDAY + 3600, quote_ready=True,
+                  quote=actual_quote(MONDAY + 3584))["ok"]
+    assert stale.tick_count == 0
+
+
+def test_quote_at_exact_day_start_counts():
+    """Day-membership boundary: a quote at exactly ``active_day`` is in
+    the day (native bounds are ``[active_day, active_day + 86400)``)."""
+    driver = tracker()
+    assert sample(driver, MONDAY + 10, quote_ready=True,
+                  quote=actual_quote(MONDAY))["ok"]
+    assert driver.tick_count == 1
+    assert driver.tick_first == driver.tick_last == MONDAY
+
+
+def test_quote_id_reused_on_a_new_day_is_not_counted_again():
+    """``last_quote_id`` is global, not per-day, in both native and
+    mirror: reusing the previous day's last counted ID on the new day
+    is ignored (fail closed), and a distinct ID then counts."""
+    driver = tracker()
+    quote = actual_quote(MONDAY + 3600, id="reused-id")
+    assert sample(driver, MONDAY + 3600, quote_ready=True, quote=quote)["ok"]
+    assert sample(driver, TUESDAY + 1, quote_ready=True,
+                  quote=actual_quote(TUESDAY - 1, id="reused-id"))["ok"]
+    assert driver.records[0]["tick_count"] == 1
+    assert driver.tick_count == 0
+    assert sample(driver, TUESDAY + 3600, quote_ready=True,
+                  quote=actual_quote(TUESDAY + 3595, id="reused-id"))["ok"]
+    assert driver.tick_count == 0
+    assert sample(driver, TUESDAY + 3601, quote_ready=True,
+                  quote=actual_quote(TUESDAY + 3595, id="fresh-id"))["ok"]
+    assert driver.tick_count == 1
+    assert driver.tick_first == driver.tick_last == TUESDAY + 3595
+
+
+def test_both_bundles_driver_tamper_or_missing_refused_with_writer_valid(tmp_path):
+    """ROUND8: driver-bundle refusal with a fully valid writer bundle.
+
+    The runner test already covers a missing driver key and a wrong
+    driver hash; this test, in the broker-driver-owned file, additionally
+    covers a driver file deleted from disk and driver file CONTENT
+    tampered with its evidence hash updated to the tampered bytes
+    (which only the chain/canonical re-verification can catch). After
+    every driver refusal the restored driver bundle validates again,
+    proving the writer bundle was valid throughout and the driver
+    bundle alone caused the refusal.
+    """
+    import hashlib
+
+    from test_az03_native_broker_sessions import two_trading_days, write_sessions
+
+    from az03_native.fixtures import validate_broker_sessions_artifacts
+
+    names = ("manifest.json", "manifest.commit.json", "records.jsonl")
+    state_dir = tmp_path / "state"
+    writer = write_sessions(state_dir / "broker-sessions-fixture", two_trading_days())
+    driver = write_sessions(state_dir / "broker-sessions-driver-fixture", two_trading_days())
+
+    def artifacts(root):
+        return {name: {"path": str(root / name),
+                       "sha256": hashlib.sha256((root / name).read_bytes()).hexdigest()}
+                for name in names}
+
+    evidence = {"artifacts": {"summary": {"path": str(state_dir / "native_summary.json")}},
+                "broker_sessions_artifacts": artifacts(writer),
+                "broker_sessions_driver_artifacts": artifacts(driver)}
+    assert validate_broker_sessions_artifacts(evidence)
+
+    del evidence["broker_sessions_driver_artifacts"]
+    assert not validate_broker_sessions_artifacts(evidence)
+    evidence["broker_sessions_driver_artifacts"] = artifacts(driver)
+    assert validate_broker_sessions_artifacts(evidence)
+
+    (driver / "records.jsonl").unlink()
+    assert not validate_broker_sessions_artifacts(evidence)
+    write_sessions(driver, two_trading_days())
+    evidence["broker_sessions_driver_artifacts"] = artifacts(driver)
+    assert validate_broker_sessions_artifacts(evidence)
+
+    (driver / "manifest.commit.json").unlink()
+    assert not validate_broker_sessions_artifacts(evidence)
+    write_sessions(driver, two_trading_days())
+    evidence["broker_sessions_driver_artifacts"] = artifacts(driver)
+    assert validate_broker_sessions_artifacts(evidence)
+
+    raw = (driver / "records.jsonl").read_bytes()
+    assert b'"tick_count":500' in raw
+    (driver / "records.jsonl").write_bytes(raw.replace(b'"tick_count":500', b'"tick_count":501', 1))
+    evidence["broker_sessions_driver_artifacts"] = artifacts(driver)
+    assert not validate_broker_sessions_artifacts(evidence)
+    write_sessions(driver, two_trading_days())
+    evidence["broker_sessions_driver_artifacts"] = artifacts(driver)
+    assert validate_broker_sessions_artifacts(evidence)
+
+    raw = (driver / "manifest.json").read_bytes()
+    assert b'"config_id":"cfg-1"' in raw
+    (driver / "manifest.json").write_bytes(
+        raw.replace(b'"config_id":"cfg-1"', b'"config_id":"cfg-2"', 1))
+    evidence["broker_sessions_driver_artifacts"] = artifacts(driver)
+    assert not validate_broker_sessions_artifacts(evidence)
+    write_sessions(driver, two_trading_days())
+    evidence["broker_sessions_driver_artifacts"] = artifacts(driver)
+    assert validate_broker_sessions_artifacts(evidence)

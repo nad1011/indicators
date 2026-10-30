@@ -246,3 +246,86 @@ def test_cli_apply_observe_refuses_malformed_startup_and_passes_gate_on_valid(tm
     # refusal is the dummy artifact gate, and nothing was fenced.
     assert "observe startup refused" not in result.stdout
     assert not (home / "migration-handoff.json").exists()
+
+
+# ROUND8 fix stage: Stage 2 (f) CLI wiring. The apply-observe CLI
+# loads --observe-startup through migration.parse_observe_startup(),
+# so a non-dict startup FILE refuses with the procedure-named
+# message, not the generic "migration object required" loader
+# message. Artifact/broker loads stay on _document. A valid
+# attestation still passes the startup gate (with the dummy
+# artifact used here the later artifact gate is what refuses,
+# and nothing is fenced -- full staging needs the provisioned
+# frozen reference, which is absent on Linux, so gate-pass is
+# the observable staging progression here, not a staged handoff).
+@pytest.mark.parametrize(
+    "value, type_name",
+    [
+        ([1, 2], "list"),
+        ("not an object", "str"),
+        (42, "int"),
+    ],
+)
+def test_cli_apply_observe_refuses_non_dict_startup_file_with_procedure_message(
+    tmp_path, value, type_name
+):
+    home = tmp_path / "home"
+    home.mkdir()
+    artifact = tmp_path / "artifact.json"
+    artifact.write_text(json.dumps(dict(binding=dict(BINDING))))
+    broker = tmp_path / "broker.json"
+    broker.write_text(json.dumps({}))
+    startup_file = tmp_path / "startup.json"
+    startup_file.write_text(json.dumps(value))
+    result = _cli(
+        tmp_path,
+        "apply-observe",
+        "--home",
+        str(home),
+        "--artifact",
+        str(artifact),
+        "--broker",
+        str(broker),
+        "--observe-startup",
+        str(startup_file),
+    )
+    assert result.returncode == 1
+    assert "refused: observe startup refused" in result.stdout
+    assert "Observe startup self-attach procedure" in result.stdout
+    assert "docs/az03-mql5-ea.md" in result.stdout
+    assert "startup attestation must be a JSON object" in result.stdout
+    assert f"got {type_name}" in result.stdout
+    assert "migration object required" not in result.stdout
+    # Refusal happens before any fencing: the home stays unfenced.
+    assert not (home / "migration-handoff.json").exists()
+    assert not (home / "migration-transaction.json").exists()
+    assert list(home.iterdir()) == []
+
+
+def test_cli_apply_observe_valid_startup_still_passes_startup_gate(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    artifact = tmp_path / "artifact.json"
+    artifact.write_text(json.dumps(dict(binding=dict(BINDING))))
+    broker = tmp_path / "broker.json"
+    broker.write_text(json.dumps({}))
+    good = tmp_path / "good-startup.json"
+    good.write_text(json.dumps(fresh_startup()))
+    result = _cli(
+        tmp_path,
+        "apply-observe",
+        "--home",
+        str(home),
+        "--artifact",
+        str(artifact),
+        "--broker",
+        str(broker),
+        "--observe-startup",
+        str(good),
+    )
+    assert result.returncode == 1
+    # The startup gate passed; only the later dummy-artifact gate
+    # refused, and nothing was fenced.
+    assert "observe startup refused" not in result.stdout
+    assert "migration object required" not in result.stdout
+    assert not (home / "migration-handoff.json").exists()
