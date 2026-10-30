@@ -17,6 +17,8 @@ public:
    CAZControllerService() { loads=0; absent=true; failure_code="service_absent"; }
    virtual bool Load(AZServiceSnapshot &snapshot,AZError &error)
    { loads++; if(absent) return AZFail(error,failure_code,"independent producer stopped or rejected local input"); snapshot=value; return true; }
+   virtual bool LoadOperating(AZServiceSnapshot &snapshot,AZError &error)
+   { return Load(snapshot,error); }
 };
 // F-C2: Timer-frame fake for operating frames. The existing
 // CAZControllerService overrides Load only, so Timer-frame work

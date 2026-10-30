@@ -268,7 +268,7 @@ bool AZOperatingTrailerSplit(const uchar &payload[],uchar &legacy[],uchar &trail
    long body_len=0; for(int i=0;i<4;i++) body_len|=((long)payload[found+n+i])<<(8*i);
    if(body_len<=0 || found+n+4+body_len!=total) return AZFail(error,"operating_trailer_partial","operating trailer length mismatch");
    ArrayResize(legacy,found); if(found>0) ArrayCopy(legacy,payload,0,0,found);
-   int trailer_len=(int)(total-found); ArrayResize(trailer,trailer_len); ArrayCopy(trailer,payload,found,0,trailer_len);
+   int trailer_len=(int)(total-found); ArrayResize(trailer,trailer_len); ArrayCopy(trailer,payload,0,found,trailer_len);
    present=true; return true;
 }
 bool AZOperatingTrailerDecode(const uchar &payload[],AZOperatingClockCheckpoint &checkpoint,bool &present,AZError &error)
@@ -276,7 +276,7 @@ bool AZOperatingTrailerDecode(const uchar &payload[],AZOperatingClockCheckpoint 
    uchar legacy[],trailer[]; if(!AZOperatingTrailerSplit(payload,legacy,trailer,present,error)) return false;
    if(!present) return true;
    uchar magic[]; int n=StringToCharArray("AZ03-OPERATING-TRAILER-V1",magic,0,WHOLE_ARRAY,CP_UTF8)-1;
-   uchar body[]; int body_len=ArraySize(trailer)-n-4; ArrayResize(body,body_len); ArrayCopy(body,trailer,n+4,0,body_len);
+   uchar body[]; int body_len=ArraySize(trailer)-n-4; ArrayResize(body,body_len); ArrayCopy(body,trailer,0,n+4,body_len);
    CAZBinaryIO io; io.Decode(body); string fmt,hex,digest,marker; int version=0;
    if(!io.Text(fmt) || fmt!=AZ03_STATE_TRAILER_FORMAT || !io.Int(version) || version!=1 || !io.Text(hex) || !io.Text(digest) || !io.Text(marker) || marker!="COMMITTED" || !io.End())
       return AZFail(error,"operating_trailer_partial","complete checksummed operating trailer required");

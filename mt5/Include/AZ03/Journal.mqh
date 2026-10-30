@@ -111,13 +111,18 @@ class CAZJournal
 private:
    string m_name; AZBinding m_binding; CAZOwnership *m_owner; CAZJournalFile m_native; CAZJournalFile *m_file;
    long m_sequence,m_generation; ulong m_size,m_tail_start; string m_digest; bool m_loaded,m_poisoned;
-   // Operating-clock trailer: staged for the next commit only (cleared
-   // after a successful commit), and the trailer of the last loaded
-   // record. Legacy payloads (no magic) load exactly as before.
+   // Pending replacement is consumed by one commit attempt. The current
+   // durable trailer is retained by ordinary commits until explicitly
+   // replaced; legacy payloads with no trailer remain unchanged.
    uchar m_pending_trailer[]; bool m_pending_trailer_set;
    uchar m_trailer[]; bool m_trailer_present;
+   void ResetTrailers()
+   {
+      m_pending_trailer_set=false; m_trailer_present=false;
+      ArrayResize(m_pending_trailer,0); ArrayResize(m_trailer,0);
+   }
 public:
-   CAZJournal() { m_owner=NULL; m_file=GetPointer(m_native); m_sequence=0; m_generation=0; m_size=0; m_tail_start=0; m_loaded=false; m_poisoned=false; }
+   CAZJournal() { m_owner=NULL; m_file=GetPointer(m_native); m_sequence=0; m_generation=0; m_size=0; m_tail_start=0; m_loaded=false; m_poisoned=false; ResetTrailers(); }
    ~CAZJournal() { Close(); }
    bool Configure(const string root,const AZBinding &binding,CAZOwnership *owner,AZError &error,CAZJournalFile *file=NULL)
    {
@@ -132,6 +137,8 @@ public:
    string Path() { return m_name; }
    bool SetOperatingTrailer(const uchar &trailer[],AZError &error)
    {
+      // A refused replacement also cancels any earlier uncommitted proposal.
+      m_pending_trailer_set=false; ArrayResize(m_pending_trailer,0);
       AZOperatingClockCheckpoint checkpoint; bool present=false;
       if(!AZOperatingTrailerDecode(trailer,checkpoint,present,error) || !present) return AZFail(error,"operating_trailer_partial","staged trailer must decode as a present operating trailer");
       ArrayResize(m_pending_trailer,ArraySize(trailer)); ArrayCopy(m_pending_trailer,trailer,0,0,ArraySize(trailer));
@@ -139,7 +146,7 @@ public:
    }
    bool TrailerPresent() { return m_trailer_present; }
    bool Trailer(uchar &trailer[]) { ArrayResize(trailer,ArraySize(m_trailer)); ArrayCopy(trailer,m_trailer,0,0,ArraySize(m_trailer)); return m_trailer_present; }
-   void Close() { if(CheckPointer(m_file)!=POINTER_INVALID) m_file.Close(); m_loaded=false; }
+   void Close() { if(CheckPointer(m_file)!=POINTER_INVALID) m_file.Close(); m_loaded=false; ResetTrailers(); }
    long Sequence() { return m_sequence; }
    // Task 14: SHA256 hex of the last committed journal payload. The Panel
    // commit receipt binds this digest; the payload itself stays in journal.bin.
@@ -200,12 +207,21 @@ public:
       if(m_name=="" || FileIsExist(m_name,FILE_COMMON) || state.journal.sequence!=0)
          return AZFail(error,"journal_create","explicit creation requires absent journal and new state");
       if(CheckPointer(m_file)==POINTER_INVALID || !m_file.Open(m_name)) return AZFail(error,"journal_session_contended","cannot create writable journal session");
-      m_loaded=true; m_sequence=0; m_size=0; m_generation=0; m_tail_start=0; m_digest=""; Stamp(state);
+      ResetTrailers(); m_loaded=true; m_sequence=0; m_size=0; m_generation=0; m_tail_start=0; m_digest=""; Stamp(state);
       if(!Commit(state,error)) return false;
       Stamp(state); return true;
    }
    bool Commit(const AZState &state,AZError &error)
    {
+      // Consume the pending replacement even when a pre-write validation
+      // refuses this attempt. A later retry cannot acquire stale authority.
+      bool next_trailer_present=m_pending_trailer_set || m_trailer_present;
+      uchar next_trailer[];
+      if(m_pending_trailer_set)
+      { ArrayResize(next_trailer,ArraySize(m_pending_trailer)); ArrayCopy(next_trailer,m_pending_trailer,0,0,ArraySize(m_pending_trailer)); }
+      else if(m_trailer_present)
+      { ArrayResize(next_trailer,ArraySize(m_trailer)); ArrayCopy(next_trailer,m_trailer,0,0,ArraySize(m_trailer)); }
+      m_pending_trailer_set=false; ArrayResize(m_pending_trailer,0);
       if(!m_loaded || m_poisoned || CheckPointer(m_owner)==POINTER_INVALID || !m_owner.Held() ||
          m_name!=m_owner.Directory()+"journal.bin" || CheckPointer(m_file)==POINTER_INVALID)
          return AZFail(error,"journal_unavailable","load/creation and current exclusive ownership required");
@@ -220,16 +236,13 @@ public:
       CAZBinaryIO io; if(!AZStateCodeAZState(io,snapshot)) return AZFail(error,"journal_encode","full state encoding failed");
       uchar payload[]; string digest;
       if(!io.Bytes(payload) || !AZBinaryDigest(payload,digest)) return AZFail(error,"journal_hash","snapshot digest failed");
-      // A staged operating trailer rides exactly one commit: it is
-      // appended after the legacy state bytes (the record digest covers
-      // the whole payload), then cleared whether or not this commit
-      // succeeds, so a retry cannot silently re-attach stale authority.
-      if(m_pending_trailer_set)
+      // Preserve the exact committed trailer on ordinary state appends.
+      // A staged replacement changes current authority only after durability.
+      if(next_trailer_present)
       {
-         int old=ArraySize(payload); ArrayResize(payload,old+ArraySize(m_pending_trailer));
-         ArrayCopy(payload,m_pending_trailer,old,0,ArraySize(m_pending_trailer));
+         int old=ArraySize(payload); ArrayResize(payload,old+ArraySize(next_trailer));
+         ArrayCopy(payload,next_trailer,old,0,ArraySize(next_trailer));
          if(!AZBinaryDigest(payload,digest)) return AZFail(error,"journal_hash","snapshot digest failed");
-         m_pending_trailer_set=false; ArrayResize(m_pending_trailer,0);
       }
       CAZBinaryIO head; long tag=0x415A30334A4E4C31,next=m_sequence+1,generation=m_owner.Generation(); int size=ArraySize(payload);
       head.Long(tag); head.Long(next); head.Long(generation); head.Int(size);
@@ -240,6 +253,8 @@ public:
       if(!ok) { m_poisoned=true; m_file.Close(); return AZFail(error,"journal_write","append/flush/commit failed; acknowledgement forbidden"); }
       // No cursor/cache publication until BOTH durable flushes succeeded.
       m_tail_start=m_size; m_size=m_file.Size(); m_generation=generation; m_digest=digest;
+      m_trailer_present=next_trailer_present;
+      ArrayResize(m_trailer,ArraySize(next_trailer)); ArrayCopy(m_trailer,next_trailer,0,0,ArraySize(next_trailer));
       m_sequence=next; error.code=""; error.message=""; return true;
    }
    bool CommitFeed(CAZFeed &feed,AZState &state,AZError &error)

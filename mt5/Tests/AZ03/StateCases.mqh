@@ -104,7 +104,7 @@ void AZOperatingTrailerCases()
    AZAssert(fmt_at>=0 && !AZOperatingTrailerDecode(unknown_format,unknown_decoded,unknown_present,error) && error.code=="operating_trailer_partial","operating_trailer_unknown_format_refused");
    uchar magic_bytes[]; StringToCharArray("AZ03-OPERATING-TRAILER-V1",magic_bytes,0,WHOLE_ARRAY,CP_UTF8); ArrayResize(magic_bytes,ArraySize(magic_bytes)-1);
    int body_start=ArraySize(legacy)+ArraySize(magic_bytes)+4; int body_len=ArraySize(payload)-body_start;
-   uchar body_bytes[]; ArrayResize(body_bytes,body_len); ArrayCopy(body_bytes,payload,body_start,0,body_len);
+   uchar body_bytes[]; ArrayResize(body_bytes,body_len); ArrayCopy(body_bytes,payload,0,body_start,body_len);
    CAZBinaryIO bio; bio.Decode(body_bytes); string bfmt,bhex,bdigest,bmarker; int bversion=0;
    bool body_ok=bio.Text(bfmt) && bio.Int(bversion) && bio.Text(bhex) && bio.Text(bdigest) && bio.Text(bmarker) && bio.End();
    int unknown_version=2;
@@ -118,6 +118,80 @@ void AZOperatingTrailerCases()
    ArrayCopy(version_payload,rebuilt_body,ArraySize(legacy)+ArraySize(magic_bytes)+4,0,ArraySize(rebuilt_body));
    AZOperatingClockCheckpoint version_decoded; bool version_present=false;
    AZAssert(body_ok && !AZOperatingTrailerDecode(version_payload,version_decoded,version_present,error) && error.code=="operating_trailer_partial","operating_trailer_unknown_version_refused");
+}
+bool AZJournalTrailerEquals(CAZJournal &journal,const uchar &wanted[])
+{
+   uchar actual[];
+   if(!journal.TrailerPresent() || !journal.Trailer(actual) || ArraySize(actual)!=ArraySize(wanted)) return false;
+   for(int i=0;i<ArraySize(wanted);i++) if(actual[i]!=wanted[i]) return false;
+   return true;
+}
+void AZJournalLifecycleTrailer(const AZBinding &binding,const string id,uchar &trailer[],AZError &error)
+{
+   AZOperatingClockCheckpoint checkpoint; checkpoint.policy.binding=binding; checkpoint.policy.id=id;
+   checkpoint.policy.config_id="cfg-1"; checkpoint.policy.config_version="v1";
+   checkpoint.policy.build_hash=AZOperatingTrailerHex("a"); checkpoint.policy.reference_hash=AZOperatingTrailerHex("b");
+   checkpoint.policy.historical_digest=AZOperatingTrailerHex("c"); checkpoint.policy.generation=1;
+   checkpoint.policy.offset_seconds=10800; checkpoint.policy.max_lease_seconds=600; checkpoint.policy.renew_seconds=300;
+   checkpoint.policy.max_observation_gap_msc=3000; checkpoint.policy.confirmed=true;
+   checkpoint.lease.binding=binding; checkpoint.lease.id=id; checkpoint.lease.policy_id=id;
+   checkpoint.lease.historical_digest=AZOperatingTrailerHex("c"); checkpoint.coverage.binding=binding;
+   checkpoint.coverage.historical_digest=AZOperatingTrailerHex("c"); checkpoint.coverage.policy_generation=1;
+   checkpoint.proof_head.binding=binding; checkpoint.lineage_root=AZOperatingTrailerHex("d");
+   AZOperatingTrailerEncode(checkpoint,trailer,error);
+}
+void AZJournalOperatingLifecycleCases()
+{
+   AZError error; CAZJournal journal; uchar empty[];
+   AZAssert(!journal.TrailerPresent() && !journal.Trailer(empty) && ArraySize(empty)==0,"journal_trailer_fresh_instance_absent");
+   AZBinding binding=AZStateBinding("9450"); CAZOwnership owner; owner.Configure(AZStateRoot(),error);
+   AZState state; state.envelope.binding=binding;
+   AZAssert(owner.Acquire(binding,error) && journal.Configure(AZStateRoot(),binding,GetPointer(owner),error) && journal.Create(state,error),"journal_trailer_lifecycle_created");
+   uchar first[],second[]; AZJournalLifecycleTrailer(binding,"lease-first",first,error); AZJournalLifecycleTrailer(binding,"lease-second",second,error);
+   AZAssert(ArraySize(first)>0 && journal.SetOperatingTrailer(first,error) && !journal.TrailerPresent(),"journal_trailer_staging_not_published");
+   bool committed=journal.Commit(state,error); journal.Stamp(state);
+   AZAssert(committed && AZJournalTrailerEquals(journal,first),"journal_trailer_commit_publishes_current_exact_bytes");
+   state.id="ordinary-after-operating"; bool ordinary=journal.Commit(state,error); journal.Stamp(state);
+   AZAssert(ordinary && AZJournalTrailerEquals(journal,first),"journal_trailer_ordinary_commit_preserves_current");
+   journal.Close(); CAZJournal reader; AZState loaded;
+   bool restarted=reader.Configure(AZStateRoot(),binding,GetPointer(owner),error) && reader.Load(loaded,error);
+   AZAssert(restarted && AZJournalTrailerEquals(reader,first) && AZStateEqual(state,loaded),"journal_trailer_restart_after_ordinary_exact");
+   AZAssert(reader.SetOperatingTrailer(second,error),"journal_trailer_reconfigure_pending_staged");
+   AZBinding fresh_binding=AZStateBinding("9451"); CAZOwnership fresh_owner; fresh_owner.Configure(AZStateRoot(),error);
+   bool reconfigured=fresh_owner.Acquire(fresh_binding,error) && reader.Configure(AZStateRoot(),fresh_binding,GetPointer(fresh_owner),error);
+   uchar cleared[];
+   AZAssert(reconfigured && !reader.TrailerPresent() && !reader.Trailer(cleared) && ArraySize(cleared)==0,"journal_trailer_reconfigure_clears_current_and_pending");
+   AZState fresh; fresh.envelope.binding=fresh_binding; bool fresh_created=reader.Create(fresh,error); reader.Close();
+   CAZJournal fresh_restart; AZState fresh_loaded;
+   AZAssert(fresh_created && fresh_restart.Configure(AZStateRoot(),fresh_binding,GetPointer(fresh_owner),error) && fresh_restart.Load(fresh_loaded,error) && !fresh_restart.TrailerPresent(),"journal_trailer_reconfigured_create_has_no_old_authority");
+   fresh_restart.Close(); fresh_owner.Release(error); owner.Release(error);
+
+   AZBinding fault_binding=AZStateBinding("9452"); CAZOwnership fault_owner; fault_owner.Configure(AZStateRoot(),error);
+   CAZStateFaultFile file; CAZJournal fault; AZState current; current.envelope.binding=fault_binding;
+   uchar stable[],candidate[]; AZJournalLifecycleTrailer(fault_binding,"stable",stable,error); AZJournalLifecycleTrailer(fault_binding,"candidate",candidate,error);
+   bool prepared=fault_owner.Acquire(fault_binding,error) && fault.Configure(AZStateRoot(),fault_binding,GetPointer(fault_owner),error,GetPointer(file)) && fault.Create(current,error) && fault.SetOperatingTrailer(stable,error) && fault.Commit(current,error); fault.Stamp(current);
+   AZAssert(prepared && AZJournalTrailerEquals(fault,stable),"journal_trailer_fault_baseline_durable");
+   bool valid_staged=fault.SetOperatingTrailer(candidate,error); uchar invalid[]={1,2,3};
+   bool invalid_refused=!fault.SetOperatingTrailer(invalid,error) && error.code=="operating_trailer_partial";
+   bool after_invalid=fault.Commit(current,error); fault.Stamp(current); fault.Close();
+   bool invalid_reloaded=fault.Configure(AZStateRoot(),fault_binding,GetPointer(fault_owner),error,GetPointer(file)) && fault.Load(current,error);
+   AZAssert(valid_staged && invalid_refused && after_invalid && invalid_reloaded && AZJournalTrailerEquals(fault,stable),"journal_trailer_invalid_replacement_cancels_prior_pending");
+   AZState stale=current; stale.journal.sequence--;
+   bool stale_refused=fault.SetOperatingTrailer(candidate,error) && !fault.Commit(stale,error) && error.code=="journal_stale";
+   bool after_stale=fault.Commit(current,error); fault.Stamp(current);
+   AZAssert(stale_refused && after_stale && AZJournalTrailerEquals(fault,stable),"journal_trailer_early_refusal_consumes_staged_authority");
+   AZAssert(fault.SetOperatingTrailer(candidate,error),"journal_trailer_write_failure_candidate_staged");
+   file.writes=0; file.fail_write=1; long prior=fault.Sequence();
+   bool refused=!fault.Commit(current,error) && error.code=="journal_write";
+   AZAssert(refused && fault.Sequence()==prior && AZJournalTrailerEquals(fault,stable),"journal_trailer_failed_write_preserves_committed_cache");
+   AZAssert(!fault.Commit(current,error) && error.code=="journal_unavailable" && AZJournalTrailerEquals(fault,stable),"journal_trailer_poisoned_retry_never_publishes_candidate");
+   fault.Close(); file.fail_write=0;
+   bool recovered=fault.Configure(AZStateRoot(),fault_binding,GetPointer(fault_owner),error,GetPointer(file)) && fault.Load(current,error);
+   AZAssert(recovered && AZJournalTrailerEquals(fault,stable),"journal_trailer_refused_write_restart_preserves_prior");
+   bool final_commit=fault.Commit(current,error); fault.Stamp(current); fault.Close();
+   CAZJournal final_reader; AZState final_state;
+   AZAssert(final_commit && final_reader.Configure(AZStateRoot(),fault_binding,GetPointer(fault_owner),error) && final_reader.Load(final_state,error) && AZJournalTrailerEquals(final_reader,stable),"journal_trailer_recovery_ordinary_commit_has_no_stale_candidate");
+   final_reader.Close(); fault_owner.Release(error);
 }
 string AZStateCases()
 {
@@ -340,6 +414,7 @@ string AZStateCases()
    CAZFeed restored; restored.Configure("AZ03-FIXTURE",map,GetPointer(rates),error); bool feedrestored=restored.Restore(feedstate,error);
    AZAssert(feedrestored,"durable_feed_checkpoint_restores_actual_feed"); feedreader.Close(); feedowner.Release(error);
    AZOperatingTrailerCases();
+   AZJournalOperatingLifecycleCases();
    string regions=two ? "\""+loaded.consumed_regions[0].region_id+"\",\""+loaded.consumed_regions[1].region_id+"\"" : "";
    return "\"ledger_restart\":{\"consumed\":["+regions+"]},\"fresh_original_structure\":{\"allowed\":"+(fresh ? "true" : "false")+
       "},\"competing_owner\":{\"acquired\":"+(competing ? "true" : "false")+"},\"full_state_roundtrip\":{\"equal\":"+(equal ? "true" : "false")+
