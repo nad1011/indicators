@@ -1,0 +1,47 @@
+{
+  "schema": "az03-round7-windows-fence-demo-v1",
+  "synthetic_fixture": true,
+  "real_mt5_liveness_proven": false,
+  "production_root_touched": false,
+  "committed_native": false,
+  "live_enabled": false,
+  "generated_utc": "2026-10-30T01:09:27.279152+00:00",
+  "steps": [
+    {
+      "case": "prepare",
+      "exit_code": 0,
+      "stdout": "prepared C:\\Dev\\indicators\\.worktrees\\az03-native\\.tmp\\round7-fence-demo\\artifact.json hash=e24c92520e2ec774c35628781b8f7e6d7ad72dba6156aae541e0f5146022b631; native import remains pending",
+      "stderr": ""
+    },
+    {
+      "case": "missing_attestation_refused",
+      "exit_code": 1,
+      "stdout": "refused: observe startup refused: no running Observe EA is established; stop before apply-observe, complete the Observe startup self-attach procedure in docs/az03-mql5-ea.md: Observe startup self-attach procedure, and supply a fresh --observe-startup attestation for the bound EA",
+      "stderr": ""
+    },
+    {
+      "case": "stale_attestation_refused",
+      "exit_code": 1,
+      "stdout": "refused: observe startup refused: no running Observe EA is established; stop before apply-observe, complete the Observe startup self-attach procedure in docs/az03-mql5-ea.md: Observe startup self-attach procedure, and supply a fresh --observe-startup attestation for the bound EA: attestation confirmation is stale; re-check the running Observe EA and write a fresh attestation",
+      "stderr": ""
+    },
+    {
+      "case": "fresh_attestation_staged",
+      "exit_code": 0,
+      "stdout": "staged handoff hash=e24c92520e2ec774c35628781b8f7e6d7ad72dba6156aae541e0f5146022b631; Live stays DISABLED",
+      "stderr": ""
+    },
+    {
+      "case": "cannot_finalize_without_MT5_commit",
+      "exit_code": 1,
+      "stdout": "refused: native journal-bound receipt required: missing or oversized migration input",
+      "stderr": ""
+    }
+  ],
+  "checks": {
+    "missing_and_stale_leave_home_unfenced": true,
+    "fresh_stages_only_in_redirected_ProgramData": true,
+    "no_native_receipt_created": true,
+    "finalize_requires_MT5_commit": true
+  }
+}

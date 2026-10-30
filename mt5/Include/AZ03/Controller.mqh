@@ -529,10 +529,9 @@ public:
       // the driver's Observe-archive gate (BrokerSessionsDriver.mqh)
       // sees the archive Observe just verified. A driver failure never
       // poisons the Controller: it is a waiting evidence component, and
-      // its Pump NoteTicks at Timer cadence (1 s) only; an explicit
-      // OnTick wiring would call NoteTick with a market tick epoch
-      // instead, under the same gates, and (ROUND6 Stage 3 F2) under
-      // the NoteTick server-epoch bound.
+      // its Pump samples distinct actual bound quotes from the snapshot.
+      // Timer/server-clock progress alone never creates symbol activity.
+      // Explicit NoteTick is not wired in Controller.Tick.
       // ROUND6 Stage 3 F4 (one-directional coupling, stated
       // explicitly): the driver Pump below runs even when the Observe
       // Pump in the same tick returned false (only waiting/poisoned

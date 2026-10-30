@@ -242,7 +242,7 @@ evidence installation is still unavailable; a JSON certificate cannot toggle
 the current EA. Live stays DISABLED.
 
 The latest Windows verification and remaining work are in
-`docs/handoffs/2026-10-28-az03-native/CONTINUE-HERE-ROUND3.md` and its linked
+`docs/handoffs/2026-10-28-az03-native/CONTINUE-HERE-ROUND7.md` and its linked
 results. Successful native suites, actual PowerShell scripts in temporary
 targets and Edge over actual native fixture telemetry are not real-account
 installation, forward observation or a release certificate.
@@ -254,15 +254,13 @@ requires confirmed exact Observe configuration, owned committed state, actual
 reports `observe_collection` waiting; it does not grant Live. Retain original
 files across restart; gaps cannot be relabeled continuous coverage.
 
-Task15 remains incomplete: a native broker/symbol trading-day/session
-evidence producer (`mt5/Include/AZ03/BrokerSessions.mqh`) and its Python
-verifier (`src/az03_native/broker_sessions.py`) now exist in code and are
-wired into `certificate.py` (Stage 2, code-review level only), but they
-have not been compiled or run on Windows, have no production driver in
-the Controller (the writer is driven only by a temporary Windows harness
-sketch in the `.mqh` header), and have no permanent native suite case yet
--- so `broker_trading_days` stays pending until that Windows lane exists,
-even when raw calendar-day coverage passes. Genuine same-broker observation must cover
+Task15 remains incomplete. The native broker/symbol session writer,
+Controller-driven `BrokerSessionsDriver.mqh`, and Python verifier are
+implemented. The permanent Windows `broker_sessions` suite checks the writer
+and driver using synthetic fixtures; those tests do not establish real
+broker trading-day coverage. The driver samples distinct valid symbol quotes
+from broker snapshots; Timer/server-clock progress alone is never activity.
+The `broker_trading_days` gate still requires genuine same-broker observation covering
 at least two complete trading days, a rollover and an accepted setup. A trusted
 independent final-review signature, current migration/monitor evidence and
 production activation integration remain prerequisites. Real Telegram testing
@@ -596,20 +594,22 @@ migration identity, unchanged across generations). Retain the
 original files across restart; a trailing gap must be resumed,
 never relabeled continuous.
 
-Step 8 — Broker session evidence (Windows lane only, still owed).
-The native broker/symbol session writer
-(`mt5/Include/AZ03/BrokerSessions.mqh`) currently has no production
-driver in the Controller: it is driven only by the temporary,
-uncommitted harness sketch in its header (compile with
-MetaEditor, drive `Configure`/`BeginDay`/`NoteTick`/`AppendDay`
-against the bound symbol, then run
-`az03_native.broker_sessions.evaluate_broker_sessions` over the
-produced `broker_sessions/` directory together with the Observe
-root). Until the Windows lane wires a production driver with the
-same Gate discipline as the Observe writer — or documents a
-harness-only path and its authenticity limit — do not present
-broker session output as production-lane evidence, and expect the
-certificate's `broker_trading_days` gate to stay pending.
+Step 8 — Collect real broker session evidence (forward coverage still owed).
+The Controller Timer invokes `BrokerSessionsDriver.mqh` after the Observe
+writer under ownership, exact configuration/build/reference, committed migration
+identity and current clock gates. It queries the bound symbol's sessions and
+records only fresh, bound, distinct quotes at their actual quote timestamps.
+Missing quotes permit rollover with zero activity; they never become synthetic
+Timer ticks. A quote from the previous server day cannot populate the next day.
+The explicit `NoteTick` seam is not wired in Controller.Tick.
+
+Retain the original `broker_sessions/` manifest, commit marker and records.
+Run `az03_native.broker_sessions.evaluate_broker_sessions` against that directory
+and the same Observe identity/server epoch. Collect at least two full broker
+trading days plus a rollover and an accepted setup. Native fixture success
+cannot substitute for this evidence. Overnight finalization, restart gaps and
+missing session-edge activity may refuse coverage; preserve the refusal and
+extend observation rather than relaxing the adapter's bounds.
 
 Step 9 — Verify the release evidence (read-only, never activating).
 Verification: the script prints the full certificate; exit 0 means
@@ -631,7 +631,7 @@ position/pending order/amendment at migration time, wrong account,
 expired evidence (clock proof, daily evidence, or certification
 evidence older than its window), a changed artifact hash, a
 mismatched binding/build/config/reference/migration identity in
-any leg, or any step that would require attaching a chart, enabling
+any leg, or any step beyond the one approved Observe attach that would require attaching a chart, enabling
 AlgoTrading/Live, sending a real Telegram message, placing an
 evaluation/demo order, or mixing demo and evaluation ownership.
 When a stop condition fires, preserve all evidence and halt/ledger
@@ -671,7 +671,7 @@ satisfy first, including its own Windows/MT5 verification.
    heartbeats alone never count.
 4. Real broker trading-day/session evidence from a production
    driver for `BrokerSessions.mqh` wired with the same Gate
-   discipline as the Observe writer (still owed: Step 8 above), run
+   discipline as the Observe writer (implemented; real collection still owed: Step 8 above), run
    through `broker_sessions.evaluate_broker_sessions` against the
    same expected identity and the same certification server epoch
    as the clock gate.
@@ -868,6 +868,9 @@ installer gate to `certificate.py`:
   operator action + confirmation + capability binding) and the
   native Controller guard change are still required, and the
   native guard still refuses production Live on its own.
+  In trust mode, `--verifier-root` must resolve to the checkout executing
+  this CLI. A separate approved tree cannot attest stale executing code;
+  a different root refuses before certificate or trust evaluation.
 - The Windows release lane must recompute the complete file map
   and aggregate before certification and again before consuming
   its result, compare them with the independently approved

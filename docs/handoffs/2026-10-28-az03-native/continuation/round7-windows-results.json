@@ -1,0 +1,977 @@
+{
+  "schema": "az03-round7-windows-handoff-summary-v1",
+  "base": "a4ec73e7e83b172a68e53aaea8ba5dc15d13e005",
+  "release_certified": false,
+  "live_enabled": false,
+  "scope": "isolated private demo/Tester synthetic native execution; no actual account Observe or production installation",
+  "full_native_provenance_portable": false,
+  "deliberate_red_suite": "smoke-red: expected one assertion failure and nonzero runner exit",
+  "source_hashes": {
+    "mt5/Include/AZ03/DailyLimits.mqh": "ca10241110a52e80d52a8cd13d540e53e25abdaf1fb3faab76d857f9ad7d8a87",
+    "mt5/Tests/AZ03/ContractCases.mqh": "e52966b92fcf8cee520ff7fa3422301e3f2acead5490c7470a8e5297fab55a55",
+    "mt5/Include/AZ03/Services/Credentials.mqh": "c64c3f41bf92001b31b38a2277d46e08654f64356ea8ce045fcc36318d6472f7",
+    "mt5/Include/AZ03/Risk.mqh": "e5912ab63dc1b8cb35b4b4177d1c69880896b84a8bf4ee62451857d2dd6eef88",
+    "mt5/Tests/AZ03/StateVectors.mqh": "e0031894fa1c7e0ffa7e2bc5e1c6e5d93e9a1979d300952b4c76c45ed0fa25a9",
+    "mt5/Include/AZ03/Services/Outbox.mqh": "9e83cee3a19ca6c7e1d17ea0bb34e7b96fa2e381ea5eadca9286afa69fd7b01f",
+    "mt5/Tests/AZ03/StateCases.mqh": "21f806ce5fee1b688eb7f5baec0c1b5e0dfdf4078d8ae0c8d8ea879c0a42bb9f",
+    "mt5/Tests/AZ03/OrderBlockExpectedVectors.mqh": "bc10791fcbc6d7a6a7bb00a853b39fac51ff7ded16902143442bf243d2be6ff0",
+    "scripts/test_az03_mql5.ps1": "b7e9edc84b27eb3c6ccba6fc62a1c7096abe35bb576349d73429be128c8b2c1f",
+    "mt5/Tests/AZ03/ControllerCases.mqh": "94639928acfcf1d9eba2f3b33cf9a55eb792073d8e3bbbf7fa0289cd7844b719",
+    "mt5/Include/AZ03/Management.mqh": "c423fb2343c6f7390b17628bca304d45b12d959008d9fed7a54784cf545772d6",
+    "mt5/Include/AZ03/Regions.mqh": "6bd38637954a8172b71594e4659baa4469420d74782ca18c1f21c4052ab27b63",
+    "mt5/Tests/AZ03/ServiceDeliveryCases.mqh": "cf9814de0e4c37580759e1f12220795cb17dfacd9c08f00ac452ae6063ea8610",
+    "mt5/Include/AZ03/Services/Telegram.mqh": "895dc963d73427160517ac3c472a265f604a97d5de69cfcfe5e8efd3422cf344",
+    "mt5/Tests/AZ03/BrokerSessionsDriverCases.mqh": "470ef533d0b5cb00e88ad4551d058bfd2f1b273f134d9fea1a40e60e5cc18803",
+    "mt5/Tests/AZ03/ReplayCodec.mqh": "711fcd5ea0994cf67af151d5d0b6f9a14ed403ad43ac3cad7538ddc002f54cea",
+    "mt5/Include/AZ03/Readiness.mqh": "a7e94f1f288edb88b1f09ff21ff6b6d0c0b4f09f529e24195a916a963405d287",
+    "mt5/Tests/AZ03/Assert.mqh": "22e30ebbecc8f64cd9e9e9547fc0b30d0644b0e03fc2f508cc0dbd1974ee0e57",
+    "mt5/Tests/AZ03/ReplayStream.mqh": "5ec4e5f33060801b0070aa340f47bc8e1bfa2b94ca0c4a262698eb88f2893782",
+    "mt5/Tests/AZ03/IfvgExpectedVectors.mqh": "e635722bde9999df10b0db25b40fcb59633a6b66525dd3fefe2377c5da8671fb",
+    "mt5/Tests/AZ03/IfvgCases.mqh": "735125d6ce63051739b691ecefc7d63377511d0954e9c97d32e4a798b81b8d56",
+    "mt5/Tests/AZ03/H1Cases.mqh": "863a7e45599b5b758de9277190da757d30eecc5457a4986b4a5a9619b15deb2d",
+    "mt5/Include/AZ03/Broker.mqh": "53bd2bf09f4086b33d8f3fd058ad4de7e7ccc96996d2857b87cb613504db5051",
+    "mt5/Tests/AZ03/ManagementCases.mqh": "8401f11386875c337e395c65d49df0f5620192db94336aa8f22a577cba271b59",
+    "mt5/Include/AZ03/M5Protection.mqh": "56dff3bfcc75f61d6484a076b562f521330cafde2df0638c801b326be6599d29",
+    "mt5/Tests/AZ03/MigrationCases.mqh": "70b1d25780e2bb39b220619c7e7246b75120892e74efd8805737021191462e47",
+    "mt5/Tests/AZ03/ServiceRuntimeCases.mqh": "22b6f1a7e0a48132d0a6e7df5ec8065434cf5c4918ac795878f58ed3824f240e",
+    "mt5/Include/AZ03/Journal.mqh": "15199d72e8a538fe53334714da635e70fc8f8377f57722bc1ae4056ad05aa359",
+    "mt5/Tests/AZ03/ContractVectors.mqh": "31d4b7c8fc5cd070d957591805b21cd9fa05622dd212b67d0d4a585ef0556eb7",
+    "mt5/Tests/AZ03/StrategyExpectedVectors.mqh": "3211cd76cb47f2100973f5bd7b250f5149e82e4ff6de9a9c9744ff5ca4088e18",
+    "mt5/Include/AZ03/Services/Transport.mqh": "c4c30a0f9644fce8a575b7e0d81c3c5d835bf479a0db7d53ac9b30d650ee771e",
+    "mt5/Include/AZ03/ObservedCalendar.mqh": "373614a0dfd8505f27b4b5e84671077cce012674f248771b8bac591a1a86cc8f",
+    "mt5/Include/AZ03/Services/ClockEvidence.mqh": "d1660ab3b370f599244fdc195196f0e306928f2dce149cb17b8dd6e5bd98eca1",
+    "mt5/Include/AZ03/Ownership.mqh": "418b1bb27ec36235e8e3895caaee081aec39a189cc0723b3ac0b46201675b821",
+    "mt5/Tests/AZ03/H1ExpectedVectors.mqh": "7a489e1123636f080a42825a2fd6447f25aff6fb48b246ec4f1940ec16c72a03",
+    "mt5/Include/AZ03/Identity.mqh": "b379d5149330e565b41c4bb630d715959d3d4926d50586da09302e1633639509",
+    "mt5/Include/AZ03/ManualBE.mqh": "67159a7d5b9b4415a313287f88d8a0297c5fc8c7ee301559b4dd663eb8dc0253",
+    "mt5/Include/AZ03/BrokerSessions.mqh": "2c0f95fc6ef0d12446e996f2265a021c7d882b4fd25c176f5ff7874d26981ddb",
+    "mt5/Include/AZ03/BinaryIO.mqh": "336cb5c1065bbebdb001e79d6a97444a7328a08b4732f73def91d9e249ed6491",
+    "mt5/Include/AZ03/Services/Loop.mqh": "8065b2f2e99a97705c77d5d2226893f2f433418c565c4816f0b3d7184332df07",
+    "mt5/Tests/AZ03/ObserveCases.mqh": "1c0f5fa1a55873a4b43361a74f10fbeb81d90bd23fecc414fb445489c820f700",
+    "mt5/Experts/AZ03Harness.mq5": "64cd6af3d17960876307d0431c691f7a244feded2942295c7728e10c3289fb2e",
+    "mt5/Include/AZ03/Numeric.mqh": "8e2f34079a03059ec74d353e00aef9b0147d15a82f9414ad441b7fba782303b4",
+    "mt5/Tests/AZ03/FakeTransport.mqh": "e518d094ccd87217c2c0e9a87cec0db5f3ea21e57b4f0f2a083c2f31f649d997",
+    "mt5/Include/AZ03/Services/Calendar.mqh": "739712ac5b575b9ccbd9df9df9c3cadd563281a2170b7ac8986d47dd6f5bceb5",
+    "mt5/Include/AZ03/Opening.mqh": "c92e9eb7ecf9b9cb5379422e9822100439d112e6987416b13c6c3a33bc3e57d0",
+    "mt5/Tests/AZ03/OrderBlockCases.mqh": "8807e9e74a279f97d9557d4c8e8cb8564814647a712c07c168befb26f1890d6b",
+    "mt5/Include/AZ03/Observe.mqh": "ab9b9732fda897632489b8f577f2782ba94ff895018a4e44cc075cd066c18110",
+    "mt5/Include/AZ03/H1Context.mqh": "84feae76bc1ddd7a0b30221e4b88655f46b144bbbe8abf53ef6d7e916cca150d",
+    "mt5/Include/AZ03/Clock.mqh": "027310ef2cf3e15314ed9608667dea458d1ee4c158e16d229acc9eb4c3d6628a",
+    "mt5/Include/AZ03/BrokerSessionsDriver.mqh": "efa85b29dbf0c931c50c744f28756a4f498d2963bd850f105d5a9f41fb86b543",
+    "mt5/Tests/AZ03/FeedCases.mqh": "ed35357825e977e6f297d18c11214df74176788d3b8c0251ba6953f4c70a914d",
+    "mt5/Include/AZ03/Liquidity.mqh": "14204b4d3461b49197b0b9b496562a2976cb039381b2d82c0b1d3986df2338c3",
+    "mt5/Include/AZ03/Controller.mqh": "24843516e5d7cee570142b8ba7bfd1c68f29fae7fce76bfbfb44c4c75734fd10",
+    "mt5/Include/AZ03/Strategy.mqh": "7a0d7a3cf10019782bd15475d272034559c959f1397889dfdd4ef9e4023fb16e",
+    "mt5/Tests/AZ03/ManagementExpectedVectors.mqh": "c70868a0c283f5a9c9f9f5b4c82bc29c5ac05ad175be7abc24a406df76fb394d",
+    "mt5/Experts/AZ03.mq5": "6ab11be2d05a51d846a00c4c9aadb7a55edddf19bd664e9ca2819a7ba0ea8b62",
+    "mt5/Include/AZ03/StateCodec.mqh": "fe664ec1ff9cc5d86f6308305e0abfd01ca746cba73f0be04a4e988b30fad77c",
+    "mt5/Include/AZ03/Panel.mqh": "63f77ad252578faf7d63913b3e42750c4908131c790bc26d6231bc97d71f929f",
+    "mt5/Include/AZ03/Telemetry.mqh": "178762b0f69d96eac1b74e47a482f36db7641e1198b5580e03f1ad2411c84517",
+    "mt5/Tests/AZ03/ExecutionCases.mqh": "12a5bba9a372072f9f562a90713bf484da841f818f48d90159afc5ffd1e59a81",
+    "mt5/Include/AZ03/Trend.mqh": "90daf4248c0b665a514d9b294116cd2e68798f8c2733c86ec0612898c3dfb571",
+    "mt5/Include/AZ03/Services/Json.mqh": "72930a51e844fc16cc5ce9b118ef785f0886b73b51edbcf4734efcaa7d863ebb",
+    "mt5/Include/AZ03/ServiceInputs.mqh": "eda6b6b3145eab0c36b9a4be580afb7fa671c3f5a6a640554e86cfab1e4fb6c6",
+    "mt5/Tests/AZ03/suites.json": "3d9a90b293a9a369114fce6d6d743423cf92f83802f7634b980f2db23877d053",
+    "mt5/Tests/AZ03/ReplayCases.mqh": "c61da4d9c97e8245a1ee5570126090ed19a70a6b08c6d15dbaab2a2c9cd3ec30",
+    "mt5/Tests/AZ03/FakeBroker.mqh": "4c90e93c7683f1f2b3bb22d8cebecea4c740f1da38ab4ada4f75d01c2ae31f47",
+    "mt5/Tests/AZ03/StrategyCases.mqh": "d039733fb8a982cd618cc75f622aa79809c6d585e4fe4cee888b61846299bc5e",
+    "mt5/Tests/AZ03/ReplayIO.mqh": "09b152a23a35ec27284b9a837d4b9d159d6f6a3dedfdd6a318b58da296b4cf0d",
+    "mt5/Services/AZ03Network.mq5": "696f586eface0dce3380dca629b048e491b941ea429afb6f7a93748f1cf13637",
+    "mt5/Include/AZ03/OrderBlock.mqh": "63fa7ef487c5fad8e914f0614a9c84da46cfe8c47ca8fbf4bed2fed6cf10754c",
+    "mt5/Include/AZ03/Feed.mqh": "0bbfab4b9c1873679ef58eee41f337ae4272b7f127bcd7e4c8f2d01924e20ce7",
+    "mt5/Include/AZ03/Types.mqh": "fd5d6a13638bb1779d80a84a6bbf4fc012a44911aa5dad832a68d102f4c637d0",
+    "mt5/Tests/AZ03/RiskCases.mqh": "83728bbdae8fabaa7508c655c1c722852bbbe938c96dce4c1de8caa364a32882",
+    "mt5/Include/AZ03/Execution.mqh": "c9e084ddb5f8dd9a2d3545c01f6299981a58c544832e678a7a222b9ef0bb1238",
+    "mt5/Include/AZ03/Migration.mqh": "92e046abb480cbd5507143c371b13c47a1f559bb7b6c0754dff33f09436cd2f9",
+    "mt5/Tests/AZ03/ServiceCases.mqh": "dc682f4bbc37f82b790ba1812271321a579d34eb85d4e74c8a320bcf6412b295",
+    "mt5/Include/AZ03/Ifvg.mqh": "5c1ecad1b607b3369b974900854a7a2968fa50b1744d2cd63bed586eade5aaf3",
+    "mt5/Include/AZ03/S04Regions.mqh": "5d93850001ee7ee75a87b92f8b2b27a255cd5617175e189fc8c351fbe696d030",
+    "mt5/Tests/AZ03/BrokerSessionsCases.mqh": "6fbd9dd6621e6a25fe03bb1e5f856ee863c34d2d0e54ecf8e83ac0431367be71",
+    "mt5/Include/AZ03/Wire.mqh": "27d85732db05780e2997a079507f94e1e9de01be8832972ff1691e6898a15cfb",
+    "scripts/StateLockHelper.ps1": "13dafc9aa9657233784b995f12981d86f336efd5e902ccbe81f87baf1b59297c"
+  },
+  "native_suites": [
+    {
+      "suite": "broker_sessions",
+      "nonce": "61f025437ed9485e8d8e58251c7652c1",
+      "case_count": 110,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "6dd77ff32954d31a8eb358c9dcd9b08a47a23bb9cf25ffa7c308f17a3d73bf80",
+      "local_original": ".tmp/round7-native-final/broker_sessions/61f025437ed9485e8d8e58251c7652c1/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/broker_sessions-native-summary.json",
+        "sha256": "1004a2f21de21171616b1364e17ff59fb18d325fa63c350155b27b8f6afcc125"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/broker_sessions-compile_log.txt",
+          "sha256": "0579b27143f21b664c2649765ecebdf216ce6d63afbdb42a56cd900a6208a52c"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/broker_sessions-bootstrap_compile_log.txt",
+          "sha256": "c4efc6671922894b8c5b8d9161bed4f42976c0c7e3e3ccb4fd235bcfc5cc9ab7"
+        }
+      }
+    },
+    {
+      "suite": "contracts",
+      "nonce": "99493396d2e24978848c5d2bf5491408",
+      "case_count": 93,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "a36989d9517a5411d31d5b529b1bf4c947e6031b1e15b1bfa8314aaa72de7513",
+      "local_original": ".tmp/round7-native-final/contracts/99493396d2e24978848c5d2bf5491408/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/contracts-native-summary.json",
+        "sha256": "9f01c0ffe6abaa78526dc5e75e9208a6dd1bc5dddfb6a521b3c3e1c005fd47fe"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/contracts-compile_log.txt",
+          "sha256": "02b4b994deb183d6f62c5258a0c2e8cc008f027fdf66507f666396f650515e8a"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/contracts-bootstrap_compile_log.txt",
+          "sha256": "cc1409c8e33e643229b3b9500f68c202c82f500640180cd584d229c0c1331104"
+        }
+      }
+    },
+    {
+      "suite": "controller",
+      "nonce": "df24503c991c4993a1e59980b3cae386",
+      "case_count": 165,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "7f9998cffd773b0140468b4245a1539f1957f8c0e1eb178210f6bdac9d9be245",
+      "local_original": ".tmp/round7-native-final/controller/df24503c991c4993a1e59980b3cae386/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/controller-native-summary.json",
+        "sha256": "f0cbb9299519f3e0903b0d56d9175c26f915ab9a0036194213465c928bab8ea9"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/controller-compile_log.txt",
+          "sha256": "d1fade5f22db00fab3d88bfd6c2013fdae71a1a948ba62860d1287150bcf32a2"
+        },
+        "ea_compile_log": {
+          "path": "round7-windows-evidence/controller-ea_compile_log.txt",
+          "sha256": "596ee02d191d41d139d7c85c734a59e7d860e45c120c117dc04c6eb06090d63b"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/controller-bootstrap_compile_log.txt",
+          "sha256": "71841af435adde9da32c7b6692152018bcb549e25ca86ec84e6f3d3f6df495b9"
+        }
+      }
+    },
+    {
+      "suite": "execution",
+      "nonce": "f8845d9306fb4009963797ecfa69fe26",
+      "case_count": 214,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "8cae0fc506600430109b46854f44eb8e7d30100f873c72e611ac1617b51d97b9",
+      "local_original": ".tmp/round7-native-final/execution/f8845d9306fb4009963797ecfa69fe26/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/execution-native-summary.json",
+        "sha256": "c5fa1e5913c28b611e6f263a320eb220b57f3bcf00e75f4193a9dfca3c29f4c6"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/execution-compile_log.txt",
+          "sha256": "62a5294d491444c8beecdeedd102669eebd68fa501395f2cd40af6ddd02078f5"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/execution-bootstrap_compile_log.txt",
+          "sha256": "8cb61aa7046ed5ad38d009b41d4dbbc38dd091b257e2895043364b3c2d7d4f62"
+        }
+      }
+    },
+    {
+      "suite": "execution_tester",
+      "nonce": "c5d35d094d5c4f7dbb683d441b031e80",
+      "case_count": 64,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "58eb2d9149e69d13e0f7af445926127c7007e33c3f7bee45ae7a0467ccc158f8",
+      "local_original": ".tmp/round7-native-final/execution_tester/c5d35d094d5c4f7dbb683d441b031e80/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/execution_tester-native-summary.json",
+        "sha256": "2f2eb1704100b011a494cf0204dd3ad4984906d2507f03ca111f81702b1ec50b"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/execution_tester-compile_log.txt",
+          "sha256": "4381f397d09f957426a325d141bcb6016c33d1e76540c3154ea048598751c4f3"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/execution_tester-bootstrap_compile_log.txt",
+          "sha256": "cc036df5be4623a7fc26bf48b7f4beb9a00a52473aad73eefb7e8f1057b76aa8"
+        }
+      }
+    },
+    {
+      "suite": "feed",
+      "nonce": "e949c1556a61437b8e1862941129917f",
+      "case_count": 72,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "cecb78b1a083988f7da3aa920511271779e504ec8a8252c4a8869d4899250f62",
+      "local_original": ".tmp/round7-native-final/feed/e949c1556a61437b8e1862941129917f/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/feed-native-summary.json",
+        "sha256": "fc6c378dd4273657ffc242276f745f294b586f365803beb9966870ec28318af5"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/feed-compile_log.txt",
+          "sha256": "a14ef50530733d6020efc8d5e71ef827e4b199683661a53c6154491a527eb5f1"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/feed-bootstrap_compile_log.txt",
+          "sha256": "fa51eed5a227b7a33ed5edcafd4378fd2a705ced59726e9c5fae88a16c2a4adb"
+        }
+      }
+    },
+    {
+      "suite": "h1",
+      "nonce": "a084808f661d4c1582bd9553d3d6ba78",
+      "case_count": 118,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "aeaae8f813546dfb755e3bf51989cc93c6a56c58125a84bb418c9cdfc4e960c4",
+      "local_original": ".tmp/round7-native-final/h1/a084808f661d4c1582bd9553d3d6ba78/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/h1-native-summary.json",
+        "sha256": "42daf8882cddd684af60e2d72eecd888df7e57056c5f6c86af8b5cc5f880c3d0"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/h1-compile_log.txt",
+          "sha256": "39eeee682ac1cfa3ee7482656ac94add47ff4a31887d26e5fae0a70125ee49ef"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/h1-bootstrap_compile_log.txt",
+          "sha256": "0419756cb576f20fa7cb3eefb3095fe8f5ad6161c690f4fcbcc0757bed2891fb"
+        }
+      }
+    },
+    {
+      "suite": "ifvg",
+      "nonce": "0dc6dfedb27f4fe0b13e3b220fadfc2f",
+      "case_count": 253,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "20c310ef015ba9f4e2321cab51bff468f2ae5fce4ca9bf627c0d39cfb79d70d5",
+      "local_original": ".tmp/round7-native-final/ifvg/0dc6dfedb27f4fe0b13e3b220fadfc2f/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/ifvg-native-summary.json",
+        "sha256": "d64753e958149016f281b5bb028a1eb1ff0f5839f21b483cb44094c88d5d08a6"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/ifvg-compile_log.txt",
+          "sha256": "de9845d4332dfe8722c9a1c36e3b215847bbadfa0c5fd354d61be78b588b7fbc"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/ifvg-bootstrap_compile_log.txt",
+          "sha256": "47d3bb789d80ad3641fa0663ae2c07b6709617b04820e83afe3e1c52cf2c5e45"
+        }
+      }
+    },
+    {
+      "suite": "management",
+      "nonce": "17c725d54e8744d19e55c38737e3759c",
+      "case_count": 403,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "c9945bdfd02ac2b91e77a689e850b2ddb18858f4c7a7257e91746e4b5942b3ed",
+      "local_original": ".tmp/round7-native-final/management/17c725d54e8744d19e55c38737e3759c/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/management-native-summary.json",
+        "sha256": "e9ff53d7126df8c3c0e5a216bef64cbd4c212e9255961be342235caa86ba1c0a"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/management-compile_log.txt",
+          "sha256": "7545f229d5a11df00cec36e8aefc1e8f123a09a1694bce8407d230e1342caa42"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/management-bootstrap_compile_log.txt",
+          "sha256": "4e3e432c2fc42b42f8ea6e08e3505f909b5e64be52e03bd1793d4aa53238f7c7"
+        }
+      }
+    },
+    {
+      "suite": "migration",
+      "nonce": "ad97d8330ae24900bef6a92c0ef17700",
+      "case_count": 33,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "520b14309e9271b53d3bb6be0766cad3344990bd96930c6d8442f34bad00bb6c",
+      "local_original": ".tmp/round7-native-final/migration/ad97d8330ae24900bef6a92c0ef17700/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/migration-native-summary.json",
+        "sha256": "0934a581a8f843f9708d236b2ea5c94e99acbad26eae956e1eef6cda80dcc08b"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/migration-compile_log.txt",
+          "sha256": "a85ade075e3373093ef23a48b34f280cbe17ebfbcd3e230f3aa2803d5b83a0e2"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/migration-bootstrap_compile_log.txt",
+          "sha256": "7e55c25debd9f6a6c49293c80e6aafd080bc16d0e4087ec3220e8c77e59d902c"
+        }
+      }
+    },
+    {
+      "suite": "observe",
+      "nonce": "183bf5d5770440499fa3e474caf29ff7",
+      "case_count": 50,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "ac9e3300bd85852a009a8c77823d966561c5b9c68bd72dfffa8ccb5dceebc287",
+      "local_original": ".tmp/round7-native-final/observe/183bf5d5770440499fa3e474caf29ff7/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/observe-native-summary.json",
+        "sha256": "ce92bcc7db61c563ebd1c5754766f7a48710b31cea3f8a311b1de62dfd523011"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/observe-compile_log.txt",
+          "sha256": "6fa74c36d010b2882d5b53a2024f325b29caf48ce081c04d75160f958bbfe909"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/observe-bootstrap_compile_log.txt",
+          "sha256": "6a1ec33dd01d34b4abaec3aea3089f6307f900236831ae68c9341cc5259dfe97"
+        }
+      }
+    },
+    {
+      "suite": "order_block",
+      "nonce": "cc38803ab6ce4c9b966067edcb721754",
+      "case_count": 431,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "5e8ae0ab7dddad30b98520e1fb896a05a457274136036d77c407af3ff0bbec22",
+      "local_original": ".tmp/round7-native-final/order_block/cc38803ab6ce4c9b966067edcb721754/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/order_block-native-summary.json",
+        "sha256": "b2e3c610bf1ade2927e736887361a6e5639f08a6e501ec7b26e50f49dd103301"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/order_block-compile_log.txt",
+          "sha256": "c141c67e8a8a324faecff0b688f944de3fff7fec2bb11a4a7487043e5a2bd3ae"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/order_block-bootstrap_compile_log.txt",
+          "sha256": "fd80c3af4fb194b9a817c126832101c2d0d0ca16f2bc9269553067c66da66325"
+        }
+      }
+    },
+    {
+      "suite": "replay",
+      "nonce": "df3c3af81a7c4db78101f51448a4d8be",
+      "case_count": 13,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "804843811f0ab1b8a93e6d11688dbb44b288e1c9f53def102127e89d8f69332b",
+      "local_original": ".tmp/round7-native-final/replay/df3c3af81a7c4db78101f51448a4d8be/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/replay-native-summary.json",
+        "sha256": "53ed8f7523f5f77c044ed3be479b0ade52f5d7c1a0eeed5a6482eaae26e157f3"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/replay-compile_log.txt",
+          "sha256": "0ac2305b3766b3034170d3f2afbaca8d21f3c8ebb4e0c1d183b4308eb6bb42cb"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/replay-bootstrap_compile_log.txt",
+          "sha256": "188fa379bf3c986bf9e74798a6034a6483fb683676f1c4992502015cb2b902e4"
+        }
+      }
+    },
+    {
+      "suite": "risk",
+      "nonce": "9de310a91c3e4cbcb2737902073ca507",
+      "case_count": 110,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "53cfd35300aea9e8152ef788c1159c068c28374d9c6a68413ce69c1d1bcd9f7f",
+      "local_original": ".tmp/round7-native-final/risk/9de310a91c3e4cbcb2737902073ca507/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/risk-native-summary.json",
+        "sha256": "f6dff1c2a6d120900220ce430a4ef364c48622f21820e812c9c615fe25336a39"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/risk-compile_log.txt",
+          "sha256": "a93c6ddcd58952ed344ae45b6edd459b315d51d8d2535516cdf285152dc2b63e"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/risk-bootstrap_compile_log.txt",
+          "sha256": "5023adee3d5b5e03d9b5d90023aa2c15fc89abecce774a36145e2c839caaddf0"
+        }
+      }
+    },
+    {
+      "suite": "services",
+      "nonce": "f20b19941987439b9be8aece7f2ebc3e",
+      "case_count": 272,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "d6b8260f1ee4fc48260e9510d91bd56433f60081019c02286165e8be6afed386",
+      "local_original": ".tmp/round7-native-final/services/f20b19941987439b9be8aece7f2ebc3e/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/services-native-summary.json",
+        "sha256": "a17802d597b58da4e047b7e9f467cac7829b7cd0351303775854b3068e4d290f"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/services-compile_log.txt",
+          "sha256": "c6af3c3bdeb62271785bae5a923f30df64011e519860c7bb8a538db1c49095d5"
+        },
+        "service_compile_log": {
+          "path": "round7-windows-evidence/services-service_compile_log.txt",
+          "sha256": "922fc54597bdbf56eab3a1c9d5fc845e25f0579d6feedb791b6b92df24fd1e98"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/services-bootstrap_compile_log.txt",
+          "sha256": "054f786d21e7087f1c03ef416296c389decef2db6cbeeaedd06a0a4c9af25721"
+        }
+      }
+    },
+    {
+      "suite": "smoke",
+      "nonce": "2f92131954d44f54803bf16af5ea9b47",
+      "case_count": 1,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "3fb6cb5b00cbc502b44e62a34b41a288a60993b2580bbf3168daf7cd79eb2485",
+      "local_original": ".tmp/round7-native-final/smoke/2f92131954d44f54803bf16af5ea9b47/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/smoke-native-summary.json",
+        "sha256": "c92373913366ca873e06b033549e45acefa6ae238fb7f7830050a249c55d0528"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/smoke-compile_log.txt",
+          "sha256": "09e8c2003fd3a35e94fb3685115b8954a7577bb6f11421f137509138072ff5ac"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/smoke-bootstrap_compile_log.txt",
+          "sha256": "bda3fbffa9e5137ab0c9dc80a3053eeb69656c11f4b19435d7855cdcaf4c16d0"
+        }
+      }
+    },
+    {
+      "suite": "smoke-red",
+      "nonce": "73bf6055ecd34bbba87430eecff82bcf",
+      "case_count": 1,
+      "failed": 1,
+      "expected_failures": 1,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "82f8a6d6430d984cf956d827bc8373dcd0376bcdfc876c21fafd22c56f61f199",
+      "local_original": ".tmp/round7-native-final/smoke-red/73bf6055ecd34bbba87430eecff82bcf/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/smoke-red-native-summary.json",
+        "sha256": "4fbdec16dad143661ee20109d3c3998a83427ba1b689495b3f72013bfa0ab118"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/smoke-red-compile_log.txt",
+          "sha256": "8a5518e4e4eadf216308ba196f2fdd61bdcf9e23954dec41164ca64edd96fdd8"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/smoke-red-bootstrap_compile_log.txt",
+          "sha256": "6897e291b864055e1c3f6b4b6b467222dde149c233c3171ed6552ac9adf3e466"
+        }
+      }
+    },
+    {
+      "suite": "state",
+      "nonce": "af8d7e7c4ee24f2d87dd395e134e9ee8",
+      "case_count": 75,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "0e2ebb35888dd7442600791037627e2ed4c0daec753fe0d3cd3fe8aca4c519b5",
+      "local_original": ".tmp/round7-native-final/state/af8d7e7c4ee24f2d87dd395e134e9ee8/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/state-native-summary.json",
+        "sha256": "bc9b2f76f775eaac18ae99714787bf409a34812d0c01fb3a4f74449af8f6a9ec"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/state-compile_log.txt",
+          "sha256": "76e678a2389cf0eda809a018750805e583f828947f71b42aae49a81b2f99c492"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/state-bootstrap_compile_log.txt",
+          "sha256": "b9c643850db516d84a1fb3c9d2b12adc43a385227008dca917320022148de72c"
+        }
+      }
+    },
+    {
+      "suite": "strategy",
+      "nonce": "abed907aa507401186b39e6f0a20d37d",
+      "case_count": 578,
+      "failed": 0,
+      "expected_failures": 0,
+      "accepted_by_full_current_source_validator": true,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "protected_metadata_equal": true,
+      "source_closure_identical_across_suites": true,
+      "original_provenance_sha256": "5543be6cdaff11468fc60dcbd43487009c15c5898ba451eb11ee71b48ec0ec37",
+      "local_original": ".tmp/round7-native-final/strategy/abed907aa507401186b39e6f0a20d37d/provenance.json",
+      "summary": {
+        "path": "round7-windows-evidence/strategy-native-summary.json",
+        "sha256": "bda44b7f521b2e3b742856ab383f162a018986403947dd358a455eea94bb6173"
+      },
+      "logs": {
+        "compile_log": {
+          "path": "round7-windows-evidence/strategy-compile_log.txt",
+          "sha256": "4be2c2918ef7248c0865a84e1c82e56a52f8f5fa5a86f8de6df28377d6d414d9"
+        },
+        "bootstrap_compile_log": {
+          "path": "round7-windows-evidence/strategy-bootstrap_compile_log.txt",
+          "sha256": "b194b95daf179e83a08e994d28b4a4507a441233ed1eacbbddef4bc535831c7e"
+        }
+      }
+    }
+  ],
+  "total_assertions": 3056,
+  "python": {
+    "passed": 2611,
+    "skipped": 22,
+    "failed": 0,
+    "seconds": 136.08,
+    "log": "round7-windows-evidence/full-pytest-final.txt",
+    "external_PYTHONPATH_required": false
+  },
+  "native_broker_fixture": {
+    "schema": "az03-synthetic-native-fixture-v1",
+    "synthetic_fixture": true,
+    "real_observe": false,
+    "archive": "round7-native-broker-fixture.zip",
+    "sha256": "23b2f49d7f2c9c6c621235a9f17ee31b1b80fe79648064c6a8c629670a65d108",
+    "native_nonce": "61f025437ed9485e8d8e58251c7652c1",
+    "records": 3,
+    "files": {
+      "manifest.json": {
+        "sha256": "ce7ad455ac826a299bbe015247d86d00ea94e349d12cb92d0da7dd84d077b2c6",
+        "size": 520
+      },
+      "manifest.commit.json": {
+        "sha256": "bb6400b406ae9438bd73af420a2a366275e70c8731ab42f51bd328bd8f01efa9",
+        "size": 88
+      },
+      "records.jsonl": {
+        "sha256": "fbf2596cffd1a6a80aa86179c053510049a916e29a32f1734caba7562cb9334e",
+        "size": 3122
+      }
+    }
+  },
+  "pending": [
+    "real same-broker Observe two complete trading days + rollover + accepted setup",
+    "operator-reviewed startup/import and committed_native in MT5",
+    "real account monitor and production installation acceptance",
+    "production reviewer key ceremony and independently approved verifier trust record",
+    "ROUND6 deferred trust/API-policy/startup consistency follow-ups",
+    "separately approved native activation integration and explicit user Live action",
+    "actual endpoint evidence and independent signed final review on frozen release",
+    "real Telegram only with separate permission"
+  ],
+  "native_broker_driver_fixture": {
+    "synthetic_fixture": true,
+    "real_observe": false,
+    "archive": "round7-native-broker-driver-fixture.zip",
+    "sha256": "e003e212a27c67912b2b279c5c343991909b4d1c8b207a0ec6c10dd876f3ba75",
+    "native_nonce": "61f025437ed9485e8d8e58251c7652c1",
+    "records": 1,
+    "files": {
+      "manifest.json": {
+        "sha256": "f42a031d80fe8bc62333cc58443c1efd9d299f2f8e1aecab1f005c414c299a4a",
+        "size": 567
+      },
+      "manifest.commit.json": {
+        "sha256": "089b305b3a73f529585a9d6a10033bfb4712bd6914655d3b6b2ffe24bb81baa2",
+        "size": 88
+      },
+      "records.jsonl": {
+        "sha256": "34f753d38c22459e5efea26b793667a3760abf7666bb08c85765313ff662d19b",
+        "size": 1180
+      }
+    }
+  },
+  "windows_fence_demo": {
+    "path": "round7-windows-fence-demo.json",
+    "synthetic_fixture": true,
+    "real_mt5_liveness": false,
+    "sha256": "eaca7356e514dd6647d6fd1a5635e55e7ff14d109e820b1537ef0abdf338f05f"
+  },
+  "replay_comparison": "round7-replay-comparison.json",
+  "native_runtime_build": 6283,
+  "verifier_cryptography_version": "50.0.2",
+  "portable_evidence_archive": {
+    "path": "round7-windows-evidence.zip",
+    "sha256": "4fc86fa48ccd21241bc09a0bc9b0a19a6354c16d31028e32d1a4520609d38b3a",
+    "files": {
+      "broker_sessions-bootstrap_compile_log.txt": {
+        "sha256": "c4efc6671922894b8c5b8d9161bed4f42976c0c7e3e3ccb4fd235bcfc5cc9ab7",
+        "size": 4856
+      },
+      "broker_sessions-compile_log.txt": {
+        "sha256": "0579b27143f21b664c2649765ecebdf216ce6d63afbdb42a56cd900a6208a52c",
+        "size": 57076
+      },
+      "broker_sessions-native-summary.json": {
+        "sha256": "1004a2f21de21171616b1364e17ff59fb18d325fa63c350155b27b8f6afcc125",
+        "size": 409
+      },
+      "contracts-bootstrap_compile_log.txt": {
+        "sha256": "cc1409c8e33e643229b3b9500f68c202c82f500640180cd584d229c0c1331104",
+        "size": 4784
+      },
+      "contracts-compile_log.txt": {
+        "sha256": "02b4b994deb183d6f62c5258a0c2e8cc008f027fdf66507f666396f650515e8a",
+        "size": 55204
+      },
+      "contracts-native-summary.json": {
+        "sha256": "9f01c0ffe6abaa78526dc5e75e9208a6dd1bc5dddfb6a521b3c3e1c005fd47fe",
+        "size": 3309
+      },
+      "controller-bootstrap_compile_log.txt": {
+        "sha256": "71841af435adde9da32c7b6692152018bcb549e25ca86ec84e6f3d3f6df495b9",
+        "size": 4796
+      },
+      "controller-compile_log.txt": {
+        "sha256": "d1fade5f22db00fab3d88bfd6c2013fdae71a1a948ba62860d1287150bcf32a2",
+        "size": 55518
+      },
+      "controller-ea_compile_log.txt": {
+        "sha256": "596ee02d191d41d139d7c85c734a59e7d860e45c120c117dc04c6eb06090d63b",
+        "size": 29414
+      },
+      "controller-native-summary.json": {
+        "sha256": "f0cbb9299519f3e0903b0d56d9175c26f915ab9a0036194213465c928bab8ea9",
+        "size": 709
+      },
+      "execution-bootstrap_compile_log.txt": {
+        "sha256": "8cb61aa7046ed5ad38d009b41d4dbbc38dd091b257e2895043364b3c2d7d4f62",
+        "size": 4784
+      },
+      "execution-compile_log.txt": {
+        "sha256": "62a5294d491444c8beecdeedd102669eebd68fa501395f2cd40af6ddd02078f5",
+        "size": 55204
+      },
+      "execution-native-summary.json": {
+        "sha256": "c5fa1e5913c28b611e6f263a320eb220b57f3bcf00e75f4193a9dfca3c29f4c6",
+        "size": 384
+      },
+      "execution_tester-bootstrap_compile_log.txt": {
+        "sha256": "cc036df5be4623a7fc26bf48b7f4beb9a00a52473aad73eefb7e8f1057b76aa8",
+        "size": 4868
+      },
+      "execution_tester-compile_log.txt": {
+        "sha256": "4381f397d09f957426a325d141bcb6016c33d1e76540c3154ea048598751c4f3",
+        "size": 57388
+      },
+      "execution_tester-native-summary.json": {
+        "sha256": "2f2eb1704100b011a494cf0204dd3ad4984906d2507f03ca111f81702b1ec50b",
+        "size": 581
+      },
+      "feed-bootstrap_compile_log.txt": {
+        "sha256": "fa51eed5a227b7a33ed5edcafd4378fd2a705ced59726e9c5fae88a16c2a4adb",
+        "size": 4724
+      },
+      "feed-compile_log.txt": {
+        "sha256": "a14ef50530733d6020efc8d5e71ef827e4b199683661a53c6154491a527eb5f1",
+        "size": 53644
+      },
+      "feed-native-summary.json": {
+        "sha256": "fc6c378dd4273657ffc242276f745f294b586f365803beb9966870ec28318af5",
+        "size": 1142
+      },
+      "full-pytest-final.txt": {
+        "sha256": "47d932bf360e38a001fb12e68577c0343ebab56a235bc56ee207f3ab14a806ac",
+        "size": 3005
+      },
+      "h1-bootstrap_compile_log.txt": {
+        "sha256": "0419756cb576f20fa7cb3eefb3095fe8f5ad6161c690f4fcbcc0757bed2891fb",
+        "size": 4700
+      },
+      "h1-compile_log.txt": {
+        "sha256": "39eeee682ac1cfa3ee7482656ac94add47ff4a31887d26e5fae0a70125ee49ef",
+        "size": 53022
+      },
+      "h1-native-summary.json": {
+        "sha256": "42daf8882cddd684af60e2d72eecd888df7e57056c5f6c86af8b5cc5f880c3d0",
+        "size": 640726
+      },
+      "ifvg-bootstrap_compile_log.txt": {
+        "sha256": "47d3bb789d80ad3641fa0663ae2c07b6709617b04820e83afe3e1c52cf2c5e45",
+        "size": 4724
+      },
+      "ifvg-compile_log.txt": {
+        "sha256": "de9845d4332dfe8722c9a1c36e3b215847bbadfa0c5fd354d61be78b588b7fbc",
+        "size": 53646
+      },
+      "ifvg-native-summary.json": {
+        "sha256": "d64753e958149016f281b5bb028a1eb1ff0f5839f21b483cb44094c88d5d08a6",
+        "size": 394873
+      },
+      "management-bootstrap_compile_log.txt": {
+        "sha256": "4e3e432c2fc42b42f8ea6e08e3505f909b5e64be52e03bd1793d4aa53238f7c7",
+        "size": 4796
+      },
+      "management-compile_log.txt": {
+        "sha256": "7545f229d5a11df00cec36e8aefc1e8f123a09a1694bce8407d230e1342caa42",
+        "size": 55518
+      },
+      "management-native-summary.json": {
+        "sha256": "e9ff53d7126df8c3c0e5a216bef64cbd4c212e9255961be342235caa86ba1c0a",
+        "size": 2142
+      },
+      "migration-bootstrap_compile_log.txt": {
+        "sha256": "7e55c25debd9f6a6c49293c80e6aafd080bc16d0e4087ec3220e8c77e59d902c",
+        "size": 4784
+      },
+      "migration-compile_log.txt": {
+        "sha256": "a85ade075e3373093ef23a48b34f280cbe17ebfbcd3e230f3aa2803d5b83a0e2",
+        "size": 55204
+      },
+      "migration-native-summary.json": {
+        "sha256": "0934a581a8f843f9708d236b2ea5c94e99acbad26eae956e1eef6cda80dcc08b",
+        "size": 246
+      },
+      "observe-bootstrap_compile_log.txt": {
+        "sha256": "6a1ec33dd01d34b4abaec3aea3089f6307f900236831ae68c9341cc5259dfe97",
+        "size": 4760
+      },
+      "observe-compile_log.txt": {
+        "sha256": "6fa74c36d010b2882d5b53a2024f325b29caf48ce081c04d75160f958bbfe909",
+        "size": 54580
+      },
+      "observe-native-summary.json": {
+        "sha256": "ce92bcc7db61c563ebd1c5754766f7a48710b31cea3f8a311b1de62dfd523011",
+        "size": 282
+      },
+      "order_block-bootstrap_compile_log.txt": {
+        "sha256": "fd80c3af4fb194b9a817c126832101c2d0d0ca16f2bc9269553067c66da66325",
+        "size": 4808
+      },
+      "order_block-compile_log.txt": {
+        "sha256": "c141c67e8a8a324faecff0b688f944de3fff7fec2bb11a4a7487043e5a2bd3ae",
+        "size": 55828
+      },
+      "order_block-native-summary.json": {
+        "sha256": "b2e3c610bf1ade2927e736887361a6e5639f08a6e501ec7b26e50f49dd103301",
+        "size": 326405
+      },
+      "quote-green-native-summary.json": {
+        "sha256": "7530ebf3c7121448be867501568d874c26930b22a535908f3f2a73f44771c361",
+        "size": 409
+      },
+      "quote-red-native-summary.json": {
+        "sha256": "fcce79284e09bbacc6ecbb4b4a9cdc8302e591d862fad7f687bcdfdce51f1f71",
+        "size": 410
+      },
+      "replay-bootstrap_compile_log.txt": {
+        "sha256": "188fa379bf3c986bf9e74798a6034a6483fb683676f1c4992502015cb2b902e4",
+        "size": 4748
+      },
+      "replay-compile_log.txt": {
+        "sha256": "0ac2305b3766b3034170d3f2afbaca8d21f3c8ebb4e0c1d183b4308eb6bb42cb",
+        "size": 54270
+      },
+      "replay-native-summary.json": {
+        "sha256": "53ed8f7523f5f77c044ed3be479b0ade52f5d7c1a0eeed5a6482eaae26e157f3",
+        "size": 741
+      },
+      "risk-bootstrap_compile_log.txt": {
+        "sha256": "5023adee3d5b5e03d9b5d90023aa2c15fc89abecce774a36145e2c839caaddf0",
+        "size": 4724
+      },
+      "risk-compile_log.txt": {
+        "sha256": "a93c6ddcd58952ed344ae45b6edd459b315d51d8d2535516cdf285152dc2b63e",
+        "size": 53644
+      },
+      "risk-native-summary.json": {
+        "sha256": "f6dff1c2a6d120900220ce430a4ef364c48622f21820e812c9c615fe25336a39",
+        "size": 474
+      },
+      "ruff-final.txt": {
+        "sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+        "size": 19
+      },
+      "services-bootstrap_compile_log.txt": {
+        "sha256": "054f786d21e7087f1c03ef416296c389decef2db6cbeeaedd06a0a4c9af25721",
+        "size": 4772
+      },
+      "services-compile_log.txt": {
+        "sha256": "c6af3c3bdeb62271785bae5a923f30df64011e519860c7bb8a538db1c49095d5",
+        "size": 54894
+      },
+      "services-native-summary.json": {
+        "sha256": "a17802d597b58da4e047b7e9f467cac7829b7cd0351303775854b3068e4d290f",
+        "size": 815
+      },
+      "services-service_compile_log.txt": {
+        "sha256": "922fc54597bdbf56eab3a1c9d5fc845e25f0579d6feedb791b6b92df24fd1e98",
+        "size": 18516
+      },
+      "smoke-bootstrap_compile_log.txt": {
+        "sha256": "bda3fbffa9e5137ab0c9dc80a3053eeb69656c11f4b19435d7855cdcaf4c16d0",
+        "size": 4736
+      },
+      "smoke-compile_log.txt": {
+        "sha256": "09e8c2003fd3a35e94fb3685115b8954a7577bb6f11421f137509138072ff5ac",
+        "size": 53954
+      },
+      "smoke-native-summary.json": {
+        "sha256": "c92373913366ca873e06b033549e45acefa6ae238fb7f7830050a249c55d0528",
+        "size": 194
+      },
+      "smoke-red-bootstrap_compile_log.txt": {
+        "sha256": "6897e291b864055e1c3f6b4b6b467222dde149c233c3171ed6552ac9adf3e466",
+        "size": 4784
+      },
+      "smoke-red-compile_log.txt": {
+        "sha256": "8a5518e4e4eadf216308ba196f2fdd61bdcf9e23954dec41164ca64edd96fdd8",
+        "size": 55202
+      },
+      "smoke-red-native-summary.json": {
+        "sha256": "4fbdec16dad143661ee20109d3c3998a83427ba1b689495b3f72013bfa0ab118",
+        "size": 194
+      },
+      "state-bootstrap_compile_log.txt": {
+        "sha256": "b9c643850db516d84a1fb3c9d2b12adc43a385227008dca917320022148de72c",
+        "size": 4736
+      },
+      "state-compile_log.txt": {
+        "sha256": "76e678a2389cf0eda809a018750805e583f828947f71b42aae49a81b2f99c492",
+        "size": 53956
+      },
+      "state-native-summary.json": {
+        "sha256": "bc9b2f76f775eaac18ae99714787bf409a34812d0c01fb3a4f74449af8f6a9ec",
+        "size": 434
+      },
+      "strategy-bootstrap_compile_log.txt": {
+        "sha256": "b194b95daf179e83a08e994d28b4a4507a441233ed1eacbbddef4bc535831c7e",
+        "size": 4772
+      },
+      "strategy-compile_log.txt": {
+        "sha256": "4be2c2918ef7248c0865a84e1c82e56a52f8f5fa5a86f8de6df28377d6d414d9",
+        "size": 54894
+      },
+      "strategy-native-summary.json": {
+        "sha256": "bda44b7f521b2e3b742856ab383f162a018986403947dd358a455eea94bb6173",
+        "size": 283188
+      }
+    },
+    "full_native_provenance_portable": false
+  },
+  "replay_binding": {
+    "path": "round7-replay-comparison.json",
+    "sha256": "10fc5c5c82e540ae905b83a295df21bf4a1a5fe532fca7c2a173cc5cc9900940",
+    "native_nonce": "df3c3af81a7c4db78101f51448a4d8be",
+    "local_comparison_bundle": ".tmp/round7-replay-comparison-bundle",
+    "accepted_current_source": true,
+    "compared_closes": 129092,
+    "unexplained_mismatches": 0,
+    "live_feed_latency_proven": false
+  }
+}

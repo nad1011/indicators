@@ -238,21 +238,25 @@ def validate_broker_sessions_artifacts(evidence):
 
     try:
         names = {"manifest.json", "manifest.commit.json", "records.jsonl"}
-        artifacts = evidence["broker_sessions_artifacts"]
-        root = (Path(evidence["artifacts"]["summary"]["path"]).resolve().parent
-                / "broker-sessions-fixture")
-        if set(artifacts) != names:
-            return False
-        for name, item in artifacts.items():
-            path = Path(item["path"])
-            if path.is_symlink() or path.resolve() != root / name:
+        parent = Path(evidence["artifacts"]["summary"]["path"]).resolve().parent
+        for key, folder in (("broker_sessions_artifacts", "broker-sessions-fixture"),
+                            ("broker_sessions_driver_artifacts", "broker-sessions-driver-fixture")):
+            artifacts = evidence[key]
+            root = parent / folder
+            if set(artifacts) != names:
                 return False
-            if hashlib.sha256(path.read_bytes()).hexdigest() != item["sha256"]:
+            for name, item in artifacts.items():
+                path = Path(item["path"])
+                if path.is_symlink() or path.resolve() != root / name:
+                    return False
+                if hashlib.sha256(path.read_bytes()).hexdigest() != item["sha256"]:
+                    return False
+            manifest, records = _verify_sessions_chain(root)
+            if (root.joinpath("manifest.json").read_bytes() != _canonical(manifest)
+                    or root.joinpath("records.jsonl").read_bytes() != b"".join(
+                        _canonical(record) + b"\n" for record, _trade, _quote in records)):
                 return False
-        manifest, records = _verify_sessions_chain(root)
-        return (root.joinpath("manifest.json").read_bytes() == _canonical(manifest)
-                and root.joinpath("records.jsonl").read_bytes() == b"".join(
-                    _canonical(record) + b"\n" for record, _trade, _quote in records))
+        return True
     except (KeyError, OSError, TypeError, ValueError):
         return False
 
@@ -396,6 +400,9 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
                     or summary["cases"].get("broker_sessions_writer") != {
                         "synthetic_fixture": True,
                         "retained": "broker-sessions-fixture", "passed": True,
+                    } or summary["cases"].get("broker_sessions_driver") != {
+                        "synthetic_fixture": True,
+                        "retained": "broker-sessions-driver-fixture", "passed": True,
                     } or evidence["protected_before"] != evidence["protected_after"]):
                 return {"accepted": False}
         if evidence.get("input_pack"):

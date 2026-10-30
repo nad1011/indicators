@@ -520,6 +520,11 @@ ShutdownTerminal=1
             $sessionArtifacts[$name]=$stateArtifacts['broker-sessions-fixture/'+$name]
         }
         $evidence['broker_sessions_artifacts']=$sessionArtifacts
+        $driverArtifacts=@{}
+        foreach ($name in @('manifest.json','manifest.commit.json','records.jsonl')) {
+            $driverArtifacts[$name]=$stateArtifacts['broker-sessions-driver-fixture/'+$name]
+        }
+        $evidence['broker_sessions_driver_artifacts']=$driverArtifacts
     }
     if ($ExecutionTestTrading) {
         $evidence['execution_mode']='custom-real-ticks-v1'; $evidence['tick_model']=4; $evidence['custom_symbol']=$testSymbol

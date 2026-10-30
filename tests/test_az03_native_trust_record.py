@@ -479,3 +479,35 @@ def test_verify_script_trust_option(tmp_path, monkeypatch):
     )
     assert proc.returncode == 1
     assert "activation_trust" in proc.stdout
+
+
+def test_verify_trust_refuses_root_other_than_executing_checkout(tmp_path, monkeypatch, capsys):
+    """A copied approved tree cannot stand in for the code actually executing.
+
+    Certificate/trust calls are sentinels here, not release evidence.
+    Refusal must precede both, even if the other tree has identical bytes.
+    """
+    import importlib.util
+
+    script = Path(__file__).resolve().parents[1] / "scripts/verify_az03_native_release.py"
+    spec = importlib.util.spec_from_file_location("az03_verify_cli_root_test", script)
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("different verifier tree must refuse before verification")
+
+    monkeypatch.setattr(cli, "certify", unexpected)
+    monkeypatch.setattr(cli, "check_activation_inputs", unexpected)
+    manifest, results, observation = (
+        tmp_path / name for name in ("manifest", "results", "observation")
+    )
+    for path, value in ((manifest, {}), (results, []), (observation, {})):
+        path.write_text(json.dumps(value), encoding="utf-8")
+    args = ["--manifest", str(manifest), "--results", str(results),
+            "--observation", str(observation), "--trust-record", str(tmp_path / "trust.json"),
+            "--verifier-root", str(tmp_path / "other-checkout")]
+    assert cli.main(args) == 1
+    output = json.loads(capsys.readouterr().out)
+    assert output["activation_trust"]["status"] == "failed"
+    assert "executing checkout" in output["activation_trust"]["reasons"][0]

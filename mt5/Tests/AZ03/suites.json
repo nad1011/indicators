@@ -72,7 +72,7 @@
     "expected_failures": 0
   },
   "broker_sessions": {
-    "case_count": 92,
+    "case_count": 110,
     "expected_failures": 0
   }
 }

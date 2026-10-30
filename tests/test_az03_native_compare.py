@@ -135,6 +135,7 @@ def test_restart_must_match_entire_suffix(journals):
 
 
 def test_cli_failure_exit_is_nonzero(journals):
+    import os
     import subprocess
     import sys
 
@@ -152,6 +153,7 @@ def test_cli_failure_exit_is_nonzero(journals):
             str(root / "report.json"),
         ],
         capture_output=True,
+        env={key: value for key, value in os.environ.items() if key != "PYTHONPATH"},
     )
     assert result.returncode == 1
     assert json.loads((root / "report.json").read_text())["passed"] is False

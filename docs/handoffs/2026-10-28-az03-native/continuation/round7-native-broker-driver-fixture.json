@@ -1,0 +1,22 @@
+{
+  "synthetic_fixture": true,
+  "real_observe": false,
+  "archive": "round7-native-broker-driver-fixture.zip",
+  "sha256": "e003e212a27c67912b2b279c5c343991909b4d1c8b207a0ec6c10dd876f3ba75",
+  "native_nonce": "61f025437ed9485e8d8e58251c7652c1",
+  "records": 1,
+  "files": {
+    "manifest.json": {
+      "sha256": "f42a031d80fe8bc62333cc58443c1efd9d299f2f8e1aecab1f005c414c299a4a",
+      "size": 567
+    },
+    "manifest.commit.json": {
+      "sha256": "089b305b3a73f529585a9d6a10033bfb4712bd6914655d3b6b2ffe24bb81baa2",
+      "size": 88
+    },
+    "records.jsonl": {
+      "sha256": "34f753d38c22459e5efea26b793667a3760abf7666bb08c85765313ff662d19b",
+      "size": 1180
+    }
+  }
+}

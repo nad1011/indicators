@@ -561,8 +561,10 @@ def test_pump_rollover_finalizes_previous_day_with_current_clock():
 
 def test_pump_backward_day_refused_and_active_day_retained():
     driver = tracker()
-    driver.pump(MONDAY + 3600, collect=collect_one_day, clock=clock(MONDAY + 3600))
-    result = driver.pump(MONDAY + 1800, collect=collect_one_day, clock=clock(MONDAY + 1800))
+    driver.pump(MONDAY + 3600, collect=collect_one_day, clock=clock(MONDAY + 3600),
+                actual_quote=actual_quote(MONDAY + 3600))
+    result = driver.pump(MONDAY + 1800, collect=collect_one_day, clock=clock(MONDAY + 1800),
+                         actual_quote=actual_quote(MONDAY + 1800))
     # MONDAY + 1800 is the same server day, so it is a backward tick, not a day move.
     assert result["code"] == "broker_driver_tick_backward"
     assert driver.active_day == MONDAY
@@ -827,3 +829,68 @@ def test_gated_pump_refuses_on_gate_failure_without_writing():
     )
     assert result["ok"] is True
     assert good.active_day == MONDAY
+
+
+def actual_quote(epoch, **overrides):
+    quote = {"binding": dict(BINDING), "id": f"quote-{epoch}",
+             "server_epoch": epoch, "bid": 100.0, "ask": 101.0, "spread": 1.0}
+    quote.update(overrides)
+    return quote
+
+
+def sample(driver, epoch, **overrides):
+    return driver.gated_pump(
+        state(), account(epoch, **overrides), service(epoch), epoch,
+        collect=collect_one_day, clock=clock(epoch),
+        build_hash=BUILD, reference_hash=REFERENCE,
+    )
+
+
+def test_timer_without_quotes_cannot_create_trading_activity():
+    driver = tracker()
+    for day in (MONDAY, TUESDAY):
+        for second in (0, 3600, 79200, 86399):
+            assert sample(driver, day + second)["ok"]
+    assert sample(driver, WEDNESDAY + 3600)["ok"]
+    assert [record["tick_count"] for record in driver.records] == [0, 0]
+    assert all(record["tick_first_server"] is None for record in driver.records)
+
+
+@pytest.mark.parametrize("patch", [
+    {"quote_ready": False},
+    {"quote": actual_quote(MONDAY + 3584)},
+    {"quote": actual_quote(MONDAY + 3601)},
+    {"quote": actual_quote(MONDAY + 3600, binding={**BINDING, "login": "999"})},
+    {"quote": actual_quote(MONDAY + 3600, bid=float("nan"))},
+    {"quote": actual_quote(MONDAY + 3600, spread=3.0)},
+    {"quote": actual_quote(MONDAY + 3600, id="")},
+])
+def test_invalid_or_unavailable_quote_is_not_activity(patch):
+    driver = tracker()
+    observation = {"quote_ready": True, "quote": actual_quote(MONDAY + 3600)}
+    observation.update(patch)
+    assert sample(driver, MONDAY + 3600, **observation)["ok"]
+    assert driver.tick_count == 0
+
+
+def test_actual_quote_timestamp_preserved_and_duplicate_id_not_counted():
+    driver = tracker()
+    quote = actual_quote(MONDAY + 3595)
+    assert sample(driver, MONDAY + 3600, quote_ready=True, quote=quote)["ok"]
+    assert sample(driver, MONDAY + 3601, quote_ready=True, quote=quote)["ok"]
+    assert driver.tick_count == 1
+    assert driver.tick_first == driver.tick_last == MONDAY + 3595
+    quote = actual_quote(MONDAY + 3595, id="second-tick-same-second")
+    assert sample(driver, MONDAY + 3602, quote_ready=True, quote=quote)["ok"]
+    assert driver.tick_count == 2
+
+
+def test_rollover_without_new_quote_does_not_copy_previous_day_activity():
+    driver = tracker()
+    quote = actual_quote(TUESDAY - 1)
+    assert sample(driver, TUESDAY - 1, quote_ready=True, quote=quote)["ok"]
+    assert sample(driver, TUESDAY + 1, quote_ready=True, quote=quote)["ok"]
+    assert driver.records[0]["tick_count"] == 1
+    assert driver.active_day == TUESDAY and driver.tick_count == 0
+    assert sample(driver, WEDNESDAY + 3600, quote_ready=False)["ok"]
+    assert driver.records[1]["tick_count"] == 0

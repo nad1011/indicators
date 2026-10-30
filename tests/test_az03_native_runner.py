@@ -290,7 +290,20 @@ def test_broker_session_native_artifacts_require_fixed_hash_bound_bytes(tmp_path
                  for name in ("manifest.json", "manifest.commit.json", "records.jsonl")}
     evidence = {"artifacts": {"summary": {"path": str(root.parent / "native_summary.json")}},
                 "broker_sessions_artifacts": artifacts}
+    driver = write_sessions(root.parent / "broker-sessions-driver-fixture", two_trading_days())
+    driver_artifacts = {name: {"path": str(driver / name),
+                               "sha256": hashlib.sha256((driver / name).read_bytes()).hexdigest()}
+                        for name in ("manifest.json", "manifest.commit.json", "records.jsonl")}
+    evidence["broker_sessions_driver_artifacts"] = driver_artifacts
     assert validate_broker_sessions_artifacts(evidence)
+    del evidence["broker_sessions_driver_artifacts"]
+    assert not validate_broker_sessions_artifacts(evidence)
+    evidence["broker_sessions_driver_artifacts"] = driver_artifacts
+    driver_artifacts["records.jsonl"]["sha256"] = "0" * 64
+    assert not validate_broker_sessions_artifacts(evidence)
+    driver_artifacts["records.jsonl"]["sha256"] = hashlib.sha256(
+        (driver / "records.jsonl").read_bytes()
+    ).hexdigest()
     del artifacts["records.jsonl"]
     assert not validate_broker_sessions_artifacts(evidence)
     artifacts["records.jsonl"] = {"path": str(root / "records.jsonl"), "sha256": "0" * 64}
@@ -325,12 +338,20 @@ def test_broker_session_suite_macro_is_exact(tmp_path, suite):
         payload["cases"]["broker_sessions_writer"] = {
             "synthetic_fixture": True, "retained": "broker-sessions-fixture", "passed": True,
         }
+        payload["cases"]["broker_sessions_driver"] = {
+            "synthetic_fixture": True, "retained": "broker-sessions-driver-fixture", "passed": True,
+        }
         summary.write_text(json.dumps(payload))
         evidence["artifacts"]["summary"]["sha256"] = hashlib.sha256(
             summary.read_bytes()
         ).hexdigest()
         root = write_sessions(summary.parent / "broker-sessions-fixture", two_trading_days())
         evidence["broker_sessions_artifacts"] = {
+            name: {"path": str(root / name),
+                   "sha256": hashlib.sha256((root / name).read_bytes()).hexdigest()}
+            for name in ("manifest.json", "manifest.commit.json", "records.jsonl")}
+        root = write_sessions(summary.parent / "broker-sessions-driver-fixture", two_trading_days())
+        evidence["broker_sessions_driver_artifacts"] = {
             name: {"path": str(root / name),
                    "sha256": hashlib.sha256((root / name).read_bytes()).hexdigest()}
             for name in ("manifest.json", "manifest.commit.json", "records.jsonl")}

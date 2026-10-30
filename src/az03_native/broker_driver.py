@@ -54,6 +54,7 @@ driver enforces the same bound in ``NoteTick``.
 """
 
 from datetime import UTC, datetime
+from math import isfinite
 
 from az03_native.broker_sessions import (
     MAX_DAYS,
@@ -326,6 +327,7 @@ class BrokerDriverTracker:
         self.failed = False
         self.discarded_day = 0
         self.diagnostics = ""
+        self.last_quote_id = ""
 
     @property
     def sequence(self):
@@ -479,13 +481,45 @@ class BrokerDriverTracker:
         )
         return _ok()
 
-    def pump(self, epoch, *, collect, clock, observe_trailing_kind=None):
+    def sample_quote(self, quote, epoch):
+        """Mirror AZQuoteValid plus exact binding and quote-ID deduplication.
+
+        An unavailable quote is not activity. It must not block day rollover.
+        The actual quote timestamp, never the Timer clock, bounds activity.
+        """
+        self.suspended = False
+        if not isinstance(quote, dict):
+            return _ok()
+        try:
+            stamp = quote.get("server_epoch")
+            bid, ask, spread = (quote.get(key) for key in ("bid", "ask", "spread"))
+            if (
+                quote.get("binding") != self.identity["binding"]
+                or not isinstance(quote.get("id"), str) or not quote["id"]
+                or type(stamp) is not int or not 0 < stamp <= epoch
+                or epoch - stamp > 15
+                or not all(isinstance(v, (int, float)) and isfinite(v)
+                           for v in (bid, ask, spread))
+                or bid <= 0 or ask < bid or spread < 0
+                or abs(ask - bid - spread) >= 1e-7
+                or not self.active_day <= stamp < self.active_day + DAY_SECONDS
+                or quote["id"] == self.last_quote_id
+            ):
+                return _ok()
+        except (TypeError, KeyError):
+            return _ok()
+        result = self.note_tick(stamp, server_epoch=epoch)
+        if result["ok"]:
+            self.last_quote_id = quote["id"]
+        return result
+
+    def pump(self, epoch, *, collect, clock, observe_trailing_kind=None, actual_quote=None):
         """Mirror of the native Pump for one server epoch.
 
         ``collect(day_start, weekday)`` returns ``(trade, quote)``
         session lists for finalization, mirroring the broker API
-        query. Ticks at ``epoch`` are accumulated for the current day
-        after any rollover, exactly as the native Timer-cadence tick.
+        query. Only a fresh, bound, distinct ``actual_quote`` is activity;
+        absent quotes still permit finalizing a day with zero observed ticks.
 
         NOTE (Stage 2 review F3d, kept explicit): this method does
         NOT run ``gate_driver()``; it is a lifecycle mirror and
@@ -504,9 +538,9 @@ class BrokerDriverTracker:
             if not result["ok"]:
                 self.suspended = True
                 return result
-            return self.note_tick(epoch, server_epoch=epoch)
+            return self.sample_quote(actual_quote, epoch)
         if day_start == self.active_day:
-            return self.note_tick(epoch, server_epoch=epoch)
+            return self.sample_quote(actual_quote, epoch)
         if day_start < self.active_day:
             self.suspended = True
             return _fail("broker_driver_day")
@@ -519,7 +553,7 @@ class BrokerDriverTracker:
             if not result["ok"]:
                 self.suspended = True
                 return result
-            return self.note_tick(epoch, server_epoch=epoch)
+            return self.sample_quote(actual_quote, epoch)
         trade, quote = collect(self.active_day, self.active_weekday)
         result = self.finalize_active(
             epoch,
@@ -535,7 +569,7 @@ class BrokerDriverTracker:
         if not result["ok"]:
             self.suspended = True
             return result
-        return self.note_tick(epoch, server_epoch=epoch)
+        return self.sample_quote(actual_quote, epoch)
 
     def gated_pump(
         self,
@@ -555,7 +589,7 @@ class BrokerDriverTracker:
         A failing gate suspends the tracker and writes, finalizes,
         and backfills nothing -- exactly the native gate-first
         behaviour. ``account["server_epoch"]`` must equal ``epoch``
-        for the Timer-cadence tick bound; a mismatch refuses as a
+        for the captured server-clock bound; a mismatch refuses as a
         clock failure rather than silently ticking at a stale epoch.
         """
         if account.get("server_epoch") != epoch:
@@ -576,4 +610,5 @@ class BrokerDriverTracker:
             collect=collect,
             clock=clock,
             observe_trailing_kind=observe_trailing_kind,
+            actual_quote=account.get("quote") if account.get("quote_ready") is True else None,
         )

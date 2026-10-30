@@ -1,0 +1,62 @@
+{
+  "passed": true,
+  "compared_closes": 129092,
+  "unexplained_mismatches": 0,
+  "synthetic_cases": 29,
+  "synthetic_closes": 694,
+  "timing": {
+    "count": 129092,
+    "step_total_us": 68604041,
+    "step_max_us": 16738,
+    "step_p95_us": 649,
+    "percentile": "nearest rank ceil(0.95*N)",
+    "parse_us": 432178,
+    "encode_write_us": 8612192,
+    "checkpoint_us": 22542,
+    "restart_us": 187213,
+    "baseline_elapsed_us": 77970288,
+    "all_elapsed_us": 282160121,
+    "eligible_setups": 14,
+    "eligible_max_delay_us": 1929,
+    "eligibility_window_us": 300000000,
+    "eligibility_gate_us": 15000000,
+    "eligibility_assumption": "closed synthetic input available with empty queue; historical replay is not live feed latency proof"
+  },
+  "incremental_outcome": {
+    "path": "replay-incremental.jsonl",
+    "next_sequence": 0,
+    "compared_closes": 129092,
+    "passed": true,
+    "sha256": "7ec84cce1563dd0a81bea2cb4ec10cc1d9a2cad1f417ddc715c3eb0dcc7c48b6",
+    "basis": "compare_bundle passed all bound suffix comparisons; separate retained row count checked"
+  },
+  "checkpoint_outcomes": [
+    {
+      "path": "replay-restored-200.jsonl",
+      "next_sequence": 200,
+      "compared_closes": 128892,
+      "passed": true,
+      "sha256": "1d93c1f750282c10ca55ead10a69533c652f224cf11814a27420ea2648da53b6",
+      "basis": "compare_bundle passed all bound suffix comparisons; separate retained row count checked"
+    },
+    {
+      "path": "replay-restored-64546.jsonl",
+      "next_sequence": 64546,
+      "compared_closes": 64546,
+      "passed": true,
+      "sha256": "2edcfb481eed6abf6172525d141359b50793027f33216c7437d01a4a74bae8ef",
+      "basis": "compare_bundle passed all bound suffix comparisons; separate retained row count checked"
+    },
+    {
+      "path": "replay-restored-120000.jsonl",
+      "next_sequence": 120000,
+      "compared_closes": 9092,
+      "passed": true,
+      "sha256": "a13aa78a81ab0ce6285cbab80b3fbc188c01620c44d1ea48735e2c97ba617782",
+      "basis": "compare_bundle passed all bound suffix comparisons; separate retained row count checked"
+    }
+  ],
+  "native_nonce": "df3c3af81a7c4db78101f51448a4d8be",
+  "reference_input_manifest_sha256": "6c7742f86224aa28fc902cd5c77121460b5e04d8ef54846f86a64c8a443b4b39",
+  "live_feed_latency_proven": false
+}

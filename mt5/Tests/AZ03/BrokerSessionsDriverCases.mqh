@@ -20,6 +20,9 @@ void AZBrokerDriverService(AZServiceSnapshot &service,const AZBinding &b)
 void AZBrokerDriverAt(AZServiceSnapshot &service,AZAccountSnapshot &account,const long epoch)
 {
    account.server_epoch=epoch; service.produced_server=epoch; service.expires_server=epoch+600;
+   account.quote_ready=true; account.quote.envelope.binding=account.envelope.binding;
+   account.quote.id="synthetic-quote-"+IntegerToString(epoch); account.quote.server_epoch=epoch;
+   account.quote.bid=100; account.quote.ask=101; account.quote.spread=1;
    service.clock_observed_server=epoch; service.clock_expires_server=epoch+600;
    service.clock_proof_id="synthetic-clock-"+IntegerToString(epoch);
 }
@@ -188,6 +191,50 @@ string AZBrokerSessionsDriverCases()
       AZAssert(file.Read(owner.Directory()+"observe/records.jsonl",raw) && StringFind(raw,"\"kind\":\"gap\"")>=0,"broker_driver_gap_record_present");
       AZBrokerDriverAt(service,broker.account,tuesday+3600);
       AZAssert(!driver.Pump(service,broker.account,error) && driver.Sequence()==0 && driver.ActiveDay()==monday,"broker_driver_gap_finalize_refused_no_backfill");
+      journal.Close(); owner.Release(error);
+   }
+   // Fixture G: Timer activity alone must never become symbol activity.
+   {
+      CAZExecutionBroker broker; CAZMutableState shared; AZSetup setup; AZReadiness ready;
+      AZBrokerDriverFixture(broker,shared,setup,ready,"9786"); CAZOwnership owner; CAZJournal journal;
+      AZAssert(AZControllerOpen(owner,journal,shared,error),"broker_driver_quote_fixture_owned");
+      AZAssert(AZWriteMigrationReceipt(owner.Directory(),shared.value,az_controller_build,journal.Digest(),error),"broker_driver_quote_fixture_receipt");
+      AZServiceSnapshot service; AZBrokerDriverService(service,shared.value.envelope.binding);
+      AZBrokerDriverAt(service,broker.account,monday); CAZObserveWriter observe;
+      AZAssert(observe.Configure(GetPointer(shared),GetPointer(owner),az_controller_build,az_controller_reference,error) && observe.Pump(service,broker.account,error),"broker_driver_quote_observe_started");
+      CAZBrokerSessionsDriver driver;
+      AZAssert(driver.Configure(GetPointer(shared),GetPointer(owner),az_controller_build,az_controller_reference,error),"broker_driver_quote_configured");
+      broker.account.quote_ready=false;
+      AZAssert(driver.Pump(service,broker.account,error),"broker_driver_no_quote_begin");
+      AZBrokerDriverAt(service,broker.account,monday+3600); broker.account.quote_ready=false;
+      AZAssert(driver.Pump(service,broker.account,error),"broker_driver_no_quote_timer");
+      AZBrokerDriverAt(service,broker.account,tuesday);
+      broker.account.quote.server_epoch=tuesday-1; broker.account.quote.id="previous-day-quote";
+      AZAssert(driver.Pump(service,broker.account,error) && driver.Sequence()==1,"broker_driver_no_quote_rollover");
+      string raw; CAZObserveFile file;
+      AZAssert(file.Read(driver.Directory()+"records.jsonl",raw) && StringFind(raw,"\"tick_count\":0")>=0 && StringFind(raw,"\"tick_first_server\":null")>=0,"broker_driver_timer_no_synthetic_ticks");
+      AZBrokerDriverAt(service,broker.account,tuesday+3600); broker.account.quote.envelope.binding.login="999";
+      AZAssert(driver.Pump(service,broker.account,error),"broker_driver_unbound_quote_ignored");
+      AZBrokerDriverAt(service,broker.account,tuesday+3601); broker.account.quote.server_epoch=tuesday+3585;
+      AZAssert(driver.Pump(service,broker.account,error),"broker_driver_stale_quote_ignored");
+      AZBrokerDriverAt(service,broker.account,tuesday+3602); broker.account.quote.server_epoch=tuesday+3603;
+      AZAssert(driver.Pump(service,broker.account,error),"broker_driver_future_quote_ignored");
+      AZBrokerDriverAt(service,broker.account,tuesday+3603); broker.account.quote.spread=7;
+      AZAssert(driver.Pump(service,broker.account,error),"broker_driver_invalid_quote_ignored");
+      AZBrokerDriverAt(service,broker.account,tuesday+3605); broker.account.quote.server_epoch=tuesday+3600;
+      broker.account.quote.id="actual-quote-one";
+      AZAssert(driver.Pump(service,broker.account,error),"broker_driver_actual_quote_sampled");
+      AZBrokerDriverAt(service,broker.account,tuesday+3606); broker.account.quote.server_epoch=tuesday+3600;
+      broker.account.quote.id="actual-quote-one";
+      AZAssert(driver.Pump(service,broker.account,error),"broker_driver_duplicate_quote_ignored");
+      AZBrokerDriverAt(service,broker.account,tuesday+3607); broker.account.quote.server_epoch=tuesday+3600;
+      broker.account.quote.id="actual-quote-two";
+      AZAssert(driver.Pump(service,broker.account,error),"broker_driver_same_second_distinct_quote_sampled");
+      AZBrokerDriverAt(service,broker.account,wednesday); broker.account.quote.server_epoch=wednesday-1;
+      broker.account.quote.id="previous-day-at-rollover";
+      AZAssert(driver.Pump(service,broker.account,error) && driver.Sequence()==2,"broker_driver_quotes_finalized");
+      AZAssert(file.Read(driver.Directory()+"records.jsonl",raw) && StringFind(raw,"\"tick_count\":2")>=0,"broker_driver_only_unique_valid_quotes_counted");
+      AZAssert(StringFind(raw,"\"tick_first_server\":"+IntegerToString(tuesday+3600))>=0 && StringFind(raw,"\"tick_last_server\":"+IntegerToString(tuesday+3600))>=0,"broker_driver_actual_quote_time_preserved");
       journal.Close(); owner.Release(error);
    }
    return "\"broker_sessions_driver\":{\"synthetic_fixture\":true,\"retained\":\"broker-sessions-driver-fixture\",\"passed\":"+(az_failures==before ? "true" : "false")+"}";

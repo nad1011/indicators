@@ -55,17 +55,16 @@
 //      in-progress day's tick accumulation.
 //
 // Day lifecycle (Pump, called by the Controller Timer after Observe):
-//   * Current day, no active day: BeginDay + a Timer-cadence tick at
-//     the account server epoch. Timer cadence (1 s) is the tick source
-//     for the driver; NoteTick() additionally accepts an explicit tick
-//     epoch for an OnTick wiring without changing this gate order,
-//     and (ROUND6 Stage 3 F2) refuses any tick epoch after the
-//     account server epoch (broker_driver_tick_future). NoteTick is
-//     still NOT wired in Controller.Tick in this stage.
-//   * Current day == active day: NoteTick at the account server epoch.
-//     A backward tick is refused by the writer and suspends the driver
-//     for that call; the refused tick is never counted, and the next
-//     gated Pump resumes from the writer's retained tick state.
+//   * Current day, no active day: BeginDay, then sample the snapshot's
+//     actual symbol quote. ROUND7: Timer/server-clock progress is never
+//     tick evidence. Require quote_ready, exact binding, AZQuoteValid,
+//     quote epoch in the active day, and a distinct quote ID. Record
+//     the quote's epoch, not account.server_epoch. Missing/stale quotes
+//     still allow rollover and a zero-activity record.
+//   * Current day == active day: sample a new valid bound quote only.
+//     A backward actual tick is refused by the writer and suspends the
+//     driver for that call. NoteTick remains an explicit test seam;
+//     it is NOT wired in Controller.Tick.
 //   * Next server day: FinalizeActive with the current clock (the
 //     finalization epoch is the current account server epoch, never a
 //     reconstructed one), collecting that day's sessions with
@@ -257,6 +256,19 @@ private:
       if(!m_writer.BeginDay(day_start,error)) return false;
       m_active_day=day_start; m_active_weekday=weekday; m_active_date=date; return true;
    }
+   string m_last_quote_id;
+   bool SampleQuote(const AZAccountSnapshot &account,AZError &error)
+   {
+      // Timer/server-clock progress is not proof of symbol activity. Missing
+      // quotes do not stop rollover: a zero-activity day is valid to record,
+      // but cannot satisfy the adapter's trading-day evidence gate.
+      AZQuote q=account.quote;
+      if(!account.quote_ready || !AZBindingSame(q.envelope.binding,account.envelope.binding) ||
+         !AZQuoteValid(q,account.envelope.binding.symbol,account.server_epoch) ||
+         q.server_epoch<m_active_day || q.server_epoch>=m_active_day+86400 || q.id==m_last_quote_id) return true;
+      if(!m_writer.NoteTick(q.server_epoch,error)) return false;
+      m_last_quote_id=q.id; return true;
+   }
    bool FinalizeActive(const AZServiceSnapshot &service,const AZAccountSnapshot &account,AZError &error)
    {
       if(m_active_day==0) return true;
@@ -299,11 +311,11 @@ public:
       if(m_active_day==0)
       {
          if(!BeginActive(day_start,weekday,date,error)) { m_suspended=true; return false; }
-         if(!m_writer.NoteTick(account.server_epoch,error)) { m_suspended=true; return false; }
+         if(!SampleQuote(account,error)) { m_suspended=true; return false; }
       }
       else if(day_start==m_active_day)
       {
-         if(!m_writer.NoteTick(account.server_epoch,error)) { m_suspended=true; return false; }
+         if(!SampleQuote(account,error)) { m_suspended=true; return false; }
       }
       else if(day_start>m_active_day)
       {
@@ -314,13 +326,13 @@ public:
             m_active_day=0; m_active_weekday=0; m_active_date=""; m_discarded_day=discarded;
             m_diagnostics="discarded_day="+IntegerToString(discarded)+"; stale uncommitted day left unrecorded; no backfill; ";
             if(!BeginActive(day_start,weekday,date,error)) { m_suspended=true; return false; }
-            if(!m_writer.NoteTick(account.server_epoch,error)) { m_suspended=true; return false; }
+            if(!SampleQuote(account,error)) { m_suspended=true; return false; }
          }
          else
          {
             if(!FinalizeActive(service,account,error)) { m_suspended=true; return false; }
             if(!BeginActive(day_start,weekday,date,error)) { m_suspended=true; return false; }
-            if(!m_writer.NoteTick(account.server_epoch,error)) { m_suspended=true; return false; }
+            if(!SampleQuote(account,error)) { m_suspended=true; return false; }
          }
       }
       else
@@ -339,10 +351,8 @@ public:
       // server epoch refuses, so a future tick cannot set tick_last
       // ahead of real time and wedge later Timer ticks (which would
       // then refuse as backward) until the server epoch passes it.
-      // Timer-cadence Pump ticks use tick_epoch == server_epoch and
-      // are unaffected. This bound cannot create early false
-      // evidence on its own: finalization still requires captured >=
-      // session ends and the adapter still bounds the tick span.
+      // Pump samples actual validated quotes; this explicit seam remains
+      // unwired in Controller.Tick and retains the future-epoch bound.
       if(tick_epoch>account.server_epoch) { m_suspended=true; return AZFail(error,"broker_driver_tick_future","tick epoch is after the account server epoch; future tick refused"); }
       long tick_day=0; int weekday=-1; string date="";
       if(!AZBrokerServerDay(tick_epoch,tick_day,weekday,date,error)) { m_suspended=true; return false; }

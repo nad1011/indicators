@@ -50,7 +50,8 @@ def main(argv=None):
     parser.add_argument(
         "--verifier-root",
         default=None,
-        help="Verifier source tree to recompute against (default: this checkout).",
+        help="Executing verifier checkout (default: this checkout). "
+        "Trust mode refuses a different tree.",
     )
     parser.add_argument("--approved-verifier-source-sha256", default=None)
     parser.add_argument(
@@ -62,6 +63,19 @@ def main(argv=None):
     )
     parser.add_argument("--revoked-review-key-id", action="append", default=[])
     args = parser.parse_args(argv)
+    executing_root = Path(__file__).resolve().parents[1]
+    verifier_root = Path(args.verifier_root).resolve() if args.verifier_root else executing_root
+    if args.trust_record is not None and verifier_root != executing_root:
+        print(json.dumps({
+            "status": "failed", "live_activation_allowed": False,
+            "activation_trust": {
+                "status": "failed",
+                "reasons": ["verifier root must be the executing checkout; "
+                            "a different tree cannot attest executing code"],
+                "details": {},
+            },
+        }, indent=2))
+        return 1
     inputs = []
     for name, expected, shape in (
         ("manifest", dict, "an object"),
@@ -104,9 +118,6 @@ def main(argv=None):
         }
         print(json.dumps(certificate, indent=2))
         return {"passed": 0, "pending": 2, "failed": 1}[certificate["status"]]
-    verifier_root = (
-        Path(args.verifier_root) if args.verifier_root else (Path(__file__).resolve().parents[1])
-    )
     try:
         trust_record = read_json(args.trust_record)
         lock_path = (

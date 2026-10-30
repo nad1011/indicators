@@ -146,5 +146,5 @@ def test_services_suite_count_reflects_new_native_assertions():
     # (59 original S3 + 64 S3 fix-round).
     assert suites["services"]["case_count"] == 272
     assert suites["services"]["expected_failures"] == 0
-    # Execution suite is untouched by the S2 guard (no new assertions).
-    assert suites["execution"]["case_count"] == 197
+    # Execution counts belong to its own regression tests; O1 later added 17
+    # assertions there without changing the S2 service contract.
