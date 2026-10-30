@@ -40,13 +40,14 @@ public:
    {
       if(!AZBindingSame(request.binding,m_binding) || server<=0 ||
          (request.action!="Observe" && request.action!="Live" && request.action!="Pause" && request.action!="Resume" &&
-          request.action!="configuration" && request.action!="baseline" && request.action!="adopt" && request.action!="release" &&
+          request.action!="configuration" && request.action!="clock_extension" && request.action!="baseline" && request.action!="adopt" && request.action!="release" &&
           request.action!="import_migration" && request.action!="commit_migration"))
          return AZFail(error,"panel_request","bound supported local action required");
       m_staged=request; m_staged.confirmed=false; m_staged.confirmed_server=server; m_staged.expires_server=server+60;
       m_pending=true; m_preview=request.action;
-      if(request.action=="configuration") m_preview+=" id="+request.configuration.id+" version="+request.configuration.version+" source="+request.configuration.source_id+
+      if(request.action=="configuration" || request.action=="clock_extension") m_preview+=" id="+request.configuration.id+" version="+request.configuration.version+" source="+request.configuration.source_id+
          " clock="+request.configuration.clock.id+"/"+request.configuration.clock.map_version+" reserve="+(request.configuration.be_policy.reserve_per_lot.present ? DoubleToString(request.configuration.be_policy.reserve_per_lot.value,4) : "MISSING");
+      if(request.action=="clock_extension") m_preview+=" FORWARD APPEND ONLY; Observe/flat required; broker rows="+IntegerToString(ArraySize(request.configuration.clock.rows))+" until="+IntegerToString(request.configuration.clock.server_until);
       if(request.action=="baseline") m_preview+=" OFFICIAL day="+request.baseline.day+" source="+request.baseline.source_id+" balance="+DoubleToString(request.baseline.starting_balance,2)+" equity="+DoubleToString(request.baseline.starting_equity,2);
       if(request.action=="adopt") m_preview+=" ticket="+request.consent.ticket+" identifier="+request.consent.identifier+" lots="+DoubleToString(request.consent.lots,4)+" originalSL="+DoubleToString(request.consent.initial_stop,5)+" ATR="+DoubleToString(request.consent.original_atr,5)+" TP="+DoubleToString(request.consent.target,5);
       if(request.action=="release") m_preview+=" consent="+request.consent_id+"; server SL/TP retained";
@@ -70,7 +71,7 @@ public:
       CAZBinaryIO io; io.Decode(bytes); AZControlRequest request;
       if(!AZStateCodeAZBinding(io,request.binding) || !io.Text(request.action)) return AZFail(error,"panel_file","typed action header required");
       bool ok=false;
-      if(request.action=="configuration") ok=AZStateCodeAZLocalConfiguration(io,request.configuration);
+      if(request.action=="configuration" || request.action=="clock_extension") ok=AZStateCodeAZLocalConfiguration(io,request.configuration);
       else if(request.action=="baseline") ok=AZStateCodeAZDailyEvidence(io,request.baseline);
       else if(request.action=="adopt") ok=AZStateCodeAZManualConsent(io,request.consent);
       else if(request.action=="release") ok=io.Text(request.consent_id);

@@ -79,10 +79,20 @@ void AZManagementReady(CAZManagementBroker &broker,CAZMutableState &shared,AZRea
    ready.inputs.last_bar_id=shared.value.feed.m5[last].id; ready.inputs.observed_msc=broker.account.observed_msc;
    AZPrepareReadiness(broker.account,shared.value,ready,error);
 }
+// These cases exercise management of two separately admitted fills. Their
+// synthetic daily headroom must accommodate the new1000USD price budget plus
+// unchanged42USD/lot costs. The production100k account/rules are not changed.
+void AZManagementMultiEntryHeadroom(CAZManagementBroker &broker,AZReadiness &ready)
+{
+   AZError error; broker.account.balance=200000; broker.account.equity=200000; broker.account.free_margin=200000;
+   broker.history.opening_balance=200000; AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error);
+   ready.daily.starting_balance=200000; ready.daily.starting_equity=200000; ready.daily.loss_floor=194000;
+   ready.daily.ledger_digest=broker.history.ledger_digest;
+}
 void AZManagementBotCases()
 {
    CAZManagementBroker broker; CAZMutableState shared; AZSetup setup; AZCosts costs; AZReadiness ready; AZDailyEvidence evidence; AZError error;
-   AZRiskFixture(broker,shared.value,setup,costs,ready,evidence); shared.value.journal.sequence=0;
+   AZRiskFixture(broker,shared.value,setup,costs,ready,evidence); shared.value.journal.sequence=0; AZManagementMultiEntryHeadroom(broker,ready);
    CAZOwnership owner; owner.Configure(AZStateRoot(),error); AZAssert(owner.Acquire(shared.value.envelope.binding,error),"be_bot_owner");
    CAZJournal journal; AZAssert(journal.Configure(AZStateRoot(),shared.value.envelope.binding,GetPointer(owner),error) && journal.Create(shared.value,error),"be_bot_journal");
    broker.shared=GetPointer(shared); broker.journal=GetPointer(journal); broker.auto_fill=true;
@@ -119,7 +129,7 @@ void AZManagementBotCases()
 void AZManagementIndependentBotCase()
 {
    CAZManagementBroker broker; CAZMutableState shared; AZSetup setup; AZCosts costs; AZReadiness ready; AZDailyEvidence evidence; AZError error;
-   AZRiskFixture(broker,shared.value,setup,costs,ready,evidence); AZBinding binding=shared.value.envelope.binding; binding.magic="9800";
+   AZRiskFixture(broker,shared.value,setup,costs,ready,evidence); AZManagementMultiEntryHeadroom(broker,ready); AZBinding binding=shared.value.envelope.binding; binding.magic="9800";
    shared.value.envelope.binding=binding; shared.value.journal.sequence=0; broker.account.envelope.binding=binding; broker.account.quote.envelope.binding=binding;
    broker.account.economics[0].spec.envelope.binding=binding; broker.history.envelope.binding=binding; setup.envelope.binding=binding;
    ready.envelope.binding=binding; ready.clock.envelope.binding=binding; ready.inputs.binding=binding; ready.calendar.binding=binding; ready.ownership.binding=binding; ready.reconciliation.binding=binding; ready.daily.envelope.binding=binding;
@@ -354,7 +364,7 @@ void AZManagementSerializedCases()
    {
       int mode=outcome==3 ? 20+family : family*3+outcome; string name=families[family]+"_"+outcomes[outcome];
       CAZManagementBroker broker; CAZMutableState shared; AZSetup setup; AZCosts costs; AZReadiness ready; AZDailyEvidence evidence; AZError error;
-      AZRiskFixture(broker,shared.value,setup,costs,ready,evidence); AZBinding binding=shared.value.envelope.binding; binding.magic=IntegerToString(9900+mode);
+      AZRiskFixture(broker,shared.value,setup,costs,ready,evidence); if(family==0) AZManagementMultiEntryHeadroom(broker,ready); AZBinding binding=shared.value.envelope.binding; binding.magic=IntegerToString(9900+mode);
       shared.value.envelope.binding=binding; shared.value.journal.sequence=0; broker.account.envelope.binding=binding; broker.account.quote.envelope.binding=binding;
       broker.account.economics[0].spec.envelope.binding=binding; broker.history.envelope.binding=binding; setup.envelope.binding=binding;
       ready.envelope.binding=binding; ready.clock.envelope.binding=binding; ready.inputs.binding=binding; ready.calendar.binding=binding;

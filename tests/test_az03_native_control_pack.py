@@ -57,6 +57,44 @@ def test_configuration_cannot_fill_missing_evidence_or_confirm_itself():
         encode_control_proposal(source, TYPES)
 
 
+def configuration_value():
+    from az03_native.replay_codec import save_closure
+
+    layout = save_closure(TYPES, roots=("AZLocalConfiguration",))
+
+    def sample(kind):
+        if kind == "AZBinding":
+            return dict(BINDING)
+        if kind in ("string", "bool", "int", "long", "double"):
+            return {"string": "fixture", "bool": False, "int": 0,
+                    "long": 0, "double": 0.0}[kind]
+        return {name: sample(child) if size is None else []
+                for child, name, size in layout[kind]}
+
+    value = sample("AZLocalConfiguration")
+    value.update(build_hash="a" * 64, reference_hash="b" * 64)
+    return value
+
+
+def test_clock_extension_has_exact_configuration_payload_and_cannot_confirm():
+    value = configuration_value()
+    doc = {**proposal(), "action": "clock_extension", "value": value}
+    encoded = encode_control_proposal(doc, TYPES)
+    # Decode the wrapper independently; the consumer sees an explicit new action
+    # and the exact same configuration body, not a forged configuration action.
+    size = struct.unpack_from("<i", encoded)[0]
+    declared = struct.unpack_from("<i", encoded, 4 + size)[0]
+    start = 4 + size + 4
+    hex_size = struct.unpack_from("<i", encoded, start)[0]
+    payload = bytes.fromhex(encoded[start + 4:start + 4 + hex_size].decode())
+    header = b"".join(text(BINDING[key]) for key in ("server", "login", "symbol", "magic"))
+    assert len(payload) == declared
+    assert payload.startswith(header + text("clock_extension"))
+    value["confirmed"] = True
+    with pytest.raises(ValueError, match="cannot confirm"):
+        encode_control_proposal(doc, TYPES)
+
+
 def test_preview_writes_nothing_and_explicit_write_never_overwrites(tmp_path):
     path = tmp_path / "release.bin"
     result = write_control_proposal(proposal(), TYPES, path)

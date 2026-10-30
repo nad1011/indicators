@@ -3,6 +3,11 @@
 #include "Broker.mqh"
 #include "Readiness.mqh"
 #include "Regions.mqh"
+// User policy: 1% of the original USD100,000 allocation, not current equity.
+// Price loss only; financing, commission and deviation reserves are additional.
+const double AZ_INITIAL_CAPITAL_USD=100000.0;
+const double AZ_INITIAL_CAPITAL_RISK_FRACTION=0.01;
+const double AZ_PRICE_RISK_USD=AZ_INITIAL_CAPITAL_USD*AZ_INITIAL_CAPITAL_RISK_FRACTION;
 bool AZSizeFromSnapshot(const AZSetup &setup,const AZQuote &quote,const AZCosts &costs,const AZAccountSnapshot &account,IAZBroker &broker,AZPlan &plan,AZError &error)
 {
    AZPlan empty; plan=empty;
@@ -35,12 +40,12 @@ bool AZSizeFromSnapshot(const AZSetup &setup,const AZQuote &quote,const AZCosts 
          if(account.positions[i].symbol==e.symbol && account.positions[i].direction==setup.direction) used+=account.positions[i].lots;
       upper=MathMin(upper,e.volume_limit-used);
    }
-   double raw=MathMin(100.0/per_lot,upper),lots=NormalizeDouble(MathFloor((raw+1e-10)/e.spec.volume_step)*e.spec.volume_step,8);
+   double raw=MathMin(AZ_PRICE_RISK_USD/per_lot,upper),lots=NormalizeDouble(MathFloor((raw+1e-10)/e.spec.volume_step)*e.spec.volume_step,8);
    if(!AZPositive(lots) || lots<e.spec.volume_min-1e-9 || lots>upper+1e-9)
-      return AZFail(error,"size_minimum","minimum native lot would exceed 100USD price risk or volume headroom");
+      return AZFail(error,"size_minimum","minimum native lot would exceed initial-capital price-risk budget or volume headroom");
    double profit=0,margin=0;
    if(!broker.CalcProfit(type,e.symbol,lots,entry,setup.stop,profit,error) || !broker.CalcMargin(type,e.symbol,lots,entry,margin,error)) return false;
-   if(!MathIsValidNumber(profit) || profit>=0 || -profit>100.00000001 || !AZNonnegative(margin))
+   if(!MathIsValidNumber(profit) || profit>=0 || -profit>AZ_PRICE_RISK_USD+1e-8 || !AZNonnegative(margin))
       return AZFail(error,"size_native_recheck","floored native lot exceeds price risk or has invalid native margin");
    AZPlan result; result.envelope.binding=setup.envelope.binding; result.id=setup.id+":"+quote.id+":"+account.id;
    result.setup=setup; result.setup_id=setup.id; result.quote_id=quote.id; result.direction=setup.direction;
@@ -77,7 +82,7 @@ bool AZAdmission(const AZPlan &plan,const AZAccountSnapshot &snapshot,const AZSt
    int index=AZEconomicsIndex(snapshot,plan.envelope.binding.symbol);
    if(index<0 || !AZBindingSame(plan.envelope.binding,snapshot.envelope.binding) || !AZBindingSame(plan.setup.envelope.binding,snapshot.envelope.binding) ||
       StringLen(plan.id)==0 || plan.setup_id!=plan.setup.id || plan.snapshot_id!=snapshot.id || plan.quote_id!=snapshot.quote.id ||
-      plan.server_epoch!=snapshot.server_epoch || !AZPositive(plan.lots) || !AZPositive(plan.planned_price_loss) || plan.planned_price_loss>100.00000001 ||
+      plan.server_epoch!=snapshot.server_epoch || !AZPositive(plan.lots) || !AZPositive(plan.planned_price_loss) || plan.planned_price_loss>AZ_PRICE_RISK_USD+1e-8 ||
       !AZNonnegative(plan.cost_reserve) || !AZNonnegative(plan.required_margin) || plan.stop!=plan.setup.stop || plan.direction!=plan.setup.direction)
       return AZReadinessDeny(reasons,"plan_binding_or_risk_invalid");
    AZExecutionEconomics e=snapshot.economics[index];

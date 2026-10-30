@@ -193,9 +193,9 @@ def validate_risk_cases(cases):
     """Exact native money observations and independent operational guard groups."""
     try:
         return (cases["fifty_point_stop"] == {
-                    "volume": 2.0, "price_stop_risk": 100.0, "cost_reserve": 84.0}
+                    "volume": 20.0, "price_stop_risk": 1000.0, "cost_reserve": 840.0}
                 and type(cases["109_point_stop"]["volume"]) in (int, float)
-                and cases["109_point_stop"]["volume"] == 0.91
+                and cases["109_point_stop"]["volume"] == 9.17
                 and all(cases[group]["passed"] is True for group in (
                     "aggregate_guards", "daily_ledger", "readiness_components",
                     "adapter_boundary")))

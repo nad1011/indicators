@@ -1,0 +1,15 @@
+{
+  "schema": "az03.local-postinstall-review.v1",
+  "transaction": "bea753090c87499ba0920b95ef6d2a54",
+  "installed_files": 50,
+  "all_installed_hashes_match": true,
+  "production_runtime_unchanged": true,
+  "exact_native_proposal_roundtrip": true,
+  "wrapper_digest_valid": true,
+  "proposal_unconfirmed": true,
+  "proposal_expired": true,
+  "ready_to_apply": false,
+  "proposal_sha256": "b8ba725db9e23776aa2ac2b497eab57a63299bb755051bb0de4827ced679208a",
+  "build_hash": "4fe32cc47b54211c1337dd8d4b7f3dc46c60e2f69ed82bff475055621a5cc0ec",
+  "isolated_binaries_restored": true
+}

@@ -64,6 +64,12 @@ string AZObserveCases()
    AZAssert(StringFind(manifest,"\\u001e")<0 && StringFind(manifest,"\\u1ec7\\n")>=0,"observe_python_ascii_unicode_and_short_escape");
    AZAssert(writer.Pump(service,broker.account,error),"observe_same_epoch_no_extra_heartbeat");
    string same; file.Read(owner.Directory()+"observe/records.jsonl",same); AZAssert(same==initial,"observe_heartbeat_throttle_preserves_bytes");
+   AZLocalConfiguration extended=shared.value.controls.configuration; extended.clock=AZClockExtensionFixture(extended.clock);
+   bool appended=AZConfigurationClockAppend(shared.value.controls.configuration,extended,error); shared.value.controls.configuration=extended;
+   service.clock=extended.clock;
+   AZAssert(appended && AZObserveCommit(journal,shared,error) && writer.Pump(service,broker.account,error),"observe_existing_collection_accepts_explicit_clock_append");
+   string unchanged_manifest; file.Read(owner.Directory()+"observe/manifest.json",unchanged_manifest); file.Read(owner.Directory()+"observe/records.jsonl",same);
+   AZAssert(unchanged_manifest==manifest && same==initial,"observe_append_preserves_manifest_and_record_prefix");
    AZObserveAt(service,broker.account,base+86400); AZAssert(writer.Pump(service,broker.account,error),"observe_real_callback_boundary_records_rollover");
    AZAccountSnapshot wrong=broker.account; wrong.envelope.binding.login="999";
    AZAssert(!writer.Pump(service,wrong,error),"observe_account_binding_refused");

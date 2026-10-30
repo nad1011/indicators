@@ -7,6 +7,7 @@
 #include "Migration.mqh"
 #include "Observe.mqh"
 #include "BrokerSessionsDriver.mqh"
+#include "ClockMaintenance.mqh"
 class CAZController
 {
 private:
@@ -83,7 +84,7 @@ private:
       }
       return !changed || Commit(next,error);
    }
-   bool PreflightConfiguration(AZState &candidate,AZError &error)
+   bool PreflightConfiguration(AZState &candidate,AZError &error,const bool clock_only=false)
    {
       AZLocalConfiguration c=candidate.controls.configuration;
       if(ArraySize(c.economics)==0 || c.economics[0].symbol!=c.binding.symbol)
@@ -91,7 +92,12 @@ private:
       for(int i=0;i<ArraySize(c.economics);i++)
       {
          AZBinding expected=c.binding; expected.symbol=c.economics[i].symbol;
-         if(!AZEconomicsValid(c.economics[i],m_account.server_epoch) || !MathIsValidNumber(c.economics[i].spec.volume_max) ||
+         // A flat Observe clock append may retain an expired, otherwise valid
+         // immutable policy. It does not renew it: native entry valuation still
+         // requires current economics. This permits a subsequent separate cost
+         // refresh when clock and policy expired together.
+         long policy_epoch=clock_only ? c.economics[i].valid_from : m_account.server_epoch;
+         if(!AZEconomicsValid(c.economics[i],policy_epoch) || !MathIsValidNumber(c.economics[i].spec.volume_max) ||
             !AZBindingSame(c.economics[i].spec.envelope.binding,expected))
             return AZFail(error,"configuration_economics","every policy requires complete current bound economics");
          for(int j=0;j<i;j++) if(c.economics[j].symbol==c.economics[i].symbol)
@@ -420,7 +426,7 @@ public:
       }
       else if(request.action=="Live" || request.action=="Observe") next.controls.requested_mode=request.action;
       else if(request.action=="Pause" || request.action=="Resume") next.controls.pause_entries=request.action=="Pause";
-      else if(request.action=="configuration")
+      else if(request.action=="configuration" || request.action=="clock_extension")
       {
          AZLocalConfiguration c=request.configuration; datetime mapped=0; string digest;
          if(!AZBindingSame(c.binding,request.binding) || StringLen(c.id)==0 || StringLen(c.version)==0 || StringLen(c.source_id)==0 ||
@@ -430,9 +436,18 @@ public:
             !AZHistoryDigest(c.anchor,digest) || digest!=c.anchor.ledger_digest || StringLen(c.anchor.coverage_id)==0)
             return AZFail(error,"configuration_evidence","bound versioned build/clock/economics/complete ledger evidence required");
          if(!AZManagementExecutionResolved(m_state.value,error)) return false;
-         if(next.strategy.configured && (next.strategy.map.id!=c.clock.id || next.strategy.map.map_version!=c.clock.map_version))
+         bool extending=request.action=="clock_extension";
+         if(extending)
+         {
+            if(!next.strategy.configured || !next.controls.configuration.confirmed || next.controls.requested_mode!="Observe" ||
+               !AZSnapshotValid(m_account,error) || ArraySize(m_account.positions)>0 || ArraySize(m_account.orders)>0 || ArraySize(next.positions)>0)
+               return AZFail(error,"clock_extension_observe_flat","clock maintenance requires confirmed Observe configuration and reconciled flat account");
+            if(!AZConfigurationClockAppend(next.controls.configuration,c,error)) return false;
+            next.strategy.map=c.clock;
+         }
+         if(!extending && next.strategy.configured && (next.strategy.map.id!=c.clock.id || next.strategy.map.map_version!=c.clock.map_version))
             return AZFail(error,"configuration_clock_change","consumed native clock lineage requires separate reviewed reconciliation");
-         if(next.strategy.configured)
+         if(!extending && next.strategy.configured)
          {
             AZClockMap original=next.strategy.map,proposed=c.clock; CAZBinaryIO one,two; uchar a[],b[]; string x,y;
             if(!AZStateCodeAZClockMap(one,original) || !AZStateCodeAZClockMap(two,proposed) || !one.Bytes(a) || !two.Bytes(b) ||
@@ -447,7 +462,7 @@ public:
             next.controller.service_config_id=c.id; next.controller.service_config_version=c.version;
          }
          c.confirmed=true; next.controls.configuration=c;
-         if(!PreflightConfiguration(next,error)) return false;
+         if(!PreflightConfiguration(next,error,extending)) return false;
       }
       else if(request.action=="baseline")
       {
@@ -484,7 +499,7 @@ public:
       if(migration_import && !AZMigrationWriteCheckpoint(m_owner.Directory(),next.migration,error)) { m_poisoned=true; return false; }
       if(migration_commit && (!AZMigrationWriteCheckpoint(m_owner.Directory(),next.migration,error) ||
          !AZWriteMigrationReceipt(m_owner.Directory(),next,m_build,m_journal.Digest(),error))) { m_poisoned=true; return false; }
-      if(request.action=="configuration" && !ConfigureRuntime(error)) { m_poisoned=true; return false; }
+      if((request.action=="configuration" || request.action=="clock_extension") && !ConfigureRuntime(error)) { m_poisoned=true; return false; }
       AZError ready; RefreshReadiness(ready); return true;
    }
    bool Stage(const AZControlRequest &request,AZError &error) { return m_panel.Stage(request,m_account.server_epoch,error); }

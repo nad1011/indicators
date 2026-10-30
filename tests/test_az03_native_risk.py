@@ -244,8 +244,8 @@ def test_risk_observations_reject_missing_failed_or_changed_money():
     from az03_native.fixtures import validate_risk_cases
 
     valid = {
-        "fifty_point_stop": {"volume": 2.0, "price_stop_risk": 100.0, "cost_reserve": 84.0},
-        "109_point_stop": {"volume": 0.91},
+        "fifty_point_stop": {"volume": 20.0, "price_stop_risk": 1000.0, "cost_reserve": 840.0},
+        "109_point_stop": {"volume": 9.17},
         "aggregate_guards": {"passed": True},
         "daily_ledger": {"passed": True},
         "readiness_components": {"passed": True},
@@ -271,7 +271,7 @@ def test_native_price_risk_aggregate_guards_and_independent_readiness():
     cases = json.loads(Path(evidence["artifacts"]["summary"]["path"]).read_text(
         encoding="utf-8-sig"))["cases"]
     assert cases["fifty_point_stop"] == {
-        "volume": 2.0, "price_stop_risk": 100.0, "cost_reserve": 84.0}
-    assert cases["109_point_stop"]["volume"] == 0.91
+        "volume": 20.0, "price_stop_risk": 1000.0, "cost_reserve": 840.0}
+    assert cases["109_point_stop"]["volume"] == 9.17
     for group in ("aggregate_guards", "daily_ledger", "readiness_components", "adapter_boundary"):
         assert cases[group]["passed"] is True

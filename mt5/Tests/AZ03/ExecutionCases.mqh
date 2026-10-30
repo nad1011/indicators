@@ -44,7 +44,9 @@ public:
          n=ArraySize(account.positions); ArrayResize(account.positions,n+1); AZBrokerPosition live; live.ticket=IntegerToString(1000+sends); live.identifier=identifier;
          live.symbol=request.symbol; live.magic=(string)request.magic; live.direction=o.direction; live.lots=d.lots; live.entry=d.price; live.stop=request.sl; live.target=request.tp;
          live.opened_server=account.server_epoch; live.quote=account.quote; live.spec=account.economics[0].spec; live.economics_id=account.economics[0].id;
-         live.quote_ready=true; live.spec_ready=true; live.valuation_ready=true; live.remaining_price_loss=98*fill_fraction; live.future_cost_reserve=84*fill_fraction; live.margin=200*fill_fraction;
+         live.quote_ready=true; live.spec_ready=true; live.valuation_ready=true;
+         live.remaining_price_loss=MathMax(0,(live.direction=="long" ? account.quote.bid-request.sl : request.sl-account.quote.ask)*live.lots*dollars_per_point);
+         live.future_cost_reserve=AZFutureCosts(account.economics[0])*live.lots; live.margin=margin_per_lot*live.lots;
          account.positions[n]=live; account.margin+=live.margin; account.free_margin-=live.margin;
          AZRiskSealHistory(history); AZSealSnapshot(account,error); result.order=(ulong)StringToInteger(order); result.deal=(ulong)StringToInteger(d.id);
       }
@@ -81,7 +83,7 @@ public:
 };
 void AZExecutionReconciliationCases()
 {
-   for(int mode=0;mode<13;mode++)
+   for(int mode=0;mode<14;mode++)
    {
       CAZExecutionBroker broker; CAZMutableState shared; AZSetup setup; AZCosts costs; AZReadiness ready; AZDailyEvidence evidence; AZError error;
       AZRiskFixture(broker,shared.value,setup,costs,ready,evidence); AZBinding binding=shared.value.envelope.binding;
@@ -95,12 +97,25 @@ void AZExecutionReconciliationCases()
       ready.ownership.generation=owner.Generation(); ready.reconciliation.owner_generation=owner.Generation(); ready.reconciliation.state_sequence=journal.Sequence();
       ready.reconciliation.snapshot_digest=broker.account.content_digest; ready.daily.snapshot_id=broker.account.id; AZPrepareReadiness(broker.account,shared.value,ready,error);
       broker.shared=GetPointer(shared); broker.journal=GetPointer(journal); broker.auto_fill=true;
+      if(mode==13) { setup.direction="short"; setup.stop=1049; }
+      // High synthetic per-lot reserves would deny two fills on the100k
+      // fixture. Give the concurrency case evidenced200k daily headroom;
+      // initial-capital price risk remains the same1000USD per fill.
+      if(mode==4)
+      {
+         broker.account.balance=200000; broker.account.equity=200000; broker.account.free_margin=200000;
+         broker.history.opening_balance=200000; AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error);
+         evidence.envelope.binding=binding; evidence.starting_balance=200000; evidence.starting_equity=200000;
+         evidence.current_ledger_balance=200000; evidence.ledger_digest=broker.history.ledger_digest;
+         AZDailyBaseline(broker.history,broker.account,evidence,ready.daily,error);
+         ready.reconciliation.snapshot_digest=broker.account.content_digest; AZPrepareReadiness(broker.account,shared.value,ready,error);
+      }
       if(mode==1) broker.slippage=0.03;
       if(mode==2) broker.fill_fraction=0.5;
-      if(mode==3) broker.account.balance=97450;
+      if(mode==3) broker.account.balance=99450;
       if(mode==3)
-      { AZCashDeal cash; cash.id="650"; cash.kind="withdrawal"; cash.cash=-2550; cash.server_epoch=broker.account.server_epoch; cash.server_msc=cash.server_epoch*1000; ArrayResize(broker.history.deals,1); broker.history.deals[0]=cash; AZRiskSealHistory(broker.history); }
-      if(mode==3) { broker.account.equity=97450; broker.account.free_margin=97450; AZSealSnapshot(broker.account,error); ready.daily.snapshot_id=broker.account.id; ready.reconciliation.snapshot_digest=broker.account.content_digest; AZPrepareReadiness(broker.account,shared.value,ready,error); }
+      { AZCashDeal cash; cash.id="650"; cash.kind="withdrawal"; cash.cash=-550; cash.server_epoch=broker.account.server_epoch; cash.server_msc=cash.server_epoch*1000; ArrayResize(broker.history.deals,1); broker.history.deals[0]=cash; AZRiskSealHistory(broker.history); }
+      if(mode==3) { broker.account.equity=99450; broker.account.free_margin=99450; AZSealSnapshot(broker.account,error); ready.daily.snapshot_id=broker.account.id; ready.reconciliation.snapshot_digest=broker.account.content_digest; AZPrepareReadiness(broker.account,shared.value,ready,error); }
       if(mode==10)
       { broker.account.balance+=1; broker.account.equity+=1; broker.account.free_margin+=1; AZSealSnapshot(broker.account,error); ready.daily.snapshot_id=broker.account.id; ready.reconciliation.snapshot_digest=broker.account.content_digest; AZPrepareReadiness(broker.account,shared.value,ready,error); }
       if(mode==11)
@@ -125,7 +140,7 @@ void AZExecutionReconciliationCases()
       bool reconciled=executor.Reconcile((datetime)((long)now+(mode==0 ? 60 : 0)),events,error);
       if(mode==2)
       {
-         AZAssert(!reconciled && ArraySize(shared.value.positions)==1 && shared.value.positions[0].lots==1 && ArraySize(shared.value.consumed_regions)==1,"partial_fill_reserved_and_consumed");
+         AZAssert(!reconciled && ArraySize(shared.value.positions)==1 && shared.value.positions[0].lots==10 && ArraySize(shared.value.consumed_regions)==1,"partial_fill_reserved_and_consumed");
          setup.id="second-partial"; executor.Enter(setup,now,decision,error); AZAssert(broker.sends==1,"partial_fill_blocks_next_send");
          broker.history.orders[0].status="cancelled"; AZRiskSealHistory(broker.history);
          AZAssert(executor.Reconcile(now,events,error) && shared.value.intents[0].status=="filled","partial_fill_cancel_remainder_resolves");
@@ -136,10 +151,15 @@ void AZExecutionReconciliationCases()
       if(mode==0) AZAssert(ArraySize(shared.value.consumed_regions)>0 && shared.value.consumed_regions[0].entered==(long)now,"region_uses_proven_fill_clock_after_delayed_reconcile");
       if(mode==0) AZAssert(ArraySize(events)==1 && events[0].name=="position_opened" && events[0].ticket=="1001","proven_fill_event_published_once");
       if(ArraySize(shared.value.positions)==0) continue;
+      if(mode==13)
+      {
+         AZAssert(broker.account.positions[0].direction=="short" && broker.account.positions[0].remaining_price_loss==980 &&
+            shared.value.positions[0].price_loss==1000 && broker.last.type==ORDER_TYPE_SELL,"sell_fill_valuation_uses_executable_ask");
+      }
       if(mode==1)
       {
          AZAssert(broker.sends==2 && broker.last.action==TRADE_ACTION_SLTP && MathAbs(broker.last.tp-1112.60)<1e-8 && broker.last.sl==950,"actual_fill_outward_tp_correction");
-         AZAssert(MathAbs(shared.value.positions[0].price_loss-100.06)<1e-8 && shared.value.positions[0].initial_stop==950,"actual_fill_risk_overrun_preserved");
+         AZAssert(MathAbs(shared.value.positions[0].price_loss-1000.60)<1e-8 && shared.value.positions[0].initial_stop==950,"actual_fill_risk_overrun_preserved");
          AZAssert(executor.Reconcile(now,events,error) && shared.value.intents[1].status=="filled","amendment_server_proof_resolves");
          continue;
       }
@@ -150,13 +170,13 @@ void AZExecutionReconciliationCases()
          AZAssert(executor.Reconcile(now,events,error) && shared.value.positions[0].ticket=="2001","identifier_survives_ticket_change");
          AZCashDeal d; d.id="811"; d.order_id="711"; d.position_id="901"; d.kind="close"; d.direction="short"; d.symbol="NAS100"; d.magic="0"; d.lots=0.5; d.price=1010;
          d.reason="4"; d.server_epoch=broker.account.server_epoch; d.server_msc=d.server_epoch*1000; ArrayResize(broker.history.deals,2); broker.history.deals[1]=d;
-         broker.account.positions[0].lots=1.5; AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error);
-         AZAssert(executor.Reconcile(now,events,error) && shared.value.positions[0].lots==1.5 && shared.value.positions[0].closed_lots==0.5,"partial_exit_volume_reconciliation");
+         broker.account.positions[0].lots=19.5; AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error);
+         AZAssert(executor.Reconcile(now,events,error) && shared.value.positions[0].lots==19.5 && shared.value.positions[0].closed_lots==0.5,"partial_exit_volume_reconciliation");
          AZAssert(ArraySize(events)==1 && events[0].name=="position_volume","partial_exit_event_published");
-         AZAssert(executor.Reconcile((datetime)((long)now-1),events,error) && ArraySize(events)==0 && shared.value.positions[0].lots==1.5,"out_of_order_callback_uses_current_native_truth");
+         AZAssert(executor.Reconcile((datetime)((long)now-1),events,error) && ArraySize(events)==0 && shared.value.positions[0].lots==19.5,"out_of_order_callback_uses_current_native_truth");
          ArrayResize(broker.account.positions,0); AZSealSnapshot(broker.account,error);
          AZAssert(!executor.Reconcile(now,events,error) && ArraySize(shared.value.positions)==1,"missing_live_ticket_not_exit_proof");
-         broker.history.deals[1].lots=2; AZRiskSealHistory(broker.history);
+         broker.history.deals[1].lots=20; AZRiskSealHistory(broker.history);
          AZAssert(executor.Reconcile(now,events,error) && ArraySize(shared.value.positions)==0 && ArraySize(shared.value.consumed_regions)==1,"full_native_exit_retires_keeps_lock");
          AZAssert(ArraySize(events)==1 && events[0].name=="position_closed","full_exit_event_published_once");
       }
@@ -239,15 +259,15 @@ void AZExecutionReviewCases()
       if(mode==1 || mode==2) broker.account.positions[0].target=1120;
       if(mode==3 || mode==4)
       {
-         broker.history.deals[0].cash=-2.5; broker.history.deals[0].reason="3";
+         broker.history.deals[0].cash=-25; broker.history.deals[0].reason="3";
          AZCashDeal close; close.id="811"; close.order_id="711"; close.position_id="901"; close.kind="close"; close.direction="short";
-         close.symbol="NAS100"; close.magic="0"; close.lots=2; close.price=1108.875; close.cash=217.75; close.reason="4";
+         close.symbol="NAS100"; close.magic="0"; close.lots=20; close.price=1108.875; close.cash=2177.5; close.reason="4";
          close.server_epoch=broker.account.server_epoch+5; close.server_msc=close.server_epoch*1000+123;
          ArrayResize(broker.history.deals,2); broker.history.deals[1]=close;
          AZHistoryOrder exit_order; exit_order.ticket="711"; exit_order.position_id="901"; exit_order.symbol="NAS100"; exit_order.magic="0";
-         exit_order.direction="short"; exit_order.status="filled"; exit_order.initial_lots=2; exit_order.created_server=close.server_epoch;
+         exit_order.direction="short"; exit_order.status="filled"; exit_order.initial_lots=20; exit_order.created_server=close.server_epoch;
          ArrayResize(broker.history.orders,2); broker.history.orders[1]=exit_order;
-         ArrayResize(broker.account.positions,0); broker.account.balance+=215.25; broker.account.equity=broker.account.balance;
+         ArrayResize(broker.account.positions,0); broker.account.balance+=2152.5; broker.account.equity=broker.account.balance;
          broker.account.margin=0; broker.account.free_margin=broker.account.balance;
          broker.account.server_epoch+=10; broker.account.quote.server_epoch=broker.account.server_epoch; broker.history.until_server=broker.account.server_epoch;
       }
@@ -273,7 +293,7 @@ void AZExecutionReviewCases()
          if(ArraySize(events)==2)
          {
             string opened,closed; AZUTCText((long)now,opened,error); AZUTCText((long)now+5,closed,error); closed=StringSubstr(closed,0,19)+".123000+00:00";
-            AZAssert(events[0].name=="position_opened" && events[1].name=="position_closed" && events[0].id!=events[1].id && events[0].utc==opened && events[1].utc==closed && events[0].money==-2.5 && events[1].money==215.25,"history_only_actual_cash_time_and_distinct_events_"+IntegerToString(mode));
+            AZAssert(events[0].name=="position_opened" && events[1].name=="position_closed" && events[0].id!=events[1].id && events[0].utc==opened && events[1].utc==closed && events[0].money==-25 && events[1].money==2152.5,"history_only_actual_cash_time_and_distinct_events_"+IntegerToString(mode));
             string wire; AZAssert(events[0].ticket=="701" && events[1].ticket=="711" && events[0].ticket_basis=="order" && events[1].ticket_basis=="order" && events[0].order_id=="701" && events[1].order_id=="711" && events[0].position_id=="901" && events[1].position_id=="901" && events[0].deal_id=="801" && events[1].deal_id=="811" && events[1].reason=="4" && events[1].server_msc==broker.history.deals[1].server_msc && AZEncodeEvent(events[1],wire,error) && StringFind(wire,"\"ticket_basis\":\"order\"")>=0,"history_only_exact_native_identity_reason_and_wire_"+IntegerToString(mode));
          }
          long prior=active.Sequence(); AZAssert(current.Reconcile((datetime)((long)now-1),events,error) && ArraySize(events)==0 && active.Sequence()==prior,"history_only_duplicate_out_of_order_is_once_only_"+IntegerToString(mode));
@@ -387,14 +407,14 @@ string AZExecutionCases()
       if(mode==0 || mode==1)
       {
          AZAssert(broker.sends==1 && broker.durable,"intent_durable_before_send_"+IntegerToString(mode));
-         AZAssert(broker.last.action==TRADE_ACTION_DEAL && broker.last.type_filling==ORDER_FILLING_FOK && broker.last.sl==950 && broker.last.tp==1112.5 && broker.last.volume==2,"protected_fok_"+IntegerToString(mode));
+         AZAssert(broker.last.action==TRADE_ACTION_DEAL && broker.last.type_filling==ORDER_FILLING_FOK && broker.last.sl==950 && broker.last.tp==1112.5 && broker.last.volume==20,"protected_fok_"+IntegerToString(mode));
          AZAssert(ArraySize(shared.value.attempts)==1,"attempt_retained_"+IntegerToString(mode));
          observed+=broker.sends;
          if(mode==1)
          {
             journal.Close(); CAZJournal fresh; AZState disk;
             bool loaded=fresh.Configure(AZStateRoot(),binding,GetPointer(owner),error) && fresh.Load(disk,error);
-            AZAssert(loaded && ArraySize(disk.intents)==1 && ArraySize(disk.attempts)==1 && disk.intents[0].plan.stop==950 && disk.intents[0].plan.lots==2 && disk.intents[0].requested_tp==1112.5 && StringLen(disk.intents[0].plan.proof_digest)==64,"unknown_acceptance_fresh_disk");
+            AZAssert(loaded && ArraySize(disk.intents)==1 && ArraySize(disk.attempts)==1 && disk.intents[0].plan.stop==950 && disk.intents[0].plan.lots==20 && disk.intents[0].requested_tp==1112.5 && StringLen(disk.intents[0].plan.proof_digest)==64,"unknown_acceptance_fresh_disk");
             shared.value=disk; CAZExecutor restarted(GetPointer(broker),GetPointer(fresh),GetPointer(shared)); restarted.SetReadiness(ready,broker.history.from_server);
             for(int presence=0;presence<4 && loaded;presence++)
             {
@@ -556,7 +576,7 @@ void AZNativeExecutorPoll()
    if(filled)
    {
       AZPositionState owned=az_execution_shared.value.positions[0];
-      AZAssert(AZDecimalID(owned.identifier) && AZDecimalID(owned.order_id) && owned.initial_stop==az_execution_setup.stop && owned.price_loss>0 && owned.price_loss<=100.000001,"actual_native_saved_risk_and_identity");
+      AZAssert(AZDecimalID(owned.identifier) && AZDecimalID(owned.order_id) && owned.initial_stop==az_execution_setup.stop && owned.price_loss>0 && owned.price_loss<=1000.000001,"actual_native_saved_risk_and_identity");
       bool live=PositionSelectByTicket((ulong)StringToInteger(owned.ticket));
       AZAssert(live && owned.identifier==IntegerToString(PositionGetInteger(POSITION_IDENTIFIER)) && owned.lots==PositionGetDouble(POSITION_VOLUME) && owned.current_stop==PositionGetDouble(POSITION_SL) && owned.target==PositionGetDouble(POSITION_TP),"actual_native_executor_exact_live_identifiers_and_protection");
       int orders=0; for(int i=0;i<HistoryOrdersTotal();i++) { ulong ticket=HistoryOrderGetTicket(i); if(HistoryOrderGetInteger(ticket,ORDER_MAGIC)==9402) { orders++; AZAssert((string)ticket==owned.order_id,"actual_native_executor_exact_order_identity"); } }

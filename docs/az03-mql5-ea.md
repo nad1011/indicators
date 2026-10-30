@@ -14,6 +14,23 @@ No dashboard or Python process owns trading. Network/calendar acquisition and
 notification delivery belong to the separate native `AZ03Network` companion
 service. They never run in the EA Tick callback.
 
+## Initial-capital risk policy (2026-10-30)
+
+Current implementation/verification and the explicitly expired bound proposal:
+[ROUND11 checkpoint](handoffs/2026-10-28-az03-native/continuation/round11-risk-clock-provisioning.md).
+
+The user's corrected native policy is **1% of original USD100,000 = USD1,000
+planned entry-to-SL price loss per new position**, independent of current
+equity. Native conversion and lot-step flooring determine volume; broker volume
+limits can reduce achievable risk. Commission, future financing and deviation
+reserves are additional. Daily3%, total floor90,000, buffer200, aggregate
+exposure and margin checks still refuse an unaffordable entry. Original risk,
+SL and TP of existing positions are retained. Archived USD100 evidence and the
+legacy Python bot are not rewritten by this native policy change.
+
+This policy is source configuration, not permission to activate Live. Changed
+native bytes require fresh accepted compilation/runtime evidence before update.
+
 ## Controls and evidence
 
 Controls are local to the MT5 chart. Observe, Request Live, Pause entries and
@@ -36,6 +53,37 @@ anchor and configured BE reserve policy. Missing policy remains explicit;
 entry lots are not evidence of the configured reserve. Existing consumed
 strategy lineage prevents a reused clock ID/version from hiding changed map
 rows or tick size. No broker offset is inferred from `TimeGMT`.
+
+### Explicit clock extension
+
+Use action `clock_extension` for a reviewed forward extension of an already
+confirmed clock map. It requires requested Observe, a complete flat account,
+no pending orders, no state-owned positions and no unresolved entry or manual
+amendment. Prepare the proposal with `confirmed: false`; select its filename
+in the MT5 local evidence field, Review, inspect the evidence, then Confirm
+within60seconds. Encoding a file does not apply it.
+
+Keep configuration ID/version, build/reference, economics, anchor and BE policy
+identical. Keep the original map envelope, ID/version and every historical row
+byte-identical. Append explicit, independently evidenced broker intervals and,
+when needed, dated New York intervals; change the evidence ID. Both server and
+UTC ranges must advance without overlap or backtracking. An unverified gap,
+including a repeated broker wall-clock interval at fall-back, stays uncovered.
+Never extend a broker offset using the New York DST calendar alone.
+
+The transaction validates the retained feed/strategy checkpoints before commit.
+Consumed regions, attempts, source cursor and collection identity survive.
+The service sequence floor remains in force; the companion must publish newer
+evidence bound to the complete new map before clock readiness returns. An old
+service publication does not renew the clock. A rejected proposal leaves the
+previous checkpoint intact.
+
+Clock-only maintenance may retain an expired, unchanged economics policy so
+simultaneous clock/cost expiry does not deadlock recovery. This does not renew
+costs or permit entry. After restoring mapping, refresh costs separately with
+an ordinary configuration proposal; that proposal must preserve the full map.
+Historical correction of a consumed interval requires separate reconciliation,
+not this action.
 
 Current clock readiness is a separate typed acquisition from
 `cloudflare_trace+google_generate_204`/`az03-clock-v1`, bound to the exact

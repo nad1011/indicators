@@ -10,7 +10,8 @@ from pathlib import Path
 from az03_native.replay_codec import save_closure
 
 LIMIT = 1048576
-ACTIONS = {"configuration": "AZLocalConfiguration", "baseline": "AZDailyEvidence",
+ACTIONS = {"configuration": "AZLocalConfiguration", "clock_extension": "AZLocalConfiguration",
+           "baseline": "AZDailyEvidence",
            "adopt": "AZManualConsent", "release": "string"}
 
 
@@ -176,11 +177,11 @@ def encode_control_proposal(document, types_source):
     _binding(binding)
     if action == "release" and (type(value) is not str or not value):
         raise ValueError("release requires the exact nonempty consent ID")
-    if action in ("configuration", "adopt") and (
+    if action in ("configuration", "clock_extension", "adopt") and (
         type(value) is not dict or value.get("confirmed") is not False
     ):
         raise ValueError("a file cannot confirm configuration or consent")
-    if action == "configuration":
+    if action in ("configuration", "clock_extension"):
         for name in ("build_hash", "reference_hash"):
             # re.fullmatch raises TypeError on a non-string; check first.
             hashed = value.get(name, "")

@@ -1,0 +1,24 @@
+{
+  "suite": "controller",
+  "nonce": "9db4573dbe3d4ef1b51fb233344a6cc3",
+  "case_count": 209,
+  "failed": 0,
+  "runtime_build": 6230,
+  "runtime_sha256": "b38c89a602b3ef1eef4fa6a9e157ed277b24dac210f0dd04401c02e372ed1b98",
+  "original_summary_sha256": "3ea141233df0cae9fc363c57aac8bad41e9bb9e662f83cd808f56307cc8b1bdc",
+  "compile": {
+    "bootstrap_compile_log": {
+      "result": "Result: 0 errors, 0 warnings, 463 ms elapsed, cpu='X64 Regular'",
+      "sha256": "4dbd09e6061fafc73c0d51a24761651969b1f40a9b3ceebe566e8fa9bc5a9a41"
+    },
+    "ea_compile_log": {
+      "result": "Result: 0 errors, 0 warnings, 18939 ms elapsed, cpu='X64 Regular'",
+      "sha256": "57532fe015d83a2d911f65562a2197fc6cb57bdb7bf8e9c9e2918313deb11dec"
+    },
+    "compile_log": {
+      "result": "Result: 0 errors, 0 warnings, 21638 ms elapsed, cpu='X64 Regular'",
+      "sha256": "cd283275559b5d2b92cdbce3bd1248f547db4589848252174c39fae1852cb4c2"
+    }
+  },
+  "note": "Accepted original local provenance retained privately. Summary is not portable install/release proof."
+}

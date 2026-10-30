@@ -80,6 +80,14 @@ string AZBrokerSessionsDriverCases()
       AZAssert(driver.Pump(service,broker.account,error),"broker_driver_suspension_recovers_without_repair");
       AZBrokerDriverAt(service,broker.account,tuesday+3600);
       AZAssert(driver.Pump(service,broker.account,error) && driver.Sequence()==1 && driver.ActiveDay()==tuesday,"broker_driver_monday_finalized_on_tuesday");
+      CAZObserveFile collection_file; string original_manifest,original_records,after_manifest,after_records;
+      collection_file.Read(driver.Directory()+"manifest.json",original_manifest); collection_file.Read(driver.Directory()+"records.jsonl",original_records);
+      AZLocalConfiguration extended=shared.value.controls.configuration; extended.clock=AZClockExtensionFixture(extended.clock);
+      bool appended=AZConfigurationClockAppend(shared.value.controls.configuration,extended,error); shared.value.controls.configuration=extended; service.clock=extended.clock;
+      AZAssert(appended && AZObserveCommit(journal,shared,error) && observe.Pump(service,broker.account,error) &&
+         driver.Pump(service,broker.account,error) && driver.Sequence()==1,"broker_driver_existing_collection_survives_clock_append");
+      collection_file.Read(driver.Directory()+"manifest.json",after_manifest); collection_file.Read(driver.Directory()+"records.jsonl",after_records);
+      AZAssert(original_manifest==after_manifest && original_records==after_records,"broker_driver_append_preserves_committed_manifest_and_day");
       string retained="AZ03-Test/"+AZ03_RUN_NONCE+"/broker-sessions-driver-fixture/"; FolderCreate(retained,FILE_COMMON);
       AZAssert(FileCopy(driver.Directory()+"manifest.json",FILE_COMMON,retained+"manifest.json",FILE_COMMON) &&
          FileCopy(driver.Directory()+"manifest.commit.json",FILE_COMMON,retained+"manifest.commit.json",FILE_COMMON) &&

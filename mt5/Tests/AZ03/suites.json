@@ -36,7 +36,7 @@
     "expected_failures": 0
   },
   "risk": {
-    "case_count": 110,
+    "case_count": 112,
     "expected_failures": 0
   },
   "replay": {
@@ -44,7 +44,7 @@
     "expected_failures": 0
   },
   "execution": {
-    "case_count": 214,
+    "case_count": 220,
     "expected_failures": 0
   },
   "execution_tester": {
@@ -52,7 +52,7 @@
     "expected_failures": 0
   },
   "controller": {
-    "case_count": 165,
+    "case_count": 209,
     "expected_failures": 0
   },
   "management": {
@@ -68,11 +68,11 @@
     "expected_failures": 0
   },
   "observe": {
-    "case_count": 50,
+    "case_count": 52,
     "expected_failures": 0
   },
   "broker_sessions": {
-    "case_count": 110,
+    "case_count": 112,
     "expected_failures": 0
   }
 }

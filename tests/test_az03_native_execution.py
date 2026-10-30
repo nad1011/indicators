@@ -408,6 +408,7 @@ def test_o1_native_case_count_matches_suites_json():
     added = function.count("AZAssert(")
     assert added == 17
     suites = json.loads((ROOT / "mt5/Tests/AZ03/suites.json").read_text())
-    assert suites["execution"]["case_count"] == 197 + added
+    # Original197 + O1 seventeen + six fixed-capital sell-reconciliation assertions.
+    assert suites["execution"]["case_count"] == 197 + added + 6
     # Other suites grow independently. Their exact counts are checked against
     # their fresh native summaries by the runner, not this O1-specific test.

@@ -167,24 +167,31 @@ string AZRiskCases()
    CAZFakeBroker broker; AZState state; AZSetup setup; AZCosts costs; AZReadiness ready; AZDailyEvidence evidence;
    AZError error; AZPlan plan; string reasons[]; AZRiskFixture(broker,state,setup,costs,ready,evidence);
    bool fifty=AZSize(setup,broker.account.quote,costs,broker,plan,error);
-   AZAssert(fifty && MathAbs(plan.lots-2)<1e-9,"fifty_point_stop_volume");
-   AZAssert(fifty && MathAbs(plan.planned_price_loss-100)<1e-9,"fifty_point_stop_price_risk");
-   AZAssert(fifty && MathAbs(plan.cost_reserve-84)<1e-9,"costs_extra_not_subtracted_from_price_budget");
+   AZAssert(fifty && MathAbs(plan.lots-20)<1e-9,"fifty_point_stop_volume");
+   AZAssert(fifty && MathAbs(plan.planned_price_loss-1000)<1e-9,"fifty_point_stop_price_risk");
+   AZAssert(fifty && MathAbs(plan.cost_reserve-840)<1e-9,"costs_extra_not_subtracted_from_price_budget");
    AZAssert(fifty && plan.stop==950 && plan.target==1112.5,"original_stop_and_fixed_tp_225");
    string result=StringFormat("\"fifty_point_stop\":{\"volume\":%.8f,\"price_stop_risk\":%.8f,\"cost_reserve\":%.8f}",plan.lots,plan.planned_price_loss,plan.cost_reserve);
    setup.stop=891; bool wide=AZSize(setup,broker.account.quote,costs,broker,plan,error);
-   AZAssert(wide && MathAbs(plan.lots-0.91)<1e-9 && MathAbs(plan.planned_price_loss-99.19)<1e-8,"109_point_stop_floored");
+   AZAssert(wide && MathAbs(plan.lots-9.17)<1e-9 && MathAbs(plan.planned_price_loss-999.53)<1e-8,"109_point_stop_floored");
    result+=StringFormat(",\"109_point_stop\":{\"volume\":%.8f}",plan.lots);
    setup.stop=950; setup.direction="short"; setup.stop=1049;
-   AZAssert(AZSize(setup,broker.account.quote,costs,broker,plan,error) && plan.entry==999 && plan.lots==2 &&
+   AZAssert(AZSize(setup,broker.account.quote,costs,broker,plan,error) && plan.entry==999 && plan.lots==20 &&
       broker.last_profit_type==ORDER_TYPE_SELL && broker.last_margin_type==ORDER_TYPE_SELL,"sell_explicit_native_enum_and_bid_entry");
    setup.direction="long"; setup.stop=950; AZSize(setup,broker.account.quote,costs,broker,plan,error);
    AZAssert(broker.last_profit_type==ORDER_TYPE_BUY && broker.last_margin_type==ORDER_TYPE_BUY,"buy_explicit_native_enum");
    broker.account.economics[0].spec.volume_step=0.25; AZRiskReseal(broker,state,ready,evidence); setup.stop=891;
-   AZAssert(AZSize(setup,broker.account.quote,costs,broker,plan,error) && plan.lots==0.75,"nondecimal_volume_step_floor");
-   broker.account.economics[0].spec.volume_min=1;
+   AZAssert(AZSize(setup,broker.account.quote,costs,broker,plan,error) && plan.lots==9,"nondecimal_volume_step_floor");
+   broker.account.economics[0].spec.volume_min=10;
    AZRiskReseal(broker,state,ready,evidence);
    AZAssert(!AZSize(setup,broker.account.quote,costs,broker,plan,error),"minimum_lot_risk_overrun_refused");
+   for(int i=0;i<2;i++)
+   {
+      AZRiskFixture(broker,state,setup,costs,ready,evidence); broker.account.equity=i==0 ? 97000 : 110000;
+      AZRiskReseal(broker,state,ready,evidence);
+      AZAssert(AZSize(setup,broker.account.quote,costs,broker,plan,error) && plan.lots==20 && plan.planned_price_loss==1000,
+         "initial_capital_budget_independent_of_equity_"+IntegerToString(i));
+   }
    AZRiskFixture(broker,state,setup,costs,ready,evidence);
    broker.fail_profit=true; AZAssert(!AZSize(setup,broker.account.quote,costs,broker,plan,error),"native_conversion_failure_closed"); broker.fail_profit=false;
    broker.fail_margin=true; AZAssert(!AZSize(setup,broker.account.quote,costs,broker,plan,error),"native_margin_failure_closed"); broker.fail_margin=false;
@@ -198,11 +205,11 @@ string AZRiskCases()
       p.stop=949; p.quote=broker.account.quote; p.remaining_price_loss=100; p.future_cost_reserve=84;
       p.margin=200; p.economics_id="economics-1"; p.accrued_swap=-50; broker.account.positions[i]=p; }
    broker.account.margin=400; broker.account.free_margin=99600;
-   broker.account.equity=97800; AZRiskReseal(broker,state,ready,evidence); AZSize(setup,broker.account.quote,costs,broker,plan,error);
+   broker.account.equity=99456; AZRiskReseal(broker,state,ready,evidence); AZSize(setup,broker.account.quote,costs,broker,plan,error);
    AZAssert(AZAdmission(plan,broker.account,state,ready,reasons),"two_manual_current_stop_risks_plus_new_and_reserves_pass");
-   broker.account.equity=97760; AZRiskReseal(broker,state,ready,evidence); AZSize(setup,broker.account.quote,costs,broker,plan,error);
+   broker.account.equity=99416; AZRiskReseal(broker,state,ready,evidence); AZSize(setup,broker.account.quote,costs,broker,plan,error);
    AZAssert(AZAdmission(plan,broker.account,state,ready,reasons),"accrued_swap_already_in_equity_not_reserved_twice");
-   broker.account.equity=97740; AZRiskReseal(broker,state,ready,evidence); AZSize(setup,broker.account.quote,costs,broker,plan,error);
+   broker.account.equity=99396; AZRiskReseal(broker,state,ready,evidence); AZSize(setup,broker.account.quote,costs,broker,plan,error);
    AZAssert(!AZAdmission(plan,broker.account,state,ready,reasons),"aggregate_all_manual_risks_and_each_future_reserve_deny");
    broker.account.positions[1].stop=0; AZRiskReseal(broker,state,ready,evidence); AZSize(setup,broker.account.quote,costs,broker,plan,error);
    AZAssert(!AZAdmission(plan,broker.account,state,ready,reasons),"unprotected_manual_exposure_denies");
@@ -267,7 +274,7 @@ string AZRiskCases()
    AZAssert(AZSize(setup,broker.account.quote,costs,broker,plan,error) && plan.lots==0.75,"native_maximum_volume_respected");
    AZRiskFixture(broker,state,setup,costs,ready,evidence); broker.account.economics[0].future_swap_per_lot=31;
    costs.financing.value=31; AZRiskReseal(broker,state,ready,evidence);
-   AZAssert(AZSize(setup,broker.account.quote,costs,broker,plan,error) && plan.lots==2 && plan.cost_reserve==86,"fresh_current_cost_policy_not_permanent_42");
+   AZAssert(AZSize(setup,broker.account.quote,costs,broker,plan,error) && plan.lots==20 && plan.cost_reserve==860,"fresh_current_cost_policy_not_permanent_42");
    AZRiskFixture(broker,state,setup,costs,ready,evidence);
    ArrayResize(broker.account.positions,32);
    for(int i=0;i<32;i++) { AZBrokerPosition p; p.ticket=IntegerToString(100+i); p.identifier=p.ticket; p.symbol="NAS100"; p.magic="0";

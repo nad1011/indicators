@@ -86,7 +86,14 @@ bool AZControllerOpen(CAZOwnership &owner,CAZJournal &journal,CAZMutableState &s
 void AZControllerPublicationCases()
 {
    AZError error; CAZExecutionBroker broker; CAZMutableState shared; AZSetup setup; AZReadiness ready;
-   AZControllerFixture(broker,shared,setup,ready,"9714"); CAZOwnership owner; CAZJournal journal;
+   AZControllerFixture(broker,shared,setup,ready,"9714");
+   // Two-fill outbox fixture has enough actual aggregate headroom even with
+   // its deliberately high42USD/lot future-cost reserve.
+   broker.account.balance=200000; broker.account.equity=200000; broker.account.free_margin=200000;
+   broker.history.opening_balance=200000; AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error);
+   ready.daily.starting_balance=200000; ready.daily.starting_equity=200000; ready.daily.loss_floor=194000;
+   ready.daily.ledger_digest=broker.history.ledger_digest;
+   CAZOwnership owner; CAZJournal journal;
    AZAssert(AZControllerOpen(owner,journal,shared,error),"controller_owned_journal");
    broker.shared=GetPointer(shared); broker.journal=GetPointer(journal); broker.auto_fill=true; AZControllerReady(broker,shared,owner,ready);
    CAZExecutor executor(GetPointer(broker),GetPointer(journal),GetPointer(shared)); executor.SetReadiness(ready,broker.history.from_server);
@@ -120,7 +127,7 @@ void AZControllerPublicationCases()
    AZAssert(tail.Configure(AZStateRoot(),shared.value.envelope.binding,GetPointer(shared),GetPointer(owner),az_controller_build,az_controller_reference,error,GetPointer(file)) && file.Read(directory+"events.jsonl",duplicate) && duplicate==original,"partial_tail_preserved_and_proven_prefix_rebuilt");
    AZHealth health; health.envelope.binding=shared.value.envelope.binding; health.server_epoch=broker.account.server_epoch; tail.SetAccount(broker.account);
    AZAssert(tail.Publish(shared.value,health,error) && file.Read(directory+"snapshot.json",original) && StringFind(original,"\"effective_mode\":\"Observe\"")>=0 && StringFind(original,"\"ticket\":\"1001\"")>=0,"snapshot_string_ids_committed_observe");
-   AZAssert(StringFind(original,"\"account_risk\":")>=0 && StringFind(original,"\"aggregate_stop_loss_usd\":364.0")>=0 && StringFind(original,"\"daily_headroom_usd\":null")>=0,"snapshot_exposes_aggregate_risk_and_missing_baseline_headroom");
+   AZAssert(StringFind(original,"\"account_risk\":")>=0 && StringFind(original,"\"aggregate_stop_loss_usd\":3640.0")>=0 && StringFind(original,"\"daily_headroom_usd\":null")>=0,"snapshot_exposes_aggregate_risk_and_missing_baseline_headroom");
    string marker; AZAssert(file.Read(directory+"snapshot.commit.json",marker) && StringFind(marker,"\"sha256\":")>=0,"snapshot_has_separate_commit_marker");
    file.fail_snapshot_marker=true; long journal_sequence=shared.value.journal.sequence; string interrupted,old_marker;
    AZAssert(!tail.Publish(shared.value,health,error) && error.code=="telemetry_snapshot" && file.Read(directory+"snapshot.json",interrupted) &&
@@ -146,7 +153,7 @@ void AZControllerHistoryOnlyCases()
    AZDecision decision; datetime now=(datetime)AZH1Epoch(setup.inversion_time);
    AZAssert(executor.Enter(setup,now,decision,error),"history_only_entry_sent_without_live_capture");
    AZCashDeal close; close.id="9007199254740993"; close.order_id="711"; close.position_id="901"; close.kind="close"; close.direction="short";
-   close.symbol="NAS100"; close.magic="0"; close.reason="4"; close.lots=2; close.price=949; close.cash=-103.25;
+   close.symbol="NAS100"; close.magic="0"; close.reason="4"; close.lots=20; close.price=949; close.cash=-1032.5;
    close.server_epoch=broker.account.server_epoch; close.server_msc=close.server_epoch*1000+123;
    ArrayResize(broker.history.deals,2); broker.history.deals[1]=close; ArrayResize(broker.account.positions,0); broker.account.balance+=close.cash; broker.account.equity+=close.cash;
    AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error); AZEvent events[];
@@ -154,7 +161,7 @@ void AZControllerHistoryOnlyCases()
    AZAssert(reconciled && ArraySize(shared.value.positions)==0 && AZControllerEventCount(shared.value,"entry_filled")==1 && AZControllerEventCount(shared.value,"position_exit")==1,"uncaptured_full_lifecycle_is_durable");
    bool exact=false;
    for(int i=0;i<ArraySize(shared.value.pending_events);i++) if(shared.value.pending_events[i].event.name=="position_exit")
-   { AZEvent e=shared.value.pending_events[i].event; exact=e.ticket_basis=="order" && e.ticket=="711" && e.order_id=="711" && e.position_id=="901" && e.deal_id=="9007199254740993" && e.reason=="4" && e.server_msc==1767672000123 && e.money==-103.25 && e.utc=="2026-01-06T02:00:00.123000+00:00"; }
+   { AZEvent e=shared.value.pending_events[i].event; exact=e.ticket_basis=="order" && e.ticket=="711" && e.order_id=="711" && e.position_id=="901" && e.deal_id=="9007199254740993" && e.reason=="4" && e.server_msc==1767672000123 && e.money==-1032.5 && e.utc=="2026-01-06T02:00:00.123000+00:00"; }
    AZAssert(exact,"history_only_actual_ticket_basis_reason_cash_millisecond_identity");
    long sequence=shared.value.event_sequence; executor.Reconcile(now,events,error);
    AZAssert(sequence==shared.value.event_sequence,"history_only_repeat_not_emitted_again");
@@ -692,10 +699,11 @@ void AZControllerManagementFixCases()
          "phase_progress_retains_independent_original_risk_and_manual_consent_"+IntegerToString(order)); controller.Shutdown();
    }
 }
+#include "ClockMaintenanceCases.mqh"
 string AZControllerCases()
 {
    int before=az_failures; AZControllerConfigurationFixCases(); AZControllerIdleFixCases(); AZControllerReceiptStageFixCases(); AZControllerManagementFixCases(); AZControllerPublicationCases(); AZControllerHistoryOnlyCases(); AZControllerManualConfirmationCases(); AZControllerNoClockCases();
-   bool outbox=az_failures==before; AZControllerBaselineCases(); AZControllerReceiptCases(); AZControllerDeadlineCases(); AZControllerBootstrapCases(); AZControllerLocalInputCases(); AZControllerClockCases(); AZControllerLifecycleCases();
+   bool outbox=az_failures==before; AZControllerBaselineCases(); AZControllerReceiptCases(); AZControllerDeadlineCases(); AZControllerBootstrapCases(); AZControllerLocalInputCases(); AZControllerClockCases(); AZControllerLifecycleCases(); AZControllerClockExtensionCases();
    return StringFormat("\"startup_schedule\":{\"tick_calls\":%d,\"timer_calls\":%d,\"max_feed_work\":%d,\"max_publication_work\":%d,\"max_timer_ms\":%.6f},",az_controller_startup_ticks,az_controller_startup_timers,az_controller_max_feed_work,az_controller_max_publication,az_controller_timer_ms)+StringFormat("\"startup_backfill\":{\"send_count\":%d},\"new_close\":{\"processed\":%d},\"daily_baseline_missing\":{\"entry_allowed\":%s,\"eligible_be_allowed\":%s},\"service_absent\":{\"ea_http_calls\":0,\"tick_service_loads\":%d},\"empty_rates\":{\"recovered\":%s},\"transactional_outbox\":{\"passed\":%s},\"processing_latency\":{\"max_callback_ms\":%.6f,\"restart_load_ms\":%.6f},\"controller_guards\":{\"passed\":%s}",az_controller_startup_sends,az_controller_fresh,az_controller_entry ? "true" : "false",az_controller_be ? "true" : "false",az_controller_service_tick_loads,az_controller_recovered ? "true" : "false",outbox ? "true" : "false",az_controller_latency,az_controller_restart_ms,az_failures==before ? "true" : "false");
 }
 #endif
