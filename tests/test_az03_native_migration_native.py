@@ -23,7 +23,7 @@ import pytest
 from test_az03_native_migration_receipt import checkpoint as receipt_checkpoint
 from test_az03_native_migration_receipt import record as receipt_record
 from test_az03_native_migration_receipt import save as receipt_save
-from test_az03_native_migration_strict import BINDING, NOW
+from test_az03_native_migration_strict import BINDING, NOW, startup
 from test_az03_native_migration_strict import book as migration_book
 from test_az03_native_migration_strict import build as strict_build
 from test_az03_native_migration_strict import envelope as strict_envelope
@@ -59,7 +59,7 @@ def _committed(book, tmp_path, monkeypatch):
     artifact = strict_build(book, tmp_path)
     root = tmp_path / "AZ03-Native" / m.binding_directory_hash(BINDING)
     monkeypatch.setattr(m, "native_cutover_guard", _staging_guard)
-    m.apply_observe(home, artifact, strict_envelope(), now=NOW)
+    m.apply_observe(home, artifact, strict_envelope(), now=NOW, observe_startup=startup())
     tail = receipt_checkpoint(artifact)
     (root / "migration.checkpoint.bin").write_bytes(tail)
     first, _ = receipt_record(1, 1, _text("preimport"))
@@ -170,13 +170,13 @@ def test_staging_crash_leaves_no_marker_or_fence_then_resumes(book, tmp_path, mo
 
     monkeypatch.setattr(m, "_atomic_bytes", crash)
     with pytest.raises(OSError, match="staging crash"):
-        m.apply_observe(home, artifact, strict_envelope(), now=NOW)
+        m.apply_observe(home, artifact, strict_envelope(), now=NOW, observe_startup=startup())
     root = tmp_path / "AZ03-Native" / EXPECTED_BINDING_HASH
     assert not (root / "migration.staged.json").exists()
     assert not (home / "migration-handoff.json").exists()
     assert json.loads((home / "config.json").read_text()).get("execution_owner") is None
     monkeypatch.setattr(m, "_atomic_bytes", write)
-    handoff = m.apply_observe(home, artifact, strict_envelope(), now=NOW)
+    handoff = m.apply_observe(home, artifact, strict_envelope(), now=NOW, observe_startup=startup())
     assert handoff["state"] == "staged" and handoff["native_root"] == str(root)
 
 

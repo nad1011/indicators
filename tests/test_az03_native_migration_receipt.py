@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from test_az03_native_migration_strict import BINDING, NOW, build
+from test_az03_native_migration_strict import BINDING, NOW, build, startup
 from test_az03_native_migration_strict import book as migration_book
 
 from az03_native import migration as m
@@ -92,7 +92,13 @@ def committed(book, tmp_path, monkeypatch):
     a = build(book, tmp_path)
     root = tmp_path / "AZ03-Native" / m.binding_directory_hash(BINDING)
     monkeypatch.setattr(m, "native_cutover_guard", _staging_guard)
-    m.apply_observe(home, a, __import__("test_az03_native_migration_strict").envelope(), now=NOW)
+    m.apply_observe(
+        home,
+        a,
+        __import__("test_az03_native_migration_strict").envelope(),
+        now=NOW,
+        observe_startup=startup(),
+    )
     tail = checkpoint(a)
     (root / "migration.checkpoint.bin").write_bytes(tail)
     first, _ = record(1, 1, text("preimport"))

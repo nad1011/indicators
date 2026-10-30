@@ -49,7 +49,11 @@
 // identity; per server day, AZBrokerServerDay(TimeTradeServer()) for
 // the day, BeginDay, AZBrokerSessionCollect for that weekday, NoteTick
 // on every observed tick of the day, then AppendDay once the day's
-// sessions have ended. After a restart, Recover first: it restores
+// sessions have ended. The production driver in BrokerSessionsDriver.mqh
+// owns this sequence under the EA's ownership/config/migration/clock
+// gates and uses AZBrokerSessionCollectDiag (per-index diagnostics, same
+// bounds) plus DiscardUncommittedDay for a stale uncommitted day.
+// After a restart, Recover first: it restores
 // chain position from the preserved files but NOT the in-progress
 // day's tick accumulation, so a day interrupted mid-accumulation is
 // re-accumulated from the restart and may fail the tick-span check
@@ -113,6 +117,43 @@ bool AZBrokerSessionCollect(const string symbol,const int weekday,const long day
    if(weekday<0 || weekday>6 || day_start<=0) return AZFail(error,"broker_session_input","weekday/day start out of range");
    return AZBrokerSessionQuery(symbol,weekday,true,day_start,trade,error) &&
           AZBrokerSessionQuery(symbol,weekday,false,day_start,quote,error);
+}
+// ROUND6 driver diagnostic (ROUND5 minor deferred, done without weakening
+// any check): the same bounded query as AZBrokerSessionCollect, but every
+// probed index is recorded separately in `diagnostics` before any failure
+// returns, so a 9th-session refusal names the offending index instead of
+// collapsing into a bare bound error. An absent index is a normal
+// termination, not an error: only a present index 8 is a refusal, and
+// only a present index 8 (or a canonical/overlap failure) makes this
+// return false. The plain AZBrokerSessionCollect behaviour is unchanged.
+bool AZBrokerSessionQueryDiag(const string symbol,const int weekday,const bool trade_flag,const long day_start,
+   AZBrokerSession &out[],string &diagnostics,AZError &error)
+{
+   ArrayResize(out,0);
+   for(int i=0;i<=8;i++)
+   {
+      datetime from=0,to=0; ResetLastError();
+      bool ok=trade_flag ? SymbolInfoSessionTrade(symbol,(ENUM_DAY_OF_WEEK)weekday,i,from,to)
+                         : SymbolInfoSessionQuote(symbol,(ENUM_DAY_OF_WEEK)weekday,i,from,to);
+      string label=(trade_flag ? "trade" : "quote")+" index="+IntegerToString(i);
+      if(!ok) { diagnostics+=label+" absent; "; break; }
+      if(i==8) { diagnostics+=label+" present; "; return AZFail(error,"broker_session_bound","more than 8 broker sessions; never truncate"); }
+      long start=0,end=0;
+      if(!AZBrokerSessionCanonical(day_start,(long)from,(long)to,start,end,error)) { diagnostics+=label+" canonical refused; "; return false; }
+      if(i>0 && start<out[i-1].end_server) { diagnostics+=label+" overlap refused; "; return AZFail(error,"broker_session_overlap","broker sessions overlap"); }
+      int n=ArraySize(out); ArrayResize(out,n+1); out[n].raw_from=(long)from; out[n].raw_to=(long)to; out[n].start_server=start; out[n].end_server=end;
+      diagnostics+=label+" ok; ";
+   }
+   return true;
+}
+bool AZBrokerSessionCollectDiag(const string symbol,const int weekday,const long day_start,
+   AZBrokerSession &trade[],AZBrokerSession &quote[],string &diagnostics,AZError &error)
+{
+   diagnostics=""; ArrayResize(trade,0); ArrayResize(quote,0);
+   if(weekday<0 || weekday>6 || day_start<=0) return AZFail(error,"broker_session_input","weekday/day start out of range");
+   if(!SymbolInfoInteger(symbol,SYMBOL_EXIST)) { diagnostics="symbol unavailable; "; return AZFail(error,"broker_session_symbol","bound symbol unavailable"); }
+   return AZBrokerSessionQueryDiag(symbol,weekday,true,day_start,trade,diagnostics,error) &&
+          AZBrokerSessionQueryDiag(symbol,weekday,false,day_start,quote,diagnostics,error);
 }
 bool AZBrokerSessionsParse(const string line,const string key,AZBrokerSession &out[],AZError &error)
 {
@@ -234,6 +275,20 @@ public:
       if(m_day_started) return AZFail(error,"broker_session_day","day already started; append it before starting another");
       if(day_start<=0 || day_start%86400!=0 || day_start>=9007199254740992 || day_start<=m_last_day) return AZFail(error,"broker_session_day","day start must strictly increase");
       m_day_started=true; m_day_start=day_start; m_tick_first=-1; m_tick_last=-1; m_tick_count=0; return true;
+   }
+   // Discard an uncommitted in-progress day without writing anything and
+   // without touching the committed chain. This is the in-process analogue
+   // of Recover discarding pre-restart tick accumulation: the driver uses
+   // it only when the active day is stale (the current server day is at
+   // least two days later), so a missed day is left unrecorded as a gap
+   // instead of being backfilled. It never repairs, rewrites, or invents
+   // a record for the discarded day.
+   bool DiscardUncommittedDay(AZError &error)
+   {
+      if(!m_configured) return AZFail(error,"broker_session_configuration","Configure required");
+      if(m_failed) return AZFail(error,"broker_session_uncertain","failed writer requires restart verification");
+      if(!m_day_started) return AZFail(error,"broker_session_day","no uncommitted day to discard");
+      m_day_started=false; m_day_start=0; m_tick_first=-1; m_tick_last=-1; m_tick_count=0; return true;
    }
    bool NoteTick(const long epoch,AZError &error)
    {

@@ -109,6 +109,27 @@ def build(book, tmp_path):
     return m.build_migration(home, REFERENCE, tmp_path / "artifact.json", clock_map=clock)
 
 
+def startup(*, kind="fresh_install_self_attach", confirmed=NOW, **overrides):
+    """TEST FIXTURE Observe startup attestation for the strict binding.
+
+    The attestation is a fresh operator statement that the bound EA
+    is already running in Observe, not MT5 liveness proof (see
+    migration._validate_observe_startup). Callers override fields
+    to exercise fence refusals.
+    """
+    value = dict(
+        schema=m.OBSERVE_STARTUP_SCHEMA,
+        binding=dict(BINDING),
+        mode="Observe",
+        observe_running=True,
+        startup_kind=kind,
+        confirmed_utc=confirmed.isoformat(),
+        procedure_ref=m.OBSERVE_STARTUP_PROCEDURE_REF,
+    )
+    value.update(overrides)
+    return value
+
+
 def test_exact_archive_and_nonempty_projection(book, tmp_path):
     home, state, _ = book
     before = {p.name: p.read_bytes() for p in home.iterdir()}
@@ -238,7 +259,7 @@ def test_guard_refuses_wrong_staged_root(book, tmp_path):
 def test_apply_refuses_without_explicit_staged_root_on_other_platforms(book, tmp_path):
     home, _, _ = book
     with pytest.raises(ValueError, match="CommonFiles"):
-        m.apply_observe(home, build(book, tmp_path), envelope(), now=NOW)
+        m.apply_observe(home, build(book, tmp_path), envelope(), now=NOW, observe_startup=startup())
     assert not (home / "migration-handoff.json").exists()
 
 
@@ -249,11 +270,11 @@ def test_apply_rechecks_sources_and_stopped_runner(book, tmp_path, monkeypatch):
     a = build(book, tmp_path)
     monkeypatch.setattr(m, "native_cutover_guard", _staging_guard)
     with ProcessLock(home / "bot.lock"), pytest.raises(RuntimeError):
-        m.apply_observe(home, a, envelope(), now=NOW)
+        m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())
     with (home / "state.json").open("ab") as stream:
         stream.write(b" ")
     with pytest.raises(ValueError, match="source changed"):
-        m.apply_observe(home, a, envelope(), now=NOW)
+        m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())
     assert json.loads((home / "config.json").read_text()).get("execution_owner") is None
 
 
@@ -271,17 +292,17 @@ def test_crash_after_fence_resumes_with_durable_backup(book, tmp_path, monkeypat
 
     monkeypatch.setattr(m, "_atomic_bytes", crash)
     with pytest.raises(OSError, match="isolated crash"):
-        m.apply_observe(home, a, envelope(), now=NOW)
+        m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())
     assert json.loads((home / "config.json").read_text())["execution_owner"] == "handoff_pending"
     monkeypatch.setattr(m, "_atomic_bytes", write)
-    handoff = m.apply_observe(home, a, envelope(), now=NOW)
+    handoff = m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())
     assert handoff["state"] == "staged"
     assert Path(handoff["artifact_path"]).is_file()
     assert Path(handoff["projection_path"]).read_bytes() == base64.b64decode(
         a["projection_bytes_b64"]
     )
     assert (home / "migration-backups" / a["hash"] / "config.json").read_bytes() == original
-    assert m.apply_observe(home, a, envelope(), now=NOW) == handoff
+    assert m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup()) == handoff
     assert json.loads((home / "config.json").read_text())["live_authorized"] is False
 
 
@@ -325,11 +346,14 @@ def test_every_owner_record_interruption_resumes_fenced(book, tmp_path, monkeypa
 
     monkeypatch.setattr(m, "_atomic_bytes", crash)
     with pytest.raises(OSError):
-        m.apply_observe(home, a, envelope(), now=NOW)
+        m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())
     with pytest.raises(ValueError):
         require_python(home)
     monkeypatch.setattr(m, "_atomic_bytes", write)
-    assert m.apply_observe(home, a, envelope(), now=NOW)["state"] == "staged"
+    assert (
+        m.apply_observe(home, a, envelope(), now=NOW, observe_startup=startup())["state"]
+        == "staged"
+    )
 
 
 def test_duplicate_json_and_zero_region_bounds_refuse(book, tmp_path):

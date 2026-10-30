@@ -1,0 +1,1 @@
+{"packages":[{"declared_in":"pyproject.toml (cryptography>=43)","name":"cryptography","pinned":"==50.0.2","required_for":"Ed25519 final-review signature verification in src/az03_native/observe.py"}],"schema":"az03-verifier-dependencies-v1"}

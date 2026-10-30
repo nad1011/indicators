@@ -6,6 +6,7 @@
 #include "Telemetry.mqh"
 #include "Migration.mqh"
 #include "Observe.mqh"
+#include "BrokerSessionsDriver.mqh"
 class CAZController
 {
 private:
@@ -14,7 +15,7 @@ private:
    CAZFeed m_feed; CAZStrategy m_strategy; CAZRateSource *m_rates;
    CAZExecutor *m_executor; CAZManagement *m_bot; CAZManualBE *m_manual;
    CAZServiceInputs m_local_service; CAZServiceInputs *m_services; AZServiceSnapshot m_service;
-   CAZTelemetry m_telemetry; CAZObserveWriter m_observe; CAZPanel m_panel; AZHealth m_health;
+   CAZTelemetry m_telemetry; CAZObserveWriter m_observe; CAZBrokerSessionsDriver m_broker_driver; CAZPanel m_panel; AZHealth m_health;
    AZActivationCapability m_activation; AZReadiness m_ready; AZAccountSnapshot m_account;
    AZEvent m_status_events[]; string m_root,m_build,m_reference; long m_last_drive,m_last_service;
    bool m_initialized,m_busy,m_poisoned,m_feed_ready,m_trade_dirty,m_status_changed;
@@ -358,7 +359,8 @@ public:
       m_bot=new CAZManagement(m_broker,GetPointer(m_journal),GetPointer(m_state),m_executor);
       m_manual=new CAZManualBE(m_broker,GetPointer(m_journal),GetPointer(m_state),m_executor);
       if(!m_local_service.Configure(m_owner.Directory(),binding,error) || !m_telemetry.Configure(root,binding,GetPointer(m_state),GetPointer(m_owner),build,reference,error) ||
-         !m_observe.Configure(GetPointer(m_state),GetPointer(m_owner),build,reference,error)) return false;
+         !m_observe.Configure(GetPointer(m_state),GetPointer(m_owner),build,reference,error) ||
+         !m_broker_driver.Configure(GetPointer(m_state),GetPointer(m_owner),build,reference,error)) return false;
       m_services=services==NULL ? GetPointer(m_local_service) : services;
       m_panel.Configure(binding,m_owner.Directory(),visible); FolderCreate(m_owner.Directory()+"inputs",FILE_COMMON);
       ArrayResize(m_health.components,ArraySize(m_state.value.components)); for(int i=0;i<ArraySize(m_health.components);i++) m_health.components[i]=m_state.value.components[i];
@@ -523,6 +525,27 @@ public:
       if(m_waiting_account || m_poisoned) { m_observe.Suspend(); observation.code="observe_account_unavailable"; }
       else collecting=m_observe.Pump(m_service,m_account,observation);
       Status("observe_collection","release_evidence",collecting ? "ready" : "waiting",collecting ? "native_bound_chain" : observation.code,"retain original evidence; restore confirmed clock/config/migration; never backfill coverage");
+      // Broker sessions run only after Observe in the same Timer tick, so
+      // the driver's Observe-archive gate (BrokerSessionsDriver.mqh)
+      // sees the archive Observe just verified. A driver failure never
+      // poisons the Controller: it is a waiting evidence component, and
+      // its Pump NoteTicks at Timer cadence (1 s) only; an explicit
+      // OnTick wiring would call NoteTick with a market tick epoch
+      // instead, under the same gates, and (ROUND6 Stage 3 F2) under
+      // the NoteTick server-epoch bound.
+      // ROUND6 Stage 3 F4 (one-directional coupling, stated
+      // explicitly): the driver Pump below runs even when the Observe
+      // Pump in the same tick returned false (only waiting/poisoned
+      // suppresses it); the driver gate checks only the Observe
+      // archive pair and, at finalize, the trailing kind, not
+      // Observe writer health. Driver records written while Observe
+      // is failing are therefore NOT evidence on their own: the
+      // broker_sessions adapter still verifies the chain and fails
+      // any day whose trade session an Observe gap overlaps.
+      AZError broker_driver_error; bool broker_collecting=false;
+      if(m_waiting_account || m_poisoned) { m_broker_driver.Suspend(); broker_driver_error.code="broker_driver_account_unavailable"; }
+      else broker_collecting=m_broker_driver.Pump(m_service,m_account,broker_driver_error);
+      Status("broker_sessions","release_evidence",broker_collecting ? "ready" : "waiting",broker_collecting ? "native_bound_broker_sessions" : broker_driver_error.code,"retain original evidence; restore confirmed clock/config/migration; never backfill broker days");
       long through=m_state.value.published_sequence; AZError publication; bool published=m_telemetry.Pump(through,publication);
       if(through>m_state.value.published_sequence)
       {
@@ -552,7 +575,27 @@ public:
       if(m_initialized && m_owner.Held() && !m_poisoned && CheckPointer(m_broker)!=POINTER_INVALID)
       {
          AZAccountSnapshot current; AZError observation;
-         if(m_broker.Snapshot(current,observation)) m_observe.Stop(m_service,current,observation);
+         if(m_broker.Snapshot(current,observation))
+         {
+            m_observe.Stop(m_service,current,observation);
+            // Best effort only, in this exact order (ROUND6 Stage 3
+            // F1 correction; Shutdown order is NOT reordered here,
+            // because reordering is a behaviour change needing
+            // Windows evidence): Observe Stop() is called FIRST, and
+            // its Pump converts a trailing gap into gap + heartbeat
+            // + stop, so the driver's FinalizeActive trailing-kind
+            // check then sees "stop", not "gap", and CAN finalize
+            // the day. A stale clock still leaves the day unclosed
+            // (the driver gate fails), but an Observe gap at shutdown
+            // does NOT reliably leave it unclosed. That is still
+            // fail-closed at the adapter: the gap record stays in
+            // the Observe chain, and the broker_sessions adapter
+            // fails any day whose trade session the gap overlaps, so
+            // a shutdown-finalized day overlapping a gap cannot
+            // count as a verified trading day. A restart will not
+            // backfill any day left unclosed.
+            AZError broker_driver_shutdown; m_broker_driver.Finalize(m_service,current,broker_driver_shutdown);
+         }
       }
       m_panel.Shutdown();
       if(CheckPointer(m_manual)==POINTER_DYNAMIC) delete m_manual; m_manual=NULL;

@@ -7,6 +7,15 @@ broker_trading_days gate stays pending when that evidence is missing and
 fails when it is invalid. Calendar-day heartbeats and caller flags alone
 cannot satisfy it. This verifier cannot activate an EA and never executes
 a runner or an account API.
+
+Correction (ROUND6 Stage 3, fixing an old documentation error): the
+installer run and a real Telegram send are OUT-OF-BAND release-record
+checks, not gates in ``certify()``. There is no Telegram or installer
+gate in this module, and a ``certify()`` exit 0 / ``status == "passed"``
+does NOT verify either one. The release reviewer must check those
+records separately (see docs/az03-mql5-ea.md, replacement condition
+step 2), and activation trust additionally requires the separate
+verifier-source trust-record check in ``az03_native.trust_record``.
 """
 
 import copy
@@ -24,15 +33,16 @@ from az03_native.broker_sessions import evaluate_broker_sessions
 from az03_native.compare import _difference, _rows, compare_journals, load_json, verify_files
 from az03_native.fixtures import native_sources, native_suites, validate_native_evidence
 from az03_native.observe import (
-    SCHEMA as OBSERVE_SCHEMA,
-)
-from az03_native.observe import (
+    REVIEW_MAX_AGE_DAYS,
     evaluate_calendar,
     evaluate_clock,
     evaluate_migration,
     evaluate_monitor,
     evaluate_observe,
     evaluate_review,
+)
+from az03_native.observe import (
+    SCHEMA as OBSERVE_SCHEMA,
 )
 
 SCHEMA = "az03-release-v1"
@@ -266,22 +276,37 @@ def _reference(manifest):
 def _observation_identity(manifest):
     """Read a retained declared target; actual native evidence must corroborate it."""
     target = _object(read_json(_artifact(manifest["observation_identity"])), "observation target")
-    if set(target) != {
-        "schema", "binding", "build_hash", "reference_hash", "config_id", "config_version",
-    } or target["schema"] != "az03-certification-identity-v1":
+    if (
+        set(target)
+        != {
+            "schema",
+            "binding",
+            "build_hash",
+            "reference_hash",
+            "config_id",
+            "config_version",
+        }
+        or target["schema"] != "az03-certification-identity-v1"
+    ):
         raise ValueError("strict observation target schema required")
     binding = _object(target["binding"], "target binding")
-    if (set(binding) != {"server", "login", "symbol", "magic"}
-            or any(not isinstance(v, str) or not v.strip() for v in binding.values())
-            or any(re.fullmatch(r"[0-9]+", binding[k]) is None for k in ("login", "magic"))):
+    if (
+        set(binding) != {"server", "login", "symbol", "magic"}
+        or any(not isinstance(v, str) or not v.strip() for v in binding.values())
+        or any(re.fullmatch(r"[0-9]+", binding[k]) is None for k in ("login", "magic"))
+    ):
         raise ValueError("complete typed observation target binding required")
     if any(binding[k] != manifest["binding"][k] for k in ("server", "login", "symbol")):
         raise ValueError("observation target differs from release account binding")
-    if (target["build_hash"] != manifest["build_hash"]
-            or target["reference_hash"] != manifest["reference_hash"]):
+    if (
+        target["build_hash"] != manifest["build_hash"]
+        or target["reference_hash"] != manifest["reference_hash"]
+    ):
         raise ValueError("observation target differs from release source/reference closure")
-    if any(not isinstance(target[k], str) or not target[k].strip()
-           for k in ("config_id", "config_version")):
+    if any(
+        not isinstance(target[k], str) or not target[k].strip()
+        for k in ("config_id", "config_version")
+    ):
         raise ValueError("observation target configuration identity required")
     return {k: v for k, v in target.items() if k != "schema"}
 
@@ -519,7 +544,15 @@ def _parity(record, evidence):
     }
 
 
-def certify(manifest, results, observation, *, now=None):
+def certify(
+    manifest,
+    results,
+    observation,
+    *,
+    now=None,
+    review_max_age_days=REVIEW_MAX_AGE_DAYS,
+    revoked_review_key_ids=(),
+):
     """Verify retained artifacts only; missing gates stay pending, contradictions fail.
 
     ``results`` is an array of typed records, not the old truthy summary object.
@@ -738,7 +771,9 @@ def certify(manifest, results, observation, *, now=None):
             }
         else:
             clock_result = evaluate_clock(
-                bundle.get("clock"), now_server=bundle.get("now_server"), now_utc=cert_utc,
+                bundle.get("clock"),
+                now_server=bundle.get("now_server"),
+                now_utc=cert_utc,
             )
         calendar_result = evaluate_calendar(bundle.get("calendar"), now_utc=cert_utc)
         if "now_utc" in bundle and (
@@ -752,7 +787,9 @@ def certify(manifest, results, observation, *, now=None):
         if not isinstance(migration_input, dict):
             migration_input = {}
         migration_result = evaluate_migration(
-            migration_input.get("root"), migration_input.get("artifact"), now=cert_now,
+            migration_input.get("root"),
+            migration_input.get("artifact"),
+            now=cert_now,
             observe_root=bundle.get("observe_root"),
             expected_migration=expected.get("migration") if isinstance(expected, dict) else None,
         )
@@ -764,12 +801,32 @@ def certify(manifest, results, observation, *, now=None):
         )
         sources_passed = coverage["sources"]["status"] == "passed"
         expected_files = manifest.get("files") if sources_passed else None
-        identity_hash = (manifest.get("observation_identity") or {}).get("sha256") if isinstance(
-            manifest.get("observation_identity"), dict
-        ) else None
+        identity_hash = (
+            (manifest.get("observation_identity") or {}).get("sha256")
+            if isinstance(manifest.get("observation_identity"), dict)
+            else None
+        )
+        # ROUND6 Stage 3: the production certification path enforces
+        # the review max-age rule (default 90 days, FAIL not pending)
+        # and any out-of-band revocation list the caller supplies.
+        # Passing review_max_age_days=None disables the age rule
+        # (test/deterministic callers only); a revoked key fails even
+        # when its signature verifies and it is still pinned here.
+        # ROUND6 Stage 4 (H1): whichever policy was applied is
+        # stamped into the certificate output as
+        # "review_max_age_days" below, so a None certificate is
+        # auditable and cannot be mistaken for a 90-day one.
+        # No Telegram/installer gate is added here: those remain
+        # out-of-band release-record checks, and certify() exit 0
+        # does NOT verify them. No field is added to the strict
+        # current schema by this policy.
         review_result = evaluate_review(
-            bundle.get("review"), expected_files, now=cert_now,
+            bundle.get("review"),
+            expected_files,
+            now=cert_now,
             expected_identity_sha256=identity_hash,
+            max_age_days=review_max_age_days,
+            revoked_key_ids=revoked_review_key_ids,
         )
         # Broker session evidence is a separate bundle root, not a flag:
         # a "broker_trading_days": {"verified": true} caller value is
@@ -786,8 +843,10 @@ def certify(manifest, results, observation, *, now=None):
                 }
             else:
                 broker_result = evaluate_broker_sessions(
-                    bundle.get("broker_sessions_root"), bundle.get("observe_root"),
-                    expected, now_server=bundle["now_server"],
+                    bundle.get("broker_sessions_root"),
+                    bundle.get("observe_root"),
+                    expected,
+                    now_server=bundle["now_server"],
                 )
         if not _digest(identity_hash):
             review_result["status"] = "failed"
@@ -825,9 +884,14 @@ def certify(manifest, results, observation, *, now=None):
                     "common identity requires passed release sources and frozen reference",
                 )
             target = _observation_identity(manifest)
-            if not all(r["status"] == "passed" for r in (
-                observe_result, migration_result, monitor_result,
-            )):
+            if not all(
+                r["status"] == "passed"
+                for r in (
+                    observe_result,
+                    migration_result,
+                    monitor_result,
+                )
+            ):
                 raise ValueError(
                     "common identity requires accepted Observe/migration/monitor evidence",
                 )
@@ -835,24 +899,29 @@ def certify(manifest, results, observation, *, now=None):
             if {k: actual[k] for k in target} != target:
                 raise ValueError("actual Observe identity differs from retained release target")
             receipt = migration_result["details"]["current_receipt"]
-            if (receipt["binding"] != target["binding"]
-                    or receipt["build_hash"] != target["build_hash"]
-                    or receipt["reference_sha256"] != target["reference_hash"]):
+            if (
+                receipt["binding"] != target["binding"]
+                or receipt["build_hash"] != target["build_hash"]
+                or receipt["reference_sha256"] != target["reference_hash"]
+            ):
                 raise ValueError("actual migration identity differs from retained release target")
             monitor = monitor_result["details"]
             if monitor["identity"] != target:
                 raise ValueError("actual monitor identity differs from retained release target")
             monitor_root = _path(monitor_input["root"]).resolve()
             migration_root = _path(migration_input["root"]).resolve()
-            if (monitor_input.get("binding") != target["binding"]
-                    or monitor_root != migration_root
-                    or monitor["owner_generation"] != receipt["owner_generation"]
-                    or monitor["sequence"] < receipt["journal_sequence"]):
+            if (
+                monitor_input.get("binding") != target["binding"]
+                or monitor_root != migration_root
+                or monitor["owner_generation"] != receipt["owner_generation"]
+                or monitor["sequence"] < receipt["journal_sequence"]
+            ):
                 raise ValueError("monitor is not the current migration owner/root/sequence")
             if monitor["currency"] != manifest["binding"]["currency"]:
                 raise ValueError("actual monitor account currency differs from release binding")
             bindings["certification_identity"] = {
-                "target": copy.deepcopy(target), "artifact": dict(manifest["observation_identity"]),
+                "target": copy.deepcopy(target),
+                "artifact": dict(manifest["observation_identity"]),
             }
         except MALFORMED as error:
             for result in (observe_result, migration_result, monitor_result):
@@ -874,11 +943,7 @@ def certify(manifest, results, observation, *, now=None):
         # passing broker result matches the target by construction
         # and this check is a no-op; it bites only in the refusal
         # path above, where the target was assigned before the raise.)
-        if (
-            broker_result is not None
-            and broker_result["status"] == "passed"
-            and target is not None
-        ):
+        if broker_result is not None and broker_result["status"] == "passed" and target is not None:
             broker_identity = broker_result["details"].get("identity") or {}
             if {key: broker_identity.get(key) for key in target} != target:
                 broker_result["status"] = "failed"
@@ -989,6 +1054,16 @@ def certify(manifest, results, observation, *, now=None):
         "pending_reasons": pending,
         "artifact_bindings": bindings,
         "certification_utc": certification_utc,
+        # ROUND6 Stage 4 (H1): the review max-age policy actually
+        # applied by this certificate, stamped so a None call is
+        # auditable. None means the age rule was disabled for this
+        # certificate (test/deterministic callers only); it must
+        # never be presented as a 90-day certificate. The production
+        # verify script passes no review_max_age_days, so it stamps
+        # the 90-day default (REVIEW_MAX_AGE_DAYS, unchanged). No
+        # field is added to the strict release schema by this stamp:
+        # it is a certificate-output audit field, not a bundle field.
+        "review_max_age_days": review_max_age_days,
         "coverage": coverage,
         "spec_coverage": spec,
         # True only when every gate passed, including all Task 15 adapters.

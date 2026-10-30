@@ -55,10 +55,18 @@ public:
 class CAZExecutionFile : public CAZJournalFile
 {
 public:
-   CAZExecutionBroker *broker; int change; bool armed;
-   CAZExecutionFile() { broker=NULL; change=0; armed=false; }
+   CAZExecutionBroker *broker; int change; bool armed; int write_index; int fail_write_index;
+   CAZExecutionFile() { broker=NULL; change=0; armed=false; write_index=0; fail_write_index=0; }
    virtual bool Write(const uchar &bytes[])
-   { if(armed && change==6) { armed=false; return false; } return CAZJournalFile::Write(bytes); }
+   {
+      // ROUND6 Stage 5: fail exactly one later Write, counting from when the
+      // test sets fail_write_index (write_index reset by the test). This lets
+      // a case let an earlier commit succeed and fail only a chosen later
+      // commit, which the armed/change==6 seam cannot express: it fails the
+      // first Write after arming. Existing armed/change behaviour is kept.
+      if(fail_write_index>0) { write_index++; if(write_index==fail_write_index) { fail_write_index=0; return false; } }
+      if(armed && change==6) { armed=false; return false; } return CAZJournalFile::Write(bytes);
+   }
    virtual bool Flush()
    {
       if(armed && change==5) { armed=false; return false; }
@@ -295,6 +303,60 @@ void AZExecutionReviewCases()
       }
    }
 }
+// ROUND6 Stage 5 (O1 regression, TEST FIXTURE): receipt issued, then the
+// TP-correction intent append fails. The reconciliation commit (Writes 1-3
+// of this Reconcile call) succeeds first, so the fault fails exactly Write
+// 4: the header of the TP-correction intent commit. The publication
+// increment is NOT moved: the receipt advances once for the durable
+// reconciled observation, and the failed correction must not be mistaken
+// for applied, must not send, and must not be duplicable on retry.
+// Recovery is only a fresh Load session, which completes the correction
+// exactly once. NOT RUN on Linux (no MT5/MetaEditor); Windows lane owed.
+void AZExecutionTPCorrectionJournalFailureCases()
+{
+   CAZExecutionBroker broker; CAZMutableState shared; AZSetup setup; AZCosts costs; AZReadiness ready; AZDailyEvidence evidence; AZError error;
+   AZRiskFixture(broker,shared.value,setup,costs,ready,evidence); AZBinding binding=shared.value.envelope.binding;
+   binding.magic="9700"; shared.value.envelope.binding=binding; shared.value.journal.sequence=0;
+   broker.account.envelope.binding=binding; broker.account.quote.envelope.binding=binding; broker.account.economics[0].spec.envelope.binding=binding;
+   setup.envelope.binding=binding; broker.history.envelope.binding=binding; AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error);
+   ready.envelope.binding=binding; ready.clock.envelope.binding=binding; ready.inputs.binding=binding; ready.calendar.binding=binding;
+   ready.ownership.binding=binding; ready.reconciliation.binding=binding; ready.daily.envelope.binding=binding;
+   CAZOwnership owner; owner.Configure(AZStateRoot(),error); AZAssert(owner.Acquire(binding,error),"tp_correction_journal_failure_owner");
+   CAZExecutionFile file; file.broker=GetPointer(broker);
+   CAZJournal journal; AZAssert(journal.Configure(AZStateRoot(),binding,GetPointer(owner),error,GetPointer(file)) && journal.Create(shared.value,error),"tp_correction_journal_failure_journal");
+   ready.ownership.generation=owner.Generation(); ready.reconciliation.owner_generation=owner.Generation(); ready.reconciliation.state_sequence=journal.Sequence();
+   ready.reconciliation.snapshot_digest=broker.account.content_digest; ready.daily.snapshot_id=broker.account.id; AZPrepareReadiness(broker.account,shared.value,ready,error);
+   broker.shared=GetPointer(shared); broker.journal=GetPointer(journal); broker.auto_fill=true; broker.slippage=0.03;
+   CAZExecutor executor(GetPointer(broker),GetPointer(journal),GetPointer(shared)); executor.SetReadiness(ready,broker.history.from_server);
+   AZDecision decision; AZEvent events[]; datetime now=(datetime)AZH1Epoch(setup.inversion_time);
+   AZAssert(executor.Enter(setup,now,decision,error),"tp_correction_journal_failure_entry");
+   AZAssert(broker.sends==1,"tp_correction_journal_failure_entry_send_only");
+   long prior_journal=journal.Sequence(); long prior_receipt=executor.ReconciliationSequence();
+   file.write_index=0; file.fail_write_index=4;
+   bool reconciled=executor.Reconcile(now,events,error);
+   AZAssert(!reconciled && error.code=="journal_write","tp_correction_journal_failure_reported");
+   AZAssert(executor.ReconciliationSequence()==prior_receipt+1,"tp_correction_journal_failure_receipt_advanced_once");
+   AZAccountSnapshot sample; AZError sample_error;
+   AZAssert(executor.LastReconciled(sample,sample_error) && sample.content_digest==broker.account.content_digest,"tp_correction_journal_failure_receipt_identifies_sample");
+   AZAssert(broker.sends==1,"tp_correction_journal_failure_no_correction_send");
+   AZAssert(ArraySize(shared.value.intents)==1 && shared.value.intents[0].status=="filled","tp_correction_journal_failure_no_tp_intent_persisted");
+   AZAssert(ArraySize(shared.value.positions)==1 && shared.value.positions[0].target==1112.60 && broker.account.positions[0].target==1112.5,"tp_correction_journal_failure_not_applied");
+   AZAssert(journal.Sequence()==prior_journal+1 && shared.value.journal.sequence==journal.Sequence(),"tp_correction_journal_failure_only_reconciliation_durable");
+   bool retry=executor.Reconcile(now,events,error);
+   AZAssert(!retry && error.code=="journal_unavailable","tp_correction_journal_failure_retry_poisoned");
+   AZAssert(broker.sends==1 && journal.Sequence()==prior_journal+1 && ArraySize(shared.value.intents)==1,"tp_correction_journal_failure_retry_no_send_no_duplicate");
+   AZAssert(!executor.Amend("901",1000,1112.5,error) && broker.sends==1,"tp_correction_journal_failure_amendment_cannot_send_through_poison");
+   journal.Close(); CAZJournal recovered; AZState disk;
+   bool loaded=recovered.Configure(AZStateRoot(),binding,GetPointer(owner),error) && recovered.Load(disk,error);
+   AZAssert(loaded && ArraySize(disk.intents)==1 && ArraySize(disk.positions)==1 && disk.positions[0].target==1112.60 && disk.journal.sequence==prior_journal+1,"tp_correction_journal_failure_disk_is_reconciled_only");
+   if(!loaded) return;
+   shared.value=disk; broker.journal=GetPointer(recovered);
+   CAZExecutor restarted(GetPointer(broker),GetPointer(recovered),GetPointer(shared)); restarted.SetReadiness(ready,broker.history.from_server);
+   bool corrected=restarted.Reconcile(now,events,error);
+   AZAssert(corrected && broker.sends==2 && broker.last.action==TRADE_ACTION_SLTP && MathAbs(broker.last.tp-1112.60)<1e-8 && broker.last.sl==950,"tp_correction_journal_failure_recovery_sends_correction_once");
+   bool resolved=restarted.Reconcile(now,events,error);
+   AZAssert(resolved && ArraySize(shared.value.intents)==2 && shared.value.intents[1].action=="tp_correction" && shared.value.intents[1].status=="filled" && broker.sends==2 && broker.account.positions[0].target==1112.60 && shared.value.positions[0].target==1112.60,"tp_correction_journal_failure_recovery_resolves_exactly_once");
+}
 string AZExecutionCases()
 {
    int before=az_failures; int observed=0,unknown_sends=0,equity_sends=-1;
@@ -353,6 +415,7 @@ string AZExecutionCases()
    }
    AZExecutionReconciliationCases();
    AZExecutionReviewCases();
+   AZExecutionTPCorrectionJournalFailureCases();
    return StringFormat("\"unknown_acceptance_restart\":{\"send_count\":%d},\"equity_changed_during_save\":{\"send_count\":%d},\"two_disjoint_fills\":{\"position_count\":%d},\"execution_guards\":{\"passed\":%s,\"observed_sends\":%d}",unknown_sends,equity_sends,az_execution_two_positions,az_failures==before ? "true" : "false",observed);
 }
 #ifdef AZ03_EXECUTION_TESTER

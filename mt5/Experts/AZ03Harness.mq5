@@ -147,6 +147,7 @@ void OnStart()
 #include "MigrationCases.mqh"
 #include "ObserveCases.mqh"
 #include "BrokerSessionsCases.mqh"
+#include "BrokerSessionsDriverCases.mqh"
 int OnInit()
 {
    const string binding = "AZ03-Test/" + AZ03_RUN_NONCE + "/";
@@ -210,7 +211,7 @@ int OnInit()
    extra_cases=","+AZMigrationCases();
 #endif
 #ifdef AZ03_BROKER_SESSIONS_SUITE
-   extra_cases=","+AZBrokerSessionsCases();
+   extra_cases=","+AZBrokerSessionsCases()+","+AZBrokerSessionsDriverCases();
 #endif
 #ifdef AZ03_OBSERVE_SUITE
    extra_cases=","+AZObserveCases();

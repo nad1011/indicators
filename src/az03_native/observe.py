@@ -148,7 +148,17 @@ _DIGITS = re.compile(r"[0-9]+\Z")
 # never from the observation bundle, review, caller flag, or environment.
 # key_id -> (reviewer identity, raw 32-byte Ed25519 public key).
 # No reviewer key has been independently provisioned for this workspace yet.
+# The production pin stays EMPTY until the trusted review-key
+# provisioning ceremony in docs/az03-mql5-ea.md is completed; do NOT
+# pin any fixture/test key here, in particular never fixture-key-1.
 TRUSTED_REVIEW_KEYS = MappingProxyType({})
+# ROUND6 Stage 3 review policy: a final review older than this many
+# days FAILS (it is not merely flagged pending -- a stale approval
+# over an unchanged closure must not linger indefinitely; the
+# reviewer must re-sign a fresh review). ``evaluate_review`` applies
+# it only when ``max_age_days`` is given; ``certify()`` supplies this
+# default, so the production certification path enforces it.
+REVIEW_MAX_AGE_DAYS = 90
 
 
 def _canonical(value):
@@ -460,7 +470,7 @@ def _complete_days(records, interval):
         # Recovery can load a gap persisted before a crash and append its
         # resumed start later. The entire outage remains uncovered, including
         # any day edge inside the normal heartbeat tolerance.
-        for following in records[index + 1:]:
+        for following in records[index + 1 :]:
             if following["kind"] in ("start", "heartbeat", "stop"):
                 gap_to = following["server_epoch"]
                 break
@@ -529,10 +539,17 @@ def evaluate_observe(root, expected):
             r for r in setups if (r["server_epoch"] // DAY_SECONDS) in complete_set
         ]
         details = {
-            "identity": {key: manifest[key] for key in (
-                "binding", "build_hash", "config_id", "config_version",
-                "reference_hash", "migration",
-            )},
+            "identity": {
+                key: manifest[key]
+                for key in (
+                    "binding",
+                    "build_hash",
+                    "config_id",
+                    "config_version",
+                    "reference_hash",
+                    "migration",
+                )
+            },
             "record_count": len(records),
             "complete_days": [day * DAY_SECONDS for day in complete],
             "complete_day_count": len(complete),
@@ -709,10 +726,17 @@ def evaluate_migration(root, artifact, *, now=None, observe_root=None, expected_
         from az03_native.migration import _journal_records, verify_native_commit
 
         receipt = verify_native_commit(root, artifact, now=now)
-        details = {key: receipt[key] for key in (
-            "commit_sequence", "commit_generation", "owner_generation", "journal_sequence",
-            "state", "mode",
-        )}
+        details = {
+            key: receipt[key]
+            for key in (
+                "commit_sequence",
+                "commit_generation",
+                "owner_generation",
+                "journal_sequence",
+                "state",
+                "mode",
+            )
+        }
         details["current_receipt"] = receipt
         if observe_root is not None:
             expected_migration = _check_migration(expected_migration)
@@ -724,13 +748,25 @@ def evaluate_migration(root, artifact, *, now=None, observe_root=None, expected_
                 "archived receipt marker",
             )
             digest = _digest(raw)
-            if (_canonical(marker) != _canonical({"schema": 1, "sha256": digest})
-                    or digest != expected_migration["receipt_sha256"]):
+            if (
+                _canonical(marker) != _canonical({"schema": 1, "sha256": digest})
+                or digest != expected_migration["receipt_sha256"]
+            ):
                 raise ValueError("Observe archived migration receipt hash/marker mismatch")
             static = {
-                "schema", "state", "mode", "binding", "build_hash", "reference_sha256",
-                "artifact_hash", "source_home", "source_archive_sha256", "projection_sha256",
-                "checkpoint_sha256", "commit_sequence", "commit_generation",
+                "schema",
+                "state",
+                "mode",
+                "binding",
+                "build_hash",
+                "reference_sha256",
+                "artifact_hash",
+                "source_home",
+                "source_archive_sha256",
+                "projection_sha256",
+                "checkpoint_sha256",
+                "commit_sequence",
+                "commit_generation",
             }
             dynamic = {"owner_generation", "journal_sequence", "journal_payload_sha256"}
             if not isinstance(archived, dict) or set(archived) != static | dynamic:
@@ -743,15 +779,21 @@ def evaluate_migration(root, artifact, *, now=None, observe_root=None, expected_
             for key in ("owner_generation", "journal_sequence"):
                 if type(archived[key]) is not int or not 0 < archived[key] <= receipt[key]:
                     raise ValueError("archived migration generation/sequence invalid")
-            if (archived["owner_generation"] < archived["commit_generation"]
-                    or archived["journal_sequence"] < archived["commit_sequence"]):
+            if (
+                archived["owner_generation"] < archived["commit_generation"]
+                or archived["journal_sequence"] < archived["commit_sequence"]
+            ):
                 raise ValueError("archived migration precedes its original commit")
             historical = _journal_records(
-                (Path(root) / "journal.bin").read_bytes(), artifact["binding"],
+                (Path(root) / "journal.bin").read_bytes(),
+                artifact["binding"],
             )
             row = historical.get(archived["journal_sequence"])
-            if (row is None or row[0] != archived["owner_generation"]
-                    or row[1] != archived["journal_payload_sha256"]):
+            if (
+                row is None
+                or row[0] != archived["owner_generation"]
+                or row[1] != archived["journal_payload_sha256"]
+            ):
                 raise ValueError("archived migration receipt lacks retained journal binding")
             details.update(archived_receipt=archived, receipt_sha256=digest)
         return _result(
@@ -790,9 +832,16 @@ def evaluate_monitor(root, binding, *, now):
             "passed",
             [],
             {
-                "identity": {key: data.get(key) for key in (
-                    "binding", "build_hash", "reference_hash", "config_id", "config_version",
-                )},
+                "identity": {
+                    key: data.get(key)
+                    for key in (
+                        "binding",
+                        "build_hash",
+                        "reference_hash",
+                        "config_id",
+                        "config_version",
+                    )
+                },
                 "sequence": data.get("sequence"),
                 "owner_generation": data.get("owner_generation"),
                 "currency": (data.get("account") or {}).get("currency"),
@@ -803,7 +852,15 @@ def evaluate_monitor(root, binding, *, now):
         return _result("failed", [str(error)], {})
 
 
-def evaluate_review(review, expected_files, *, now=None, expected_identity_sha256=None):
+def evaluate_review(
+    review,
+    expected_files,
+    *,
+    now=None,
+    expected_identity_sha256=None,
+    max_age_days=None,
+    revoked_key_ids=(),
+):
     """Verify a final review against independently pinned Ed25519 trust.
 
     ``az03-final-review-v1`` signs the entire canonical JSON review except
@@ -829,13 +886,36 @@ def evaluate_review(review, expected_files, *, now=None, expected_identity_sha25
     target artifact) or a caller passing the retained hash explicitly
     gets target binding. A standalone ``evaluate_review`` call without
     it must not be relied on as target evidence on its own.
+
+    ROUND6 Stage 3 policy (fail, not pending): when ``max_age_days``
+    is given, a review whose date is more than that many days before
+    ``now`` (certification date) fails, even if its signature
+    verifies and the closure is unchanged -- the reviewer must
+    re-sign a fresh review. When ``revoked_key_ids`` names the
+    review's ``key_id``, the review fails even if the signature
+    verifies and the key is still pinned in this source copy: that
+    is the out-of-band revocation path for the window before a pin
+    removal is itself shipped in reviewed verifier source. Pin
+    removal remains the durable revocation: a key absent from
+    ``TRUSTED_REVIEW_KEYS`` fails at the pin check regardless of
+    any revocation list. A stale verifier copy that still contains
+    a removed pin is detectable only by the trust-record hash check
+    in ``az03_native.trust_record`` -- this function alone cannot
+    know that its own source copy is stale.
     """
     try:
         if not isinstance(review, dict):
             raise ValueError("review must be an object")
         required = {
-            "schema", "reviewer", "date", "scope", "verdict", "source_hashes",
-            "signature_algorithm", "key_id", "signature",
+            "schema",
+            "reviewer",
+            "date",
+            "scope",
+            "verdict",
+            "source_hashes",
+            "signature_algorithm",
+            "key_id",
+            "signature",
         }
         if expected_identity_sha256 is not None:
             required.add("observation_identity_sha256")
@@ -858,6 +938,11 @@ def evaluate_review(review, expected_files, *, now=None, expected_identity_sha25
         today = (now or datetime.now(UTC)).date()
         if day.date() > today:
             raise ValueError("review date is in the future")
+        if max_age_days is not None:
+            if type(max_age_days) is not int or max_age_days < 0:
+                raise ValueError("review max age must be a nonnegative integer")
+            if (today - day.date()).days > max_age_days:
+                raise ValueError(f"review is older than the maximum age of {max_age_days} days")
         scope = review.get("scope")
         if isinstance(scope, str):
             scope_ok = bool(scope.strip())
@@ -885,6 +970,8 @@ def evaluate_review(review, expected_files, *, now=None, expected_identity_sha25
         key_id = review["key_id"]
         if not isinstance(key_id, str) or key_id not in TRUSTED_REVIEW_KEYS:
             raise ValueError("review signing key is not independently pinned")
+        if revoked_key_ids and key_id in revoked_key_ids:
+            raise ValueError("review signing key is revoked")
         reviewer, public_key = TRUSTED_REVIEW_KEYS[key_id]
         if review["reviewer"] != reviewer:
             raise ValueError("reviewer identity differs from pinned signing key")
@@ -895,21 +982,28 @@ def evaluate_review(review, expected_files, *, now=None, expected_identity_sha25
         except (ValueError, UnicodeError) as error:
             raise ValueError("review signature must be canonical base64") from error
         if len(signature) != 64 or not hmac.compare_digest(
-            base64.b64encode(signature).decode("ascii"), review["signature"],
+            base64.b64encode(signature).decode("ascii"),
+            review["signature"],
         ):
             raise ValueError("review signature must be a canonical 64-byte Ed25519 signature")
         signed = {key: value for key, value in review.items() if key != "signature"}
         try:
             Ed25519PublicKey.from_public_bytes(public_key).verify(
-                signature, b"az03-final-review-v1\n" + _canonical(signed),
+                signature,
+                b"az03-final-review-v1\n" + _canonical(signed),
             )
         except InvalidSignature as error:
             raise ValueError("review cryptographic signature verification failed") from error
         return _result(
             "passed",
             [],
-            {"reviewer": review["reviewer"], "date": date_text, "files_reviewed": len(hashes),
-             "key_id": key_id, "signature_algorithm": "ed25519"},
+            {
+                "reviewer": review["reviewer"],
+                "date": date_text,
+                "files_reviewed": len(hashes),
+                "key_id": key_id,
+                "signature_algorithm": "ed25519",
+            },
         )
     except (ValueError, TypeError, KeyError) as error:
         return _result("failed", [str(error)], {})
@@ -1001,9 +1095,7 @@ class ObserveProducer:
         producer = cls(root, manifest)
         producer._manifest_written = True
         producer._last = records[-1]
-        producer._setup_ids = {
-            r["setup_id"] for r in records if r["kind"] == "accepted_setup"
-        }
+        producer._setup_ids = {r["setup_id"] for r in records if r["kind"] == "accepted_setup"}
         last_kind = records[-1]["kind"]
         producer._session = (
             "closed" if last_kind == "stop" else "gap_pending" if last_kind == "gap" else "open"
@@ -1156,9 +1248,7 @@ class ObserveProducer:
             raise ValueError("observe resume server epoch moved backwards")
         if last["kind"] not in ("stop", "gap"):
             self.record_gap(last["server_epoch"], server_epoch, "restart_unclosed", clock)
-        return self._append(
-            "start", server_epoch, clock, {"restarted": True}, _resume_start=True
-        )
+        return self._append("start", server_epoch, clock, {"restarted": True}, _resume_start=True)
 
 
 def request_activation(certification, capability, *, now_server=None):

@@ -22,6 +22,24 @@ from pathlib import Path
 
 SCHEMA = "az03.migration.v1"
 BROKER_SCHEMA = "az03.migration.broker.v1"
+# Observe startup fence (ROUND6 Stage 4). apply-observe is an offline
+# script: it cannot query MT5, so it cannot itself prove an EA is
+# running. What it CAN enforce is ordering: no fencing without an
+# explicit, strict, fresh operator attestation that the bound EA is
+# already running in Observe under the separately reviewed startup
+# procedure. The attestation is an operator input in the same sense
+# as the broker envelope (a supplied file, never broker truth), and
+# it is checked before any fencing, staging, or config change.
+OBSERVE_STARTUP_SCHEMA = "az03-observe-startup-v1"
+OBSERVE_STARTUP_PROCEDURE_REF = (
+    "docs/az03-mql5-ea.md: Observe startup self-attach procedure"
+)
+OBSERVE_STARTUP_KINDS = ("fresh_install_self_attach", "running_ea_migration")
+# An attestation older than this is ambiguous (the EA may have
+# stopped since it was written) and refuses; the operator re-checks
+# the running EA and writes a fresh attestation instead of reusing
+# a stale one. A future-dated attestation refuses for the same reason.
+OBSERVE_STARTUP_MAX_AGE = timedelta(hours=1)
 PROJECTION_VERSION = "az03-migration-projection-v1"
 REFERENCE_SHA256 = "84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a"
 MAX_BYTES = 64 * 1024 * 1024
@@ -704,17 +722,113 @@ def native_cutover_guard(home, binding, *, staged_root=None, artifact=None):
         yield root
 
 
-def apply_observe(home, artifact, broker, *, now=None):
-    """Crash-resumable local fencing. Native import remains a separate action."""
-    from az03_mt5.ownership import ownership_guard, read_owner
-    from az03_mt5.state import ProcessLock
+def _validate_observe_startup(startup, binding, *, now=None):
+    """Strict Observe startup attestation gate for apply_observe.
 
-    home = _path(home)
-    ok, errors = verify_migration(artifact, broker, now=now)
+    Refuses (fail closed) on: no attestation; a non-object or
+    strict-field violation (any unknown/missing field); a wrong
+    schema, mode, or procedure reference; ``observe_running`` that
+    is not exactly ``True`` (a truthy value is not an attestation);
+    an unrecognised startup kind (the kind must name, explicitly,
+    either a fresh-install self-attach or an already-running EA
+    migration -- anything else, including a missing kind, is
+    ambiguous and refuses); a binding that differs from the
+    artifact binding; or a confirmation timestamp that is future
+    or older than ``OBSERVE_STARTUP_MAX_AGE``. The fence is checked
+    before any fencing or staging, so a refusal leaves the legacy
+    home unfenced and unchanged.
+
+    This gate does NOT prove MT5 liveness: an offline script cannot.
+    It proves only that the operator supplied a fresh, binding-bound
+    attestation naming the reviewed startup procedure. A fabricated
+    attestation is possible for a dishonest operator, exactly as a
+    fabricated broker envelope is; the broker-envelope and native
+    import/commit gates still apply, and the attestation file itself
+    must be retained with the migration evidence for review.
+    """
+    procedure = OBSERVE_STARTUP_PROCEDURE_REF
+    prefix = (
+        "observe startup refused: no running Observe EA is established; "
+        "stop before apply-observe, complete the Observe startup "
+        f"self-attach procedure in {procedure}, and supply a fresh "
+        "--observe-startup attestation for the bound EA"
+    )
+    if startup is None:
+        raise ValueError(prefix)
+    if not isinstance(startup, dict):
+        raise ValueError(prefix + ": attestation must be an object")
+    if set(startup) != {
+        "schema",
+        "binding",
+        "mode",
+        "observe_running",
+        "startup_kind",
+        "confirmed_utc",
+        "procedure_ref",
+    }:
+        raise ValueError(prefix + ": attestation has missing or unknown fields")
+    if startup["schema"] != OBSERVE_STARTUP_SCHEMA:
+        raise ValueError(prefix + ": unsupported attestation schema")
+    if startup["procedure_ref"] != OBSERVE_STARTUP_PROCEDURE_REF:
+        raise ValueError(prefix + ": attestation does not name the reviewed startup procedure")
+    if startup["mode"] != "Observe":
+        raise ValueError(prefix + ": attestation mode is not Observe")
+    if startup["observe_running"] is not True:
+        raise ValueError(prefix + ": attestation does not state the Observe EA is running")
+    if startup["startup_kind"] not in OBSERVE_STARTUP_KINDS:
+        raise ValueError(
+            prefix
+            + ": startup kind must be fresh_install_self_attach or "
+            "running_ea_migration; an ambiguous kind refuses"
+        )
+    try:
+        attested = _binding(startup["binding"])
+    except ValueError as error:
+        raise ValueError(prefix + ": attestation binding invalid") from error
+    try:
+        expected = _binding(binding)
+    except ValueError as error:
+        raise ValueError(prefix + ": artifact binding invalid") from error
+    if attested != expected:
+        raise ValueError(prefix + ": attestation binding differs from artifact binding")
+    try:
+        confirmed = _utc(startup["confirmed_utc"])
+    except ValueError as error:
+        raise ValueError(prefix + ": attestation confirmation timestamp invalid") from error
+    effective_now = now or datetime.now(UTC)
+    if confirmed > effective_now:
+        raise ValueError(prefix + ": attestation confirmation is in the future")
+    if effective_now - confirmed > OBSERVE_STARTUP_MAX_AGE:
+        raise ValueError(
+            prefix + ": attestation confirmation is stale; re-check the running "
+            "Observe EA and write a fresh attestation"
+        )
+    return attested
+
+
+def apply_observe(home, artifact, broker, *, now=None, observe_startup=None):
+    """Crash-resumable local fencing. Native import remains a separate action.
+
+    ``observe_startup`` is the strict startup attestation validated by
+    ``_validate_observe_startup`` (see that function and the
+    "Observe startup self-attach procedure" in docs/az03-mql5-ea.md).
+    It is required on every call, including an idempotent resume
+    after an interrupted fence: a call without a fresh attestation
+    refuses before any file is fenced, staged, or changed, and
+    before the az03_mt5 ownership/state imports are even loaded,
+    so a startup refusal never depends on that import chain.
+    """
+    effective_now = now or datetime.now(UTC)
+    artifact_binding = artifact.get("binding") if isinstance(artifact, dict) else None
+    _validate_observe_startup(observe_startup, artifact_binding, now=effective_now)
+    ok, errors = verify_migration(artifact, broker, now=effective_now)
     if not ok:
         raise ValueError("; ".join(errors))
+    home = _path(home)
     if str(home) != artifact["source_home"]:
         raise ValueError("canonical source home differs")
+    from az03_mt5.ownership import ownership_guard, read_owner
+    from az03_mt5.state import ProcessLock
     with (
         ProcessLock(home / "bot.lock"),
         native_cutover_guard(home, artifact["binding"], artifact=artifact) as staged_root,
@@ -722,7 +836,7 @@ def apply_observe(home, artifact, broker, *, now=None):
     ):
         # Recheck inside every exclusion. Source equality applies to raw bytes,
         # including whitespace; no semantic-equivalence shortcut.
-        ok, errors = verify_migration(artifact, broker, now=now)
+        ok, errors = verify_migration(artifact, broker, now=effective_now)
         if not ok:
             raise ValueError("; ".join(errors))
         backup = home / "migration-backups" / artifact["hash"]

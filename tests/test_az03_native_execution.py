@@ -211,3 +211,202 @@ def test_protection_conflict_wire_requires_expected_and_observed_proof():
     for invalid in ("", "a" * 63, "g" * 64, "a" * 64 + "\n"):
         with pytest.raises(ValueError):
             validate_record({**record, "snapshot_digest": invalid}, "intent")
+
+
+# ---------------------------------------------------------------------------
+# ROUND6 Stage 5 (O1 regression, TEST FIXTURE only)
+#
+# The native executor/journal/commit logic has no Python mirror in
+# src/az03_native (execution stays native-only; this file's other tests
+# cover wire/contracts only). The two tests below therefore do two things
+# that are runnable on Linux without MT5:
+#  1. pin the native source ordering that makes the behaviour correct
+#     (receipt before TP loop, commit before send, poison on failed
+#     write, exact-target management guard, controller phase gate);
+#  2. run a small abstract model that follows exactly those orderings
+#     through the failure scenario, so the assertions themselves are
+#     executed here. The native case
+#     AZExecutionTPCorrectionJournalFailureCases (ExecutionCases.mqh)
+#     is the authoritative test and is labelled NOT RUN on Linux.
+# Nothing here is real broker evidence and no fixture value is a trade.
+# ---------------------------------------------------------------------------
+
+
+class _O1Error(Exception):
+    pass
+
+
+class _O1Journal:
+    """Journal with the native commit/poison semantics, in miniature.
+
+    A commit is three writes (header, payload, commit marker). A refused
+    write poisons the journal and leaves durable state untouched, exactly
+    as CAZJournal::Commit does (Journal.mqh): on failure it sets the
+    poison flag, closes the session and returns journal_write, and the
+    cursor advances only after both flushes succeed.
+    """
+
+    def __init__(self, sequence=1, intents=(), position_target=None):
+        self.sequence = sequence
+        self.intents = list(intents)
+        self.position_target = position_target
+        self.poisoned = False
+        self.write_count = 0
+        self.fail_at = None
+
+    def commit(self, intents, position_target):
+        if self.poisoned:
+            raise _O1Error("journal_unavailable")
+        for _ in range(3):
+            self.write_count += 1
+            if self.fail_at is not None and self.write_count == self.fail_at:
+                self.fail_at = None
+                self.poisoned = True
+                raise _O1Error("journal_write")
+        self.sequence += 1
+        self.intents = list(intents)
+        self.position_target = position_target
+
+
+class _O1Executor:
+    """Abstract mirror of CAZExecutor::ReconcileOne/SubmitAmend ordering.
+
+    Reconcile: durable reconciliation commit first; only then the
+    volatile receipt advances (m_reconciliation_sequence++); only then
+    the TP-correction loop runs SubmitAmend, which commits the
+    tp_correction intent before any send. Management is blocked while
+    the durable state target differs from the live broker target.
+    """
+
+    PLAN_TARGET = 1112.5
+    ACTUAL_TARGET = 1112.60
+
+    def __init__(self, journal, live_target):
+        self.journal = journal
+        self.live_target = live_target
+        self.receipt = 0
+        self.reconciled_digest = None
+        self.sends = 0
+        self.reconciled = False
+
+    def management_blocked(self):
+        return self.journal.position_target != self.live_target
+
+    def reconcile(self):
+        if not self.reconciled:
+            self.journal.commit([("entry", "filled")], self.ACTUAL_TARGET)
+            self.reconciled = True
+        # Volatile receipt: deliberately before the TP-correction work
+        # below, and never moved to the end (late-readiness recovery).
+        self.receipt += 1
+        self.reconciled_digest = "sample-digest"
+        if self.journal.position_target != self.live_target:
+            self._submit_tp_correction()
+        else:
+            self._resolve_correction()
+        return True
+
+    def _submit_tp_correction(self):
+        intents = self.journal.intents + [("tp_correction", "unknown")]
+        self.journal.commit(intents, self.journal.position_target)
+        # Commit-before-send: the send is only reached after the commit.
+        self.sends += 1
+        self.live_target = self.ACTUAL_TARGET
+
+    def _resolve_correction(self):
+        intents = [
+            (action, "filled" if action == "tp_correction" else status)
+            for action, status in self.journal.intents
+        ]
+        if intents != self.journal.intents:
+            self.journal.commit(intents, self.journal.position_target)
+
+
+def test_o1_native_source_ordering_pins_receipt_commit_and_guards():
+    execution = (ROOT / "mt5/Include/AZ03/Execution.mqh").read_text()
+    journal = (ROOT / "mt5/Include/AZ03/Journal.mqh").read_text()
+    management = (ROOT / "mt5/Include/AZ03/Management.mqh").read_text()
+    controller = (ROOT / "mt5/Include/AZ03/Controller.mqh").read_text()
+    # Receipt advances before the TP-correction loop, not after it.
+    assert execution.index("m_reconciliation_sequence++;") < execution.index(
+        "return SubmitAmend(i,m_state.value.positions[i].current_stop,"
+        "m_state.value.positions[i].target,true,error);"
+    )
+    # SubmitAmend commits the correction intent before it sends.
+    amend = execution[execution.index("bool SubmitAmend(") :]
+    amend = amend[: amend.index("public:")]
+    assert amend.index("if(!Commit(next,error)) return false;") < amend.index(
+        "m_broker.Send(request,result,error);"
+    )
+    # Journal: failed append poisons and reports journal_write; the
+    # sequence cursor moves only after the commit marker write.
+    commit = journal[journal.index("bool Commit(const AZState &state") :]
+    commit = commit[: commit.index("bool CommitFeed")]
+    assert "journal_write" in commit and "m_poisoned=true" in commit
+    assert commit.index("m_file.Write(commit)") < commit.index("m_sequence=next;")
+    # Management blocks unless the live target is exactly the state target.
+    assert "live.target!=p.target" in management
+    # The controller bot phase needs a fresh receipt AND refreshed
+    # readiness AND EffectiveLive; the receipt alone never authorises it.
+    assert "if(phase_receipt && ready && EffectiveLive()" in controller
+
+
+def test_o1_tp_correction_journal_failure_after_receipt():
+    # TEST FIXTURE: slippage fill, plan TP 1112.5, actual-fill TP 1112.60.
+    journal = _O1Journal(sequence=3, intents=[("entry", "prepared")])
+    executor = _O1Executor(journal, live_target=1112.5)
+    # Entry send already happened in the fixture; only the correction
+    # send is at stake below.
+    executor.sends = 1
+    journal.write_count = 0
+    journal.fail_at = 4  # reconciliation commit writes 1-3, TP header 4
+    prior_journal = journal.sequence
+    with pytest.raises(_O1Error) as failed:
+        executor.reconcile()
+    assert str(failed.value) == "journal_write"
+    # (1) Receipt is durable and identifiable despite the failure.
+    assert executor.receipt == 1
+    assert executor.reconciled_digest == "sample-digest"
+    # (2) The failure is surfaced, not swallowed: no correction send,
+    # no tp_correction intent persisted, correction not applied.
+    assert executor.sends == 1
+    assert journal.intents == [("entry", "filled")]
+    assert journal.position_target == 1112.60
+    assert executor.live_target == 1112.5
+    assert journal.sequence == prior_journal + 1
+    # (3) Management's exact-target guard blocks on the divergence.
+    assert executor.management_blocked()
+    # (4) Retry through the poisoned journal cannot send or duplicate.
+    with pytest.raises(_O1Error) as retry:
+        executor.reconcile()
+    assert str(retry.value) == "journal_unavailable"
+    assert executor.sends == 1
+    assert journal.sequence == prior_journal + 1
+    assert journal.intents == [("entry", "filled")]
+    # (5) Recovery is a fresh Load session only: it completes the
+    # correction exactly once and resolves it, without duplication.
+    recovered = _O1Journal(
+        sequence=journal.sequence,
+        intents=list(journal.intents),
+        position_target=journal.position_target,
+    )
+    restarted = _O1Executor(recovered, live_target=1112.5)
+    restarted.sends = executor.sends
+    restarted.reconciled = True
+    assert restarted.reconcile() is True
+    assert restarted.sends == 2
+    assert restarted.reconcile() is True
+    assert recovered.intents == [("entry", "filled"), ("tp_correction", "filled")]
+    assert restarted.live_target == 1112.60
+    assert not restarted.management_blocked()
+
+
+def test_o1_native_case_count_matches_suites_json():
+    cases = (ROOT / "mt5/Tests/AZ03/ExecutionCases.mqh").read_text()
+    function = cases[cases.index("void AZExecutionTPCorrectionJournalFailureCases()") :]
+    function = function[: function.index("string AZExecutionCases()")]
+    added = function.count("AZAssert(")
+    assert added == 17
+    suites = json.loads((ROOT / "mt5/Tests/AZ03/suites.json").read_text())
+    assert suites["execution"]["case_count"] == 197 + added
+    assert sum(entry["case_count"] for entry in suites.values()) == 3021 + added

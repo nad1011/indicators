@@ -1,6 +1,10 @@
 """Offline inspect/prepare/apply-observe/finalize-observe. No Live command.
 
-Envelopes are supplied files, never account queries. Apply stages through
+Envelopes are supplied files, never account queries. Apply-observe
+additionally requires a fresh --observe-startup attestation that the
+bound EA is already running in Observe under the reviewed startup
+procedure in docs/az03-mql5-ea.md; without it, apply-observe refuses
+before fencing anything. Apply stages through
 the shared cross-home guard and fences Python; finalize-observe only
 mirrors an operator-confirmed MT5 Panel commit receipt and stays fail
 closed without journal-bound native proof. No command creates a receipt
@@ -35,11 +39,16 @@ def main(argv=None):
     parser.add_argument("--output")
     parser.add_argument("--artifact")
     parser.add_argument("--broker")
+    parser.add_argument("--observe-startup")
     parser.add_argument("--receipt-root")
     args = parser.parse_args(argv)
     required = {
         "prepare": ("reference", "output"),
         "inspect": ("artifact",),
+        # --observe-startup is deliberately NOT an argparse-required
+        # option: a missing attestation must refuse with the full
+        # startup-procedure message from _validate_observe_startup
+        # (exit 1, "refused: ..."), not a terse argparse usage error.
         "apply-observe": ("artifact", "broker"),
         "finalize-observe": ("receipt_root",),
     }
@@ -77,7 +86,12 @@ def main(argv=None):
         else:
             artifact = _document(_bytes(args.artifact))
             broker = _document(_bytes(args.broker))
-            handoff = apply_observe(args.home, artifact, broker)
+            startup = (
+                _document(_bytes(args.observe_startup))
+                if args.observe_startup
+                else None
+            )
+            handoff = apply_observe(args.home, artifact, broker, observe_startup=startup)
             print(f"staged handoff hash={handoff['artifact_hash']}; Live stays DISABLED")
     except (ValueError, OSError, RuntimeError) as exc:
         print("refused: " + str(exc))
