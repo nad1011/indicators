@@ -1,0 +1,13 @@
+{
+  "kind": "portable_handoff_document_hashes_not_native_provenance",
+  "files": {
+    "progress.md": "6682b00c58de2a0eaeac8e777f98059bdb8b9a469c97b0ad0b27ce832f281c71",
+    "README.md": "f303e4969221fdf091022d4509f87f112aec15f070a0aa9186235d7c8de01c24",
+    "task-1-design-review.md": "4124a94b6850c8ae0e7ba9e4edb02f48c4b4b276c041c75e06e2a600939c339a",
+    "task-1-fix-1-review.md": "dd0c6bb0af3335df3a380bda7578f57d9d415c174fe50d95da7fbafd6e9b7924",
+    "task-1-report.md": "e43a977c218506f3e291023010ac1f6395195506585107d64d9bafc4970cfdb0",
+    "task-2-native-summary.json": "0340b75d38537db5dbab726063f10b6fbd0faf34c34921963cddcf4c43e23af8",
+    "task-2-report.md": "c5b7b4dec54b43d804395082ed76749a141084af7c0426f3044429f827626b69",
+    "task-2-review.md": "33420ca74b4b747f366b9819e6f15a010533328d389cd1ee81900b3d815dfa79"
+  }
+}
