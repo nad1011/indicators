@@ -28,7 +28,7 @@ class CAZCPFakeSource : public IAZClockObservationSource
 {
 public:
    string fake_symbol;
-   long q_server[128]; long q_uptime[128]; double q_bid[128]; double q_ask[128]; int q_count; int q_index; long last_uptime;
+   long q_server[400]; long q_uptime[400]; double q_bid[400]; double q_ask[400]; int q_count; int q_index; long last_uptime;
    AZClockProcessMarker marker; bool marker_set;
    CAZCPFakeSource() { fake_symbol="NAS100"; q_count=0; q_index=0; last_uptime=0; marker_set=false; }
    void AddQuote(const long server,const long uptime) { q_server[q_count]=server; q_uptime[q_count]=uptime; q_bid[q_count]=1.0; q_ask[q_count]=1.1; q_count++; }
@@ -108,6 +108,31 @@ void AZCPLineages(AZClockLineage &lineages[],const AZClockLeasePolicy &policy,co
    lineages[0].coverage.binding=b; lineages[0].proof_head.binding=b; lineages[0].transition_digest="";
 }
 string AZCPHome(const string sub) { return "AZ03-Test/"+AZ03_RUN_NONCE+"/clockprod-"+sub+"/"; }
+// ROUND16 P1 helpers (no asserts inside). AZPathPadAbsolute builds an
+// absolute home of exactly `total` UTF16 units ("C:\" + padding +
+// trailing separator). AZPathPadRelative grows a pad segment under a
+// tester root until the RESOLVED home is exactly `target` units, so
+// the 258/259 boundary cases are exact on any machine regardless of
+// its Common path length.
+string AZPathPadAbsolute(const int total)
+{
+   string home="C:\\";
+   for(int i=0;i<total-4;i++) home+="x";
+   return home+"\\";
+}
+string AZPathPadRelative(const string root,const int target,string &resolved)
+{
+   string segment="p"; string home=root+segment+"/"; resolved="";
+   AZError e;
+   if(!AZOperatingResolvedProofHome(home,resolved,e)) return home;
+   int guard=0;
+   while(StringLen(resolved)<target && guard++<10000)
+   {
+      segment+="x"; home=root+segment+"/";
+      if(!AZOperatingResolvedProofHome(home,resolved,e)) break;
+   }
+   return home;
+}
 void AZCPMakeDirs(const string home)
 {
    FolderCreate(home,FILE_COMMON); FolderCreate(home+"clock-proof",FILE_COMMON); FolderCreate(home+"clock-proof/artifacts",FILE_COMMON);
@@ -524,6 +549,199 @@ string AZClockProducerCases()
    CAZClockReplayCursor cursor_big;
    int big_ready=cursor_big.ResetAndVerify(head_big2,store_big,lineages,error);
    AZAssert(big_setup && big_commit && big_ready==AZ_CLOCK_REPLAY_ERROR,"clockprod_coalesce_1024_raw_refs_no_nesting");
+   // ---- ROUND16 P1: canonical artifact publication path bound.
+   // NOT RUN on Linux: this machine has no MT5/MetaEditor, so every
+   // assertion below is WINDOWS-PENDING. Resolved bound is 258 UTF16
+   // units; a 258-unit longest destination accepts, 259 refuses.
+   string pb_abs_ok=AZPathPadAbsolute(172);
+   string pb_abs_bad=AZPathPadAbsolute(173);
+   AZAssert(AZOperatingProofPathCapacity(pb_abs_ok,error) && StringLen(pb_abs_ok)==172,"path_bound_absolute_258_accepted");
+   AZAssert(!AZOperatingProofPathCapacity(pb_abs_bad,error) && StringLen(pb_abs_bad)==173,"path_bound_absolute_259_refused");
+   ushort pb_pair[2]; pb_pair[0]=0xD83D; pb_pair[1]=0xDE00; string pb_astral=ShortArrayToString(pb_pair);
+   string pb_uni_ok="C:\\"; for(int pb_ui=0;pb_ui<166;pb_ui++) pb_uni_ok+="a"; pb_uni_ok+=pb_astral+"\\";
+   string pb_uni_bad="C:\\"; for(int pb_uj=0;pb_uj<167;pb_uj++) pb_uni_bad+="a"; pb_uni_bad+=pb_astral+"\\";
+   AZAssert(StringLen(pb_astral)==2 && StringLen(pb_uni_ok)==172 && AZOperatingProofPathCapacity(pb_uni_ok,error),"path_bound_unicode_258_accepted");
+   AZAssert(StringLen(pb_uni_bad)==173 && !AZOperatingProofPathCapacity(pb_uni_bad,error),"path_bound_unicode_259_refused");
+   string pb_rel_ok_resolved=""; string pb_rel_ok=AZPathPadRelative("AZ03-Test/"+AZ03_RUN_NONCE+"/",172,pb_rel_ok_resolved);
+   string pb_rel_bad_resolved=""; string pb_rel_bad=AZPathPadRelative("AZ03-Test/"+AZ03_RUN_NONCE+"/",173,pb_rel_bad_resolved);
+   CAZFileProofStore pb_store_ok; CAZFileProofStore pb_store_bad;
+   AZAssert(StringLen(pb_rel_ok_resolved)==172 && pb_store_ok.Configure(pb_rel_ok,error),"path_bound_relative_258_accepted");
+   AZAssert(StringLen(pb_rel_bad_resolved)==173 && !pb_store_bad.Configure(pb_rel_bad,error),"path_bound_relative_259_refused");
+   CAZFileProofStore pb_store_trav; CAZFileProofStore pb_store_root;
+   AZAssert(!pb_store_trav.Configure("AZ03-Test/"+AZ03_RUN_NONCE+"/../escape/",error),"path_bound_relative_traversal_refused");
+   AZAssert(!pb_store_root.Configure("\\AZ03-Test\\"+AZ03_RUN_NONCE+"\\",error),"path_bound_relative_rooted_refused");
+   // Failed reconfigure invalidates: a good store, then an overlimit
+   // reconfigure, must refuse all later use (no stale writable home).
+   CAZFileProofStore pb_store_re; string pb_re_home=AZCPHome("pathbound-re");
+   uchar pb_body[]; int pb_n=StringToCharArray("pathbound-body",pb_body,0,WHOLE_ARRAY,CP_UTF8)-1; if(pb_n<0) pb_n=0; ArrayResize(pb_body,pb_n);
+   string pb_sha=""; AZBinaryDigest(pb_body,pb_sha);
+   bool pb_re_good=pb_store_re.Configure(pb_re_home,error);
+   bool pb_re_bad=pb_store_re.Configure(pb_rel_bad,error);
+   uchar pb_probe[]; bool pb_re_put=pb_store_re.PutArtifact(pb_body,pb_sha,error); bool pb_re_read=pb_store_re.ReadArtifact(pb_sha,pb_probe,error);
+   AZAssert(pb_re_good && !pb_re_bad && !pb_re_put && !pb_re_read,"path_bound_store_failed_reconfigure_invalidates");
+   // Failed writer reconfigure invalidates the writer as well, and a
+   // writer Configure itself refuses a relative overlimit home.
+   CAZFileProofStore pb_wstore; CAZClockProofWriter pb_writer;
+   bool pb_w_good=pb_wstore.Configure(pb_re_home,error) && pb_writer.Configure(pb_wstore,pb_re_home,binding,error);
+   bool pb_w_bad=pb_writer.Configure(pb_wstore,pb_rel_bad,error);
+   AZClockLineage pb_lineages[]; AZCPLineages(pb_lineages,policy,map);
+   bool pb_w_begin=pb_writer.Begin(pb_lineages,error);
+   AZAssert(pb_w_good && !pb_w_bad && !pb_w_begin,"path_bound_writer_failed_reconfigure_invalidates");
+   CAZFileProofStore pb_wstore2; CAZClockProofWriter pb_writer2;
+   bool pb_w2_store=pb_wstore2.Configure(pb_rel_bad,error);
+   bool pb_w2_writer=pb_w2_store && pb_writer2.Configure(pb_wstore2,pb_rel_bad,binding,error);
+   AZAssert(!pb_w2_store && !pb_w2_writer,"path_bound_writer_relative_overlimit_refused");
+   // Canonical publication on a short home: the full 64-hex name
+   // exists, the 63-hex truncation does not, read-back matches.
+   CAZFileProofStore pb_store_c; string pb_c_home=AZCPHome("pathbound-canon");
+   string pb_trunc=StringSubstr(pb_sha,0,63);
+   bool pb_c_conf=pb_store_c.Configure(pb_c_home,error);
+   bool pb_c_put=pb_c_conf && pb_store_c.PutArtifact(pb_body,pb_sha,error);
+   uchar pb_back[]; bool pb_c_read=pb_c_put && pb_store_c.ReadArtifact(pb_sha,pb_back,error);
+   bool pb_c_equal=pb_c_read && ArraySize(pb_back)==ArraySize(pb_body);
+   for(int pb_ci=0;pb_ci<ArraySize(pb_body) && pb_c_equal;pb_ci++) if(pb_back[pb_ci]!=pb_body[pb_ci]) pb_c_equal=false;
+   AZAssert(pb_c_put && pb_c_equal && FileIsExist(pb_c_home+"clock-proof/artifacts/"+pb_sha,FILE_COMMON) && !FileIsExist(pb_c_home+"clock-proof/artifacts/"+pb_trunc,FILE_COMMON),"path_bound_canonical_publication_verified");
+   // Truncated names refuse: 63-hex artifact and 70-char batch.
+   string pb_batch_full="v2-"+pb_sha+".bin";
+   string pb_batch_short=StringSubstr(pb_batch_full,0,70);
+   bool pb_trunc_put=pb_store_c.PutArtifact(pb_body,pb_trunc,error);
+   bool pb_short_batch=pb_store_c.PutBatch(pb_body,pb_batch_short,error);
+   AZAssert(!pb_trunc_put && !pb_short_batch,"path_bound_truncated_names_refused");
+   // Foreign bytes planted under a full name refuse publication.
+   string pb_foreign_home=AZCPHome("pathbound-foreign"); CAZFileProofStore pb_store_f;
+   bool pb_f_conf=pb_store_f.Configure(pb_foreign_home,error);
+   FolderCreate(pb_foreign_home+"clock-proof",FILE_COMMON); FolderCreate(pb_foreign_home+"clock-proof/artifacts",FILE_COMMON);
+   int pb_fh=FileOpen(pb_foreign_home+"clock-proof/artifacts/"+pb_sha,FILE_COMMON|FILE_BIN|FILE_WRITE);
+   bool pb_planted=false;
+   if(pb_fh!=INVALID_HANDLE) { uchar pb_foreign[]; int pb_fn=StringToCharArray("foreign-bytes",pb_foreign,0,WHOLE_ARRAY,CP_UTF8)-1; if(pb_fn<0) pb_fn=0; ArrayResize(pb_foreign,pb_fn); pb_planted=FileWriteArray(pb_fh,pb_foreign,0,ArraySize(pb_foreign))==ArraySize(pb_foreign); FileClose(pb_fh); }
+   bool pb_f_put=pb_f_conf && pb_planted && pb_store_f.PutArtifact(pb_body,pb_sha,error);
+   AZAssert(pb_f_conf && pb_planted && !pb_f_put,"path_bound_existing_artifact_mismatch_refused");
+   // ---- ROUND16 P2: the 256-step coalesce publishes its COMMITTED
+   // digest, not a post-commit rebuild. NOT RUN on Linux.
+   // The fake source holds 400 scripted quotes: pair (4) + seed (1)
+   // + 256 steps + 1 post-seal step = 262. Pair replies, lease
+   // fields, and step cadence mirror the main producer flow above:
+   // seed (1700010805000,13500), steps (1700010806000+k*1000,
+   // 14500+k*1000), each step 2000 ms inside the quote-agreement
+   // bound and inside the 600 s lease window. Pair (7 records) +
+   // seed (1) + 255 quote/step batches (510) + the 256th step's
+   // three-record batch (3) gives head last_sequence 521, with the
+   // coalesce record at sequence 521.
+   string c2_home=AZCPHome("coalesce256"); AZCPMakeDirs(c2_home);
+   CAZFileProofStore c2_store; CAZClockProofWriter c2_writer;
+   AZClockLeasePolicy c2_policy; AZCPPolicy(c2_policy);
+   AZClockMap c2_map; AZCPMap(c2_map,1700012000);
+   AZClockChallenge c2_challenge; AZCPChallenge(c2_challenge);
+   bool c2_setup=c2_store.Configure(c2_home,error) && c2_writer.Configure(c2_store,c2_home,binding,error);
+   AZClockLineage c2_lineages[]; AZCPLineages(c2_lineages,c2_policy,c2_map);
+   bool c2_begin=c2_setup && c2_writer.Begin(c2_lineages,error);
+   CAZCPFakeSource c2_source; CAZCPFakeTransport c2_cf,c2_go;
+   c2_source.AddQuote(1700010799900,9950); c2_source.AddQuote(1700010800100,10150);
+   c2_source.AddQuote(1700010800900,10950); c2_source.AddQuote(1700010802450,12500);
+   c2_cf.AddReply(200,"Date: Tue, 14 Nov 2023 22:13:20 GMT\r\n","trace-body",10000,10100,false);
+   c2_go.AddReply(204,"Date: Tue, 14 Nov 2023 22:13:21 GMT\r\n","",11000,11100,false);
+   CAZClockProducer c2_producer;
+   bool c2_config=c2_begin && c2_producer.Configure(binding,c2_policy,c2_map,"svc-test",c2_challenge,c2_writer,GetPointer(c2_source),GetPointer(c2_cf),GetPointer(c2_go),error);
+   int c2_stage=0; bool c2_pair1=c2_config && c2_producer.PairStep(false,c2_stage,error);
+   bool c2_pair2=c2_pair1 && c2_producer.PairStep(false,c2_stage,error);
+   AZClockLease c2_lease; bool c2_have_lease=c2_pair2 && c2_producer.Lease(c2_lease);
+   c2_source.AddQuote(1700010805000,13500);
+   for(int c2_k=0;c2_k<256;c2_k++) c2_source.AddQuote(1700010806000+c2_k*1000,14500+c2_k*1000);
+   bool c2_stepped=false; bool c2_seed=c2_have_lease && c2_producer.PollFromSource(c2_stepped,error);
+   bool c2_all_steps=c2_seed;
+   for(int c2_k=0;c2_k<256;c2_k++) { bool c2_ok=c2_producer.PollFromSource(c2_stepped,error); c2_all_steps=c2_all_steps && c2_ok; }
+   AZClockProofHead c2_head; bool c2_head_ok=c2_all_steps && c2_producer.Head(c2_head);
+   AZClockCoverage c2_cov; bool c2_cov_ok=c2_head_ok && c2_producer.Coverage(c2_cov,error);
+   AZAssert(c2_cov_ok && ArraySize(c2_cov.rows)==1 && c2_cov.row_proof_records[0]==521 && c2_cov.proof_chain_digests[0]==c2_head.last_digest,
+      "clockprod_coalesce256_committed_digest_equals_view");
+   AZAssert(c2_head_ok && c2_head.last_sequence==521,"clockprod_coalesce256_precommit_sequence_preserved");
+   CAZClockReplayCursor c2_cursor;
+   int c2_ready=c2_head_ok ? c2_cursor.ResetAndVerify(c2_head,c2_store,c2_lineages,error) : AZ_CLOCK_REPLAY_ERROR;
+   AZClockCoverage c2_verified; bool c2_ver_ok=c2_ready==AZ_CLOCK_REPLAY_READY && c2_cursor.VerifiedCoverage(c2_verified,error);
+   AZAssert(c2_ver_ok && AZClockCoverageEqual(c2_verified,c2_cov),"clockprod_coalesce256_replay_exact_equality");
+   // One more step starts a new group tail without disturbing the
+   // coalesce row: the view grows to two rows, the first still the
+   // coalesce row over exactly the 256 steps.
+   c2_source.AddQuote(1700011062000,270500);
+   bool c2_tail=c2_producer.PollFromSource(c2_stepped,error);
+   AZClockCoverage c2_cov2; bool c2_cov2_ok=c2_tail && c2_producer.Coverage(c2_cov2,error);
+   AZAssert(c2_cov2_ok && ArraySize(c2_cov2.rows)==2 && c2_cov2.rows[0].server_from==c2_cov.rows[0].server_from && c2_cov2.rows[0].server_until==c2_cov.rows[0].server_until,
+      "clockprod_coalesce256_post_seal_step_keeps_coalesce_row");
+   // ---- ROUND16 Section B: producer view restoration at restart.
+   // NOT RUN on Linux. The post-tail c2 stream (coalesce row plus one
+   // tail step) is restored from its verified retained head, in
+   // bounded slices, by a fresh producer under a fresh service
+   // instance. The fresh pair below reuses the c2 fixture shape
+   // shifted by exactly +300 s in both Dates and quote server times
+   // (all diffs identical), so the pair math is unchanged; the
+   // fixture challenge is reused only as a test value -- production
+   // challenge freshness comes from the EA Init challenge, which
+   // this fixture cannot prove, and is not asserted here.
+   AZClockProofHead c2_head2; bool c2_head2_ok=c2_producer.Head(c2_head2);
+   CAZClockReplayCursor rb_cursor;
+   int rb_first=rb_cursor.Advance(c2_head2,c2_store,c2_lineages,error);
+   int rb_calls=1; int rb_status=rb_first; int rb_guard=0;
+   while(rb_status==AZ_CLOCK_REPLAY_PENDING && rb_guard++<100000) { rb_status=rb_cursor.Advance(c2_head2,c2_store,c2_lineages,error); rb_calls++; }
+   AZClockCoverage rb_verified; bool rb_ver_ok=rb_status==AZ_CLOCK_REPLAY_READY && rb_cursor.VerifiedCoverage(rb_verified,error);
+   AZAssert(c2_head2_ok && rb_first==AZ_CLOCK_REPLAY_PENDING && rb_calls>10 && rb_ver_ok && AZClockCoverageEqual(rb_verified,c2_cov2),
+      "sectionB_restore_cursor_sliced_to_ready");
+   CAZClockProofWriter rb_writer;
+   bool rb_wconf=rb_writer.Configure(c2_store,c2_home,binding,error);
+   int rb_bfirst=rb_wconf ? rb_writer.BeginStep(c2_lineages,error) : AZ_CLOCK_REPLAY_ERROR;
+   int rb_bcalls=1; int rb_bstatus=rb_bfirst; int rb_bguard=0;
+   while(rb_bstatus==AZ_CLOCK_REPLAY_PENDING && rb_bguard++<100000) { rb_bstatus=rb_writer.BeginStep(c2_lineages,error); rb_bcalls++; }
+   AZClockProofHead rb_whead; bool rb_whead_ok=rb_bstatus==AZ_CLOCK_REPLAY_READY && rb_writer.Head(rb_whead);
+   AZAssert(rb_wconf && rb_bfirst==AZ_CLOCK_REPLAY_PENDING && rb_bcalls>10 && rb_whead_ok && rb_whead.last_digest==c2_head2.last_digest && rb_whead.last_sequence==c2_head2.last_sequence,
+      "sectionB_restore_writer_begin_step_sliced");
+   CAZCPFakeSource rb_source; CAZCPFakeTransport rb_cf,rb_go;
+   rb_source.AddQuote(1700011099900,9950); rb_source.AddQuote(1700011100100,10150);
+   rb_source.AddQuote(1700011100900,10950); rb_source.AddQuote(1700011102450,12500);
+   rb_source.AddQuote(1700011103000,13500); rb_source.AddQuote(1700011104000,14500);
+   rb_cf.AddReply(200,"Date: Tue, 14 Nov 2023 22:18:20 GMT\r\n","trace-body",10000,10100,false);
+   rb_go.AddReply(204,"Date: Tue, 14 Nov 2023 22:18:21 GMT\r\n","",11000,11100,false);
+   CAZClockProducer rb_producer;
+   bool rb_config=rb_producer.Configure(binding,c2_policy,c2_map,"svc-restart",c2_challenge,rb_writer,GetPointer(rb_source),GetPointer(rb_cf),GetPointer(rb_go),error);
+   bool rb_restored=rb_config && rb_producer.RestoreView(rb_verified,c2_head2,error);
+   AZClockCoverage rb_cov; bool rb_cov_ok=rb_restored && rb_producer.Coverage(rb_cov,error);
+   AZAssert(rb_cov_ok && AZClockCoverageEqual(rb_cov,c2_cov2) && !rb_producer.HasLease() && rb_producer.Gap(),
+      "sectionB_restore_view_preserved_no_lease");
+   // The pre-pair poll runs on a separate restored producer with its
+   // own single quote, so it cannot consume one of the main flow's
+   // pair quotes below.
+   CAZCPFakeSource rb_source_early; rb_source_early.AddQuote(1700011103000,13500);
+   CAZClockProducer rb_producer_early;
+   bool rb_config_early=rb_producer_early.Configure(binding,c2_policy,c2_map,"svc-restart",c2_challenge,rb_writer,GetPointer(rb_source_early),GetPointer(rb_cf),GetPointer(rb_go),error);
+   bool rb_restored_early=rb_config_early && rb_producer_early.RestoreView(rb_verified,c2_head2,error);
+   bool rb_stepped=false; bool rb_early_poll=rb_restored_early && rb_producer_early.PollFromSource(rb_stepped,error);
+   string rb_early_code=error.code;
+   AZAssert(rb_restored_early && !rb_early_poll && rb_early_code=="operating_lease_missing",
+      "sectionB_restore_poll_before_pair_refused");
+   int rb_stage=0; bool rb_pair1=rb_restored && rb_producer.PairStep(false,rb_stage,error);
+   bool rb_pair2=rb_pair1 && rb_producer.PairStep(false,rb_stage,error);
+   bool rb_seed=rb_pair2 && rb_producer.PollFromSource(rb_stepped,error);
+   AZClockCoverage rb_cov_seed; bool rb_cov_seed_ok=rb_seed && !rb_stepped && rb_producer.Coverage(rb_cov_seed,error);
+   AZAssert(rb_cov_seed_ok && AZClockCoverageEqual(rb_cov_seed,c2_cov2),
+      "sectionB_restore_fresh_pair_seed_no_backfill");
+   bool rb_step=rb_seed && rb_producer.PollFromSource(rb_stepped,error);
+   AZClockCoverage rb_cov_new; bool rb_cov_new_ok=rb_step && rb_stepped && rb_producer.Coverage(rb_cov_new,error);
+   bool rb_outage_ok=rb_cov_new_ok && ArraySize(rb_cov_new.rows)==ArraySize(c2_cov2.rows)+1;
+   if(rb_outage_ok) rb_outage_ok=rb_cov_new.rows[ArraySize(rb_cov_new.rows)-1].server_from>c2_cov2.rows[ArraySize(c2_cov2.rows)-1].server_until;
+   long rb_outage_second=c2_cov2.rows[ArraySize(c2_cov2.rows)-1].server_until;
+   for(int rb_i=0;rb_outage_ok && rb_i<ArraySize(rb_cov_new.rows);rb_i++)
+      if(rb_cov_new.rows[rb_i].server_from<=rb_outage_second && rb_outage_second<rb_cov_new.rows[rb_i].server_until) rb_outage_ok=false;
+   for(int rb_i=0;rb_outage_ok && rb_i<ArraySize(c2_cov2.rows);rb_i++)
+      if(rb_cov_new.rows[rb_i].server_from!=c2_cov2.rows[rb_i].server_from || rb_cov_new.rows[rb_i].server_until!=c2_cov2.rows[rb_i].server_until) rb_outage_ok=false;
+   AZAssert(rb_outage_ok,
+      "sectionB_restore_new_step_preserves_outage");
+   // A tampered coverage digest refuses restore and leaves the
+   // fresh producer's view empty.
+   CAZClockProducer rb_producer2;
+   bool rb_config2=rb_producer2.Configure(binding,c2_policy,c2_map,"svc-restart",c2_challenge,rb_writer,GetPointer(rb_source),GetPointer(rb_cf),GetPointer(rb_go),error);
+   AZClockCoverage rb_tampered=rb_verified; rb_tampered.digest="0000000000000000000000000000000000000000000000000000000000000000";
+   bool rb_tampered_ok=rb_config2 && rb_producer2.RestoreView(rb_tampered,c2_head2,error);
+   AZClockCoverage rb_cov_t; bool rb_cov_t_ok=rb_producer2.Coverage(rb_cov_t,error);
+   AZAssert(rb_config2 && !rb_tampered_ok && rb_cov_t_ok && ArraySize(rb_cov_t.rows)==0,
+      "sectionB_restore_tampered_digest_refused");
    string result="\"clock_producer\":{\"passed\":"+IntegerToString(az_assertions-az_failures)+",\"failed\":"+IntegerToString(az_failures)+"}";
    return result;
 }

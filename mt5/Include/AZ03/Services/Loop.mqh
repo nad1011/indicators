@@ -8,6 +8,7 @@
 #include "Calendar.mqh"
 #include "ClockEvidence.mqh"
 #include "ClockProducer.mqh"
+#include "../ClockProvisioning.mqh"
 // S3 service loop — FROZEN wire contracts (see the S3 wire-contract freeze).
 // One Step() performs at most one bounded HTTP request: a clock sample, a
 // calendar fetch, or one delivery attempt. Requests are never retried
@@ -234,6 +235,17 @@ private:
    // success (lease + coverage append + proof flush); any failure keeps
    // the previous lease/coverage/head and its original expiry.
    AZClockLeasePolicy m_operating_policy; bool m_operating_policy_loaded;
+   // ROUND16 Section C: true only when the loaded policy was verified
+   // against a committed journal tip (journal.bin present in this
+   // home). Descriptor-only loads (journal absent, e.g. standalone
+   // service test homes) keep this false; production EA homes always
+   // carry journal.bin because the service home IS the EA owner
+   // directory (AZ03Network uses the same AZStorageDirectory root),
+   // so production acquisition always journal-verifies. Tightening
+   // journal-absent homes to refuse is OPEN with the Windows lane
+   // until that deployment home equality is confirmed on the real
+   // service host.
+   bool m_operating_policy_journal_verified;
    AZClockLease m_operating_lease; AZClockCoverage m_operating_coverage; AZClockProofHead m_operating_head; bool m_operating_lease_valid;
    long m_operating_lease_sequence; long m_operating_next_sequence; string m_operating_last_digest;
    string m_operating_prev_batch_name; string m_operating_prev_batch_sha;
@@ -251,7 +263,20 @@ private:
       if(!AZBindingSame(staged.binding,m_binding)) return AZFail(error,"operating_policy_binding","clock policy binding mismatch");
       if(m_map_loaded && staged.historical_digest!=m_map_digest) return AZFail(error,"operating_policy_map","clock policy must bind the loaded clock map");
       if(m_config.loaded && (staged.config_id!=m_config.config_id || staged.config_version!=m_config.config_version)) return AZFail(error,"operating_policy_config","clock policy must identify the loaded configuration");
-      m_operating_policy=staged; m_operating_policy_loaded=true; return true;
+      // ROUND16 Section C (task 4): a confirmed=true policy file
+      // alone is INSUFFICIENT. The authority descriptor must exist
+      // and must name the exact policy bytes, binding, configuration
+      // and (when a map is loaded) history. Absent, torn and foreign
+      // descriptors refuse BEFORE any acquisition; the journal-tip
+      // check runs at ConfigureProducer (acquisition gate) below.
+      uchar authority_payload[]; AZClockPolicyAuthority authority; AZError authority_error;
+      if(!AZReadCommittedBinary(m_home+"clock-policy-authority.bin",AZ03_CLOCK_POLICY_AUTHORITY_WRAPPER,authority_payload,authority_error))
+         return AZFail(error,"operating_policy_authority_absent","committed policy authority descriptor unavailable");
+      CAZBinaryIO aio; aio.Decode(authority_payload);
+      if(!AZProvisioningCodeAZClockPolicyAuthority(aio,authority) || !aio.End())
+         return AZFail(error,"operating_policy_torn","complete policy authority descriptor required");
+      if(!AZVerifyPolicyAuthorityDescriptor(staged,authority,m_binding,m_config.loaded ? m_config.config_id : "",m_config.loaded ? m_config.config_version : "",m_map_loaded ? m_map_digest : "",error)) return false;
+      m_operating_policy=staged; m_operating_policy_loaded=true; m_operating_policy_journal_verified=false; return true;
    }
    bool OperatingProofPayload(const AZClockQuoteProof &q,uchar &payload[],AZError &error)
    {
@@ -635,7 +660,7 @@ private:
       return true;
    }
 public:
-   CAZServiceLoop() { m_cloudflare=NULL; m_google=NULL; m_calendar_http=NULL; m_credentials=NULL; m_outbox=NULL; m_telegram=NULL; m_delivery_mode=AZ_DELIVERY_DISABLED; m_home=""; m_map_loaded=false; m_map_digest=""; m_evidence_map_digest=""; m_collecting=false; m_stop=false; m_clock_resolved=false; m_calendar_resolved=false; m_calendar_fetch_status=""; m_next_calendar=0; m_next_clock=0; m_next_config=0; m_sequence=0; m_digest=""; m_calendar_verified_utc=0; m_calendar_server_at_fetch=0; m_last_action="idle"; m_last_error=""; m_last_served=""; m_outbox_status=""; m_bound_quote_set=false; m_operating_policy_loaded=false; m_operating_lease_valid=false; m_operating_lease_sequence=0; m_operating_next_sequence=1; m_operating_last_digest=""; m_operating_prev_batch_name=""; m_operating_prev_batch_sha=""; m_operating_pair_uptime=0; m_operating_produced_uptime=0; m_pair_before_set=false; m_pair_before_uptime=0; m_observation_source=NULL; m_producer_configured=false; }
+   CAZServiceLoop() { m_cloudflare=NULL; m_google=NULL; m_calendar_http=NULL; m_credentials=NULL; m_outbox=NULL; m_telegram=NULL; m_delivery_mode=AZ_DELIVERY_DISABLED; m_home=""; m_map_loaded=false; m_map_digest=""; m_evidence_map_digest=""; m_collecting=false; m_stop=false; m_clock_resolved=false; m_calendar_resolved=false; m_calendar_fetch_status=""; m_next_calendar=0; m_next_clock=0; m_next_config=0; m_sequence=0; m_digest=""; m_calendar_verified_utc=0; m_calendar_server_at_fetch=0; m_last_action="idle"; m_last_error=""; m_last_served=""; m_outbox_status=""; m_bound_quote_set=false; m_operating_policy_loaded=false; m_operating_policy_journal_verified=false; m_operating_lease_valid=false; m_operating_lease_sequence=0; m_operating_next_sequence=1; m_operating_last_digest=""; m_operating_prev_batch_name=""; m_operating_prev_batch_sha=""; m_operating_pair_uptime=0; m_operating_produced_uptime=0; m_pair_before_set=false; m_pair_before_uptime=0; m_observation_source=NULL; m_producer_configured=false; }
    bool Configure(const AZDeliveryMode delivery_mode,IAZHttp *cloudflare,IAZHttp *google,IAZHttp *calendar_http,CAZCredentials *credentials,CAZOutbox *outbox,CAZTelegram *telegram,const string home,const AZBinding &binding,AZError &error)
    {
       string root="AZ03-Native/",expected_home;
@@ -791,6 +816,21 @@ public:
    bool ConfigureProducer(AZError &error)
    {
       if(!m_operating_policy_loaded || !m_map_loaded) return AZFail(error,"operating_producer_config","producer requires a loaded policy and map");
+      // ROUND16 Section C (task 4, acquisition gate): when this home
+      // carries a committed journal, the loaded policy must verify
+      // against its tip (exact descriptor/journal/binding/generation/
+      // policy/config/history links). Absent, torn, foreign, stale
+      // and revoked exports refuse BEFORE acquisition. When no
+      // journal exists in this home (standalone test homes), the
+      // descriptor verification in ReloadOperatingPolicy is the load
+      // gate and this flag stays false; see the member comment for
+      // the production-home reasoning and the OPEN tightening item.
+      if(FileIsExist(m_home+"journal.bin",FILE_COMMON))
+      {
+         if(!AZVerifyCommittedPolicyAuthority(m_home,m_binding,m_config.loaded ? m_config.config_id : m_operating_policy.config_id,m_config.loaded ? m_config.config_version : m_operating_policy.config_version,m_map_digest,error)) return false;
+         m_operating_policy_journal_verified=true;
+      }
+      else m_operating_policy_journal_verified=false;
       AZClockChallenge challenge; if(!AZReadClockChallenge(m_home,challenge,error)) return false;
       if(!AZBindingSame(challenge.binding,m_binding)) return AZFail(error,"operating_challenge_binding","clock challenge binding mismatch");
       if(!m_proof_store.Configure(m_home,error)) return false;
@@ -847,6 +887,7 @@ public:
    void SetBoundQuote(const AZQuote &quote) { m_bound_quote=quote; m_bound_quote_set=true; }
    bool OperatingLeaseValid() { return m_operating_lease_valid; }
    bool OperatingPolicyLoaded() { return m_operating_policy_loaded; }
+   bool OperatingPolicyJournalVerified() { return m_operating_policy_journal_verified; }
    bool ReloadConfig(AZError &error)
    {
       string text; AZServiceConfig parsed;

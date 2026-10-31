@@ -30,12 +30,14 @@ quote read before AND after EACH HTTP request, with server/login and
 exact-symbol checks. A single quote before each Step or a pair-wide
 bracket cannot satisfy this plan, and no pair-level alternative exists.
 
-F2 limitation (from the C1b review): Python _enc_optional_text omits an
-absent Text while native AZStateCodeAZOptionalText always encodes it.
-Either fix changes frozen bytes, so it is NOT fixed here. All fixtures
-in this module use present optionals only; absent-optional coverage is
-LIMITED (Task B cannot be accepted complete for general maps with
-absent optionals until the design decision is made).
+F2 resolution (ROUND16 Section A): Python _enc_optional_text now emits
+the Text always, byte-identical to native AZStateCodeAZOptionalText;
+the old Python-only absent format survives only as the versioned legacy
+decoder in service_contracts.py (decode_clock_map_legacy) for migration
+of retained old bytes, never for new cross-language bytes. Fixtures in
+this module still use present optionals; absent-optional vectors live
+in tests/test_az03_native_sectionA.py and ClockProvisioningCases.mqh
+(sectionA_* cases, native NOT RUN here).
 """
 
 import hashlib
@@ -65,6 +67,7 @@ from az03_native.service_contracts import (
     policy_digest,
     proof_batch_name,
     proof_path_capacity,
+    resolve_proof_home,
     validate_lease_policy,
 )
 
@@ -196,7 +199,7 @@ def check_candidate_offset(requests, quotes_per_request, observed_utc,
 
 def history_digest(rows, binding):
     """Digest of the historical map built from rows (present optionals
-    only, per the F2 limitation)."""
+    in this helper; absent optionals are canonical since Section A)."""
     clock_map = {
         "envelope": {"version": "1", "kind": "clock_map",
                      "time_basis": "server", "binding": dict(binding),
@@ -255,6 +258,12 @@ class DictStore:
 
     def put_artifact(self, sha256, data):
         if hashlib.sha256(data).hexdigest() != sha256:
+            _fail("operating_artifact_sha")
+        # Content-addressed immutability (mirrors FileProofStore and
+        # the native store): a different payload under an existing
+        # address refuses instead of silently replacing it.
+        existing = self.artifacts.get(sha256)
+        if existing is not None and existing != data:
             _fail("operating_artifact_sha")
         self.artifacts[sha256] = data
 
@@ -397,9 +406,24 @@ class ProofWriter:
     immutable bytes remain, but the pointer (and therefore any frame)
     never references an incomplete commit."""
 
-    def __init__(self, store, binding, absolute_home=None, fail_after=None):
+    def __init__(self, store, binding, absolute_home=None, fail_after=None,
+                 relative_home=None, common_data_path=None):
+        # ROUND16 P1 store-boundary preflight, absolute AND relative
+        # homes alike. A refusal here raises before the writer object
+        # escapes, so no failed configuration leaves a usable writer
+        # (Python has no reconfigure; the native store/writer
+        # Configure invalidation is covered by native cases).
+        if absolute_home is not None and relative_home is not None:
+            _fail("operating_path_capacity")
         if absolute_home is not None and not proof_path_capacity(absolute_home):
             _fail("operating_path_capacity")
+        if relative_home is not None:
+            try:
+                resolved = resolve_proof_home(relative_home, common_data_path)
+            except ValueError:
+                _fail("operating_path_capacity")
+            if not proof_path_capacity(resolved):
+                _fail("operating_path_capacity")
         self.store = store
         self.binding = dict(binding)
         self.fail_after = fail_after
@@ -410,6 +434,13 @@ class ProofWriter:
         self.prev_batch_sha = ""
         self._heads = {}  # head SHA256 -> wrapped head payload bytes
         self._pointer_bytes = b""
+        # ROUND16 Section B: bounded begin state. begin_step advances
+        # the retained-head verification by at most one batch per call;
+        # begin() loops it only for callers that explicitly want a
+        # single-shot startup (tests, service startup).
+        self._begin_cursor = None
+        self._begin_head = None
+        self._begin_lineages = []
 
     def _store_put(self, kind, *args):
         if kind == "batch":
@@ -417,21 +448,40 @@ class ProofWriter:
         else:
             self.store.put_artifact(*args)
 
-    def begin(self, lineages=None):
-        """Restore the global writer head and verify the full retained
-        prefix at process startup BEFORE allocating the next sequence.
-        Restores no runtime anchors. lineages=None accepts the stream's
-        own first non-candidate lineage as active."""
+    def begin_step(self, lineages=None):
+        """One bounded begin step: returns PENDING (call again; the
+        cursor is retained) or READY (head installed; the writer may
+        allocate sequences). An ERROR raises ClockError and discards
+        the begin cursor (never resumed from an error). Each step
+        decodes at most one batch (<= 256 records); the latest head
+        pointer is read once, at the first step."""
         latest = getattr(self.store, "latest_head", None)
         if latest is None:
-            return self.head
-        cursor = ReplayCursor()
-        status = cursor.reset_and_verify(latest, self.store, lineages or [])
-        while status == ReplayStatus.PENDING:
-            status = cursor.advance(latest, self.store, lineages or [])
-        if status != ReplayStatus.READY:
-            _fail(cursor.error_code() or "operating_replay_error")
-        self.head = dict(latest)
+            return ReplayStatus.READY
+        if self._begin_cursor is None:
+            self._begin_cursor = ReplayCursor()
+            self._begin_head = dict(latest)
+            self._begin_lineages = list(lineages or [])
+            status = self._begin_cursor.reset_and_verify(
+                self._begin_head, self.store, self._begin_lineages)
+        else:
+            status = self._begin_cursor.advance(
+                self._begin_head, self.store, self._begin_lineages)
+        if status == ReplayStatus.READY:
+            latest = self._begin_head
+            self._begin_cursor = None
+            self._begin_head = None
+            self.head = dict(latest)
+            self._install_head(latest)
+            return status
+        if status == ReplayStatus.ERROR:
+            code = self._begin_cursor.error_code()
+            self._begin_cursor = None
+            self._begin_head = None
+            _fail(code or "operating_replay_error")
+        return status
+
+    def _install_head(self, latest):
         self.next_sequence = latest["last_sequence"] + 1
         self.last_digest = latest["last_digest"]
         self.prev_batch_name = latest["last_batch_name"]
@@ -442,6 +492,21 @@ class ProofWriter:
         pointer = getattr(self.store, "latest_head_bytes", None)
         if isinstance(pointer, bytes):
             self._pointer_bytes = pointer
+
+    def begin(self, lineages=None):
+        """Restore the global writer head and verify the full retained
+        prefix at process startup BEFORE allocating the next sequence.
+        Restores no runtime anchors. lineages=None accepts the stream's
+        own first non-candidate lineage as active. Single-shot
+        convenience: loops the bounded begin_step primitive; Timer
+        paths must drive begin_step once per call instead."""
+        latest = getattr(self.store, "latest_head", None)
+        if latest is None:
+            return self.head
+        status = self.begin_step(lineages)
+        while status == ReplayStatus.PENDING:
+            status = self.begin_step(lineages)
+        # READY already installed the head via _install_head.
         return self.head
 
     def commit(self, records, artifacts):
@@ -548,18 +613,45 @@ class ProofWriter:
             _fail("operating_wrapper_size")
         head_sha = hashlib.sha256(wrapped_head).hexdigest()
         # --- flush order: artifacts, batch, head payload, pointer ---
+        # ROUND16 P1 canonical-publication verification (mirrors the
+        # native store): after a put, the artifact/batch must be
+        # addressable by its full name with matching content, before
+        # the writer state advances or any pointer references it. A
+        # failed verification raises before the head advances, so no
+        # frame can reference an unverified publication. Stores that
+        # expose no read method skip verification (nothing to check
+        # against); every store in this tree exposes reads.
         for sha256, data in artifacts:
             existing = None
             try:
                 existing = self.store.read_artifact(sha256)
             except Exception:
                 existing = None
-            if existing is None:
+            if existing is not None:
+                if hashlib.sha256(existing).hexdigest() != sha256:
+                    _fail("operating_artifact_sha")
+            else:
                 self._store_put("artifact", sha256, data)
+                read_back = getattr(self.store, "read_artifact", None)
+                if read_back is not None:
+                    try:
+                        back = read_back(sha256)
+                    except Exception:
+                        back = None
+                    if back is None or hashlib.sha256(back).hexdigest() != sha256:
+                        _fail("operating_artifact_sha")
         if self.fail_after == "artifact":
             _fail("operating_publish_write")
         for name, wrapped in batches:
             self.store.put_batch(name, wrapped)
+            read_batch = getattr(self.store, "read_batch", None)
+            if read_batch is not None:
+                try:
+                    back = read_batch(name)
+                except Exception:
+                    back = None
+                if back != wrapped:
+                    _fail("operating_store_write")
         if self.fail_after == "batch":
             _fail("operating_publish_write")
         self._heads[head_sha] = wrapped_head
@@ -1405,6 +1497,7 @@ class ClockProducer:
         self._view = []               # (row, proof_seq, digest, constituents)
         self._group_steps = []        # raw step sequences, current group
         self._group_coalesce = None   # view entry of current group coalesce
+        self._pending_coalesce = None  # (group, row) installed post-commit
         self.pair_uptime_msc = 0
         self.produced_uptime_msc = 0
         self.gap = False
@@ -1453,6 +1546,82 @@ class ClockProducer:
     def _check_challenge_frozen(self, frozen):
         if self._current_challenge() != frozen:
             _fail("operating_challenge_changed")
+
+    # -- restart view restore (ROUND16 Section B) -----------------------
+    def restore_from_coverage(self, coverage, head):
+        """Restore the producer view from a cursor the caller already
+        drove to READY in bounded slices (one advance per Step; this
+        method itself verifies nothing from the store). The coverage
+        digest is recomputed from the copied rows/proofs/digests and
+        must equal the supplied digest, and binding/history/
+        generation must equal this policy's; otherwise the view is
+        refused and left untouched. The restore NEVER revives a
+        runtime anchor: the lease stays None, the last quote is
+        cleared, the coalesce group starts empty, and the producer is
+        in gap until a fresh pair is acquired under the fresh
+        challenge held at construction. Old mappings are preserved
+        exactly; the outage between the last retained row and the next
+        fresh-pair step is never backfilled (the first post-pair step
+        starts a new group, and a row discontinuity resets the group
+        before counting, as in poll). Restored rows carry
+        constituents of just their own proof sequence: a future
+        coalesce can only absorb rows of its own new group, never a
+        restored row, because new-group spans never overlap restored
+        spans. The caller must have restored the writer head to the
+        same head first (ProofWriter.begin_step loop). May only run
+        once, on a fresh producer (empty view, no lease)."""
+        if self.lease is not None or self._view:
+            _fail("operating_producer_restore")
+        if (self.writer.head.get("last_digest") != head.get("last_digest")
+                or self.writer.head.get("last_sequence")
+                != head.get("last_sequence")):
+            _fail("operating_producer_restore")
+        if (coverage.get("binding") != self.binding
+                or coverage.get("historical_digest")
+                != self.policy["historical_digest"]
+                or coverage.get("policy_generation")
+                != self.policy["generation"]):
+            _fail("operating_producer_restore")
+        rows = coverage.get("rows", [])
+        proofs = coverage.get("row_proof_records", [])
+        digests = coverage.get("proof_chain_digests", [])
+        if not (len(rows) == len(proofs) == len(digests)):
+            _fail("operating_producer_restore")
+        for row in rows:
+            _validate_row(row)
+        view = [(dict(row), seq, digest, (seq,))
+                for row, seq, digest in zip(rows, proofs, digests, strict=False)]
+        # Recompute the digest over the restored view exactly as
+        # _coverage_dict does, without trusting the supplied digest.
+        check = {"binding": dict(self.binding),
+                 "historical_digest": self.policy["historical_digest"],
+                 "previous_digest": "", "digest": "",
+                 "policy_generation": self.policy["generation"],
+                 "sequence": len(view),
+                 "rows": [row for row, _, _, _ in view],
+                 "row_proof_records": [seq for _, seq, _, _ in view],
+                 "proof_chain_digests": [d for _, _, d, _ in view]}
+        check["digest"] = coverage_digest(check)
+        if check["digest"] != coverage.get("digest"):
+            _fail("operating_producer_restore")
+        self._view = view
+        # Fresh group: the next step after a fresh pair can never join
+        # the pre-restart group (its raw-step prefix is not carried in
+        # a coverage), and a row discontinuity would reset it anyway.
+        self._group_steps = []
+        self._group_coalesce = None
+        self._pending_coalesce = None
+        self._group_start_row = None
+        self._group_last_until = None
+        self._last_quote = None
+        self._old_lease = None
+        self._old_lease_record_seq = None
+        self._split_pending = False
+        self._pending_first = True
+        self._bootstrap_required = True
+        self.gap = True
+        self._frame = self._frame_dict()
+        return dict(self._frame)
 
     # -- pair acquisition (Task 2) --------------------------------------
     def acquire_pair(self, renewal=False):
@@ -1721,6 +1890,8 @@ class ClockProducer:
             previous = encoded["digest"]
             chained.append(record)
         coalesce = None
+        coalesce_group = None
+        coalesce_row = None
         if step_row is not None:
             # A gap in the row stream ends the current coalesce group
             # BEFORE counting this step: a later coalesce must never
@@ -1730,8 +1901,8 @@ class ClockProducer:
                     and step_row["server_from"] != last_until):
                 self._group_steps = []
                 self._group_start_row = None
-            coalesce = self._maybe_coalesce(step_seq, step_row,
-                                            chained[-1]["digest"])
+            coalesce, coalesce_group, coalesce_row = self._maybe_coalesce(
+                step_seq, step_row, chained[-1]["digest"])
         if coalesce is not None:
             coalesce = dict(coalesce)
             coalesce["previous_digest"] = previous
@@ -1743,6 +1914,13 @@ class ClockProducer:
         self._last_observation_uptime = now_uptime
         self.produced_uptime_msc = now_uptime
         if step_row is not None:
+            # The coalesce group advances only on a committed batch:
+            # a failed commit must not consume the step's group slot.
+            # Installed before the view updates because _apply_step_view
+            # reads the group length for the group's first row.
+            self._group_steps = coalesce_group
+            if coalesce is not None:
+                self._pending_coalesce = (coalesce_group, coalesce_row)
             self._apply_step_view(step_row, step_seq, chained[-2 if coalesce else -1]["digest"]
                                   if False else self._step_digest(chained, step_seq))
         if coalesce is not None:
@@ -1830,13 +2008,16 @@ class ClockProducer:
     def _maybe_coalesce(self, step_seq, step_row, step_digest):
         """Within one contiguous same-offset/policy/lineage group emit
         coalesces after 256/512/768/1024 raw steps, each naming the
-        full group's raw-step prefix. Returns a coalesce record or None.
-        The view update happens in _apply_coalesce_view after commit."""
-        self._pending_coalesce = None
+        full group's raw-step prefix. Returns (coalesce-or-None, group,
+        coalesce-row-or-None). This method computes but never installs
+        group state: the caller installs the group only after the batch
+        commits, matching the native producer, so a failed commit does
+        not consume the step's group slot and a retry reuses the same
+        step sequence exactly once. The view update happens in
+        _apply_coalesce_view after commit."""
         group = self._group_steps + [step_seq]
         if len(group) not in COALESCE_THRESHOLDS:
-            self._group_steps = group
-            return None
+            return None, group, None
         # The coalesce row is the union of the group's raw steps; the
         # prior digest is the view digest BEFORE this coalesce.
         view_before = list(self._view)
@@ -1866,9 +2047,7 @@ class ClockProducer:
                "provenance": "operating", "version": "observed-second-v1"}
         record = coalesce_record(self.binding, step_seq + 1, "",
                                  self.lineage_id, prior, group, row)
-        self._pending_coalesce = (group, row)
-        self._group_steps = group
-        return record
+        return record, group, row
 
     def _group_first_row(self, step_row):
         # The group's first raw step row is tracked via _group_start_row

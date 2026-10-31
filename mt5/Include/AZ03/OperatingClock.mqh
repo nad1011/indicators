@@ -42,10 +42,78 @@ bool AZOperatingProofPathCapacity(const string absolute_home,AZError &error)
    int server_end=StringFind(normalized,"\\",2),share_end=StringFind(normalized,"\\",server_end+1);
    bool unc=n>=5 && StringSubstr(normalized,0,2)=="\\\\" && server_end>2 && share_end>server_end+1;
    bool trailing=n>0 && (StringGetCharacter(absolute_home,n-1)=='/' || StringGetCharacter(absolute_home,n-1)=='\\');
-   // MQL StringLen counts UTF16 units; longest final destination is artifacts/<64hex>.
-   if((!drive && !unc) || !trailing || n+83>259 || n+86>259 || n+20>259)
+   // ROUND16 P1 bound definition. MQL StringLen counts UTF16 units
+   // (a supplementary character counts twice), and the input is the
+   // RESOLVED physical home: an absolute home as given, or a Common
+   // Files relative home resolved by AZOperatingResolvedProofHome to
+   // TerminalInfoString(TERMINAL_COMMONDATA_PATH)+"\Files\"+home.
+   // The home must end with a separator, so the longest final
+   // destinations are home+"clock-proof/"+71-char batch name (83),
+   // home+"clock-proof/artifacts/"+64-hex artifact name (86), and
+   // home+"clock-proof-head.bin" (20). Bound is 258 resolved UTF16
+   // units: a 258-unit longest destination ACCEPTS, a 259-unit one
+   // REFUSES. Build 6230 FileMove silently truncated canonical
+   // 259-unit artifact destinations to 63 hex characters while
+   // reporting success; 258 is therefore the largest reviewed bound,
+   // and full 64-hex names are never shortened to fit it.
+   if((!drive && !unc) || !trailing || n+83>258 || n+86>258 || n+20>258)
       return AZFail(error,"operating_path_capacity","absolute proof destinations exceed supported path capacity");
    return true;
+}
+// ROUND16 P1: resolve a store/writer home to its physical path for the
+// capacity check ONLY. Actual I/O stays relative with FILE_COMMON;
+// this resolved string is never used as an I/O path. Absolute homes
+// (drive or UNC) resolve to themselves, normalized to backslashes.
+// Relative homes resolve to Common Files:
+// TerminalInfoString(TERMINAL_COMMONDATA_PATH)+"\Files\"+home, the
+// same construction Services/Loop.mqh already uses. Relative homes
+// must end with a separator, must not be rooted or drive-qualified,
+// and must not contain a ".." segment (parent traversal would make
+// the resolved length ambiguous, so it refuses rather than being
+// normalized away). Duplicate interior separators collapse, matching
+// Windows path semantics. Surrogate halves are copied unit by unit,
+// so a supplementary character keeps counting twice.
+bool AZOperatingResolvedProofHome(const string home,string &resolved,AZError &error)
+{
+   string normalized=home; StringReplace(normalized,"/","\\");
+   int n=StringLen(normalized);
+   if(n==0) return AZFail(error,"operating_path_capacity","bound proof home required");
+   if(StringGetCharacter(normalized,n-1)!='\\') return AZFail(error,"operating_path_capacity","proof home must end with a separator");
+   int first=StringGetCharacter(normalized,0);
+   bool letter=(first>='A' && first<='Z') || (first>='a' && first<='z');
+   bool drive=n>=3 && letter && StringGetCharacter(normalized,1)==':' && StringGetCharacter(normalized,2)=='\\';
+   int server_end=StringFind(normalized,"\\",2),share_end=StringFind(normalized,"\\",server_end+1);
+   bool unc=n>=5 && StringSubstr(normalized,0,2)=="\\\\" && server_end>2 && share_end>server_end+1;
+   if(drive || unc) { resolved=normalized; return true; }
+   if(first=='\\') return AZFail(error,"operating_path_capacity","proof home must not be rooted");
+   if(StringFind(normalized,":")>=0) return AZFail(error,"operating_path_capacity","relative proof home must not be drive-qualified");
+   string cleaned=""; string segment="";
+   for(int i=0;i<n;i++)
+   {
+      int c=StringGetCharacter(normalized,i);
+      if(c=='\\')
+      {
+         if(segment=="..") return AZFail(error,"operating_path_capacity","proof home must not traverse to a parent directory");
+         if(StringLen(segment)>0) cleaned+=segment+"\\";
+         segment="";
+      }
+      else segment+=StringSubstr(normalized,i,1);
+   }
+   if(StringLen(cleaned)==0) return AZFail(error,"operating_path_capacity","proof home must name a directory");
+   string common=TerminalInfoString(TERMINAL_COMMONDATA_PATH);
+   while(StringLen(common)>0 && StringGetCharacter(common,StringLen(common)-1)=='\\') common=StringSubstr(common,0,StringLen(common)-1);
+   if(StringLen(common)==0) return AZFail(error,"operating_path_capacity","common data path unavailable");
+   resolved=common+"\\Files\\"+cleaned; return true;
+}
+// ROUND16 P1: the store-boundary preflight. Applies to absolute AND
+// relative homes alike; relative homes previously skipped the
+// Writer's absolute-only preflight, which is how the 259-unit Timer
+// home reached FileMove. Callers must refuse BEFORE any write when
+// this fails, and must invalidate any previously configured home.
+bool AZOperatingProofHomeCapacity(const string home,AZError &error)
+{
+   string resolved=""; if(!AZOperatingResolvedProofHome(home,resolved,error)) return false;
+   return AZOperatingProofPathCapacity(resolved,error);
 }
 bool AZOperatingTextDigest(const string text,string &digest)
 {
@@ -499,6 +567,58 @@ public:
       if(diff>2000 || derived-quote_utc_msc>3000 || quote.bid<=0 || quote.ask<quote.bid)
          return AZFail(error,"operating_quote_stale","current bound quote must agree within 2000 ms and be at most 3000 ms stale");
       m_last_check=now; utc_msc=derived; return true;
+   }
+   long CurrentUptime() { return Uptime(); }
+   // ROUND16 Section C: evidence-only candidate validation. Validates
+   // a candidate result frame against the CURRENT local challenge and
+   // freshness WITHOUT installing or mutating any anchor state: it
+   // never touches m_anchored, m_service_instance, m_pair_uptime,
+   // m_produced_uptime, m_last_check, m_gap_observed or m_max_uptime.
+   // A validated candidate still grants no readiness; only a later
+   // native Confirm (with full proof replay and flat/Observe guards)
+   // can commit policy, and only Timer adoption grants clock use.
+   // The caller (AZValidateClockCandidate) additionally checks the
+   // candidate request binding, expiry and proof replay; this method
+   // covers the frame itself: candidate status, evidence-local
+   // sequence 1, zero coverage, current challenge echo, process
+   // marker, pair/produced freshness, proof-head shape, lease
+   // structure and quote agreement, all read-only.
+   bool ValidateCandidate(const AZServiceSnapshot &frame,const AZClockProcessMarker &marker,const AZQuote &quote,long &utc_msc,AZError &error)
+   {
+      utc_msc=0;
+      if(!m_initialized) return AZFail(error,"operating_runtime_uninitialized","runtime candidate validation requires Init");
+      if(!AZBindingSame(frame.binding,m_binding)) return AZFail(error,"operating_candidate_binding","candidate frame must share the runtime binding");
+      if(frame.clock_status!="candidate") return AZFail(error,"operating_candidate_status","candidate frame status must be candidate");
+      if(frame.sequence!=1) return AZFail(error,"operating_candidate_sequence","candidate frame sequence is evidence-local 1");
+      if(ArraySize(frame.coverage.rows)!=0 || ArraySize(frame.coverage.row_proof_records)!=0 ||
+         ArraySize(frame.coverage.proof_chain_digests)!=0)
+         return AZFail(error,"operating_candidate_coverage","candidate coverage is zero rows, references and digests");
+      if(frame.consumer_instance!=m_consumer || frame.challenge_nonce!=m_nonce)
+         return AZFail(error,"operating_candidate_challenge","candidate frame must echo the current process challenge");
+      if(!AZBindingSame(marker.binding,m_binding) || StringLen(frame.service_instance)==0 || marker.service_instance!=frame.service_instance)
+         return AZFail(error,"operating_runtime_marker","candidate process marker required");
+      long now=Uptime();
+      if(now<m_max_uptime) return AZFail(error,"operating_runtime_clock_jump","monotonic clock moved backwards");
+      if(frame.produced_uptime_msc<frame.pair_uptime_msc || frame.pair_uptime_msc<marker.started_uptime_msc ||
+         now<frame.produced_uptime_msc || now-frame.produced_uptime_msc>3000 || now-frame.pair_uptime_msc>=600000)
+         return AZFail(error,"operating_runtime_freshness","fresh candidate frame, pair and proof head required");
+      if(!AZOperatingIsHex64(frame.proof_head.last_digest) || frame.proof_head.last_sequence<1)
+         return AZFail(error,"operating_candidate_proof_head","candidate proof head required");
+      const AZClockLease lease=frame.lease;
+      if(StringLen(lease.id)==0 || lease.service_instance!=frame.service_instance || lease.consumer_instance!=frame.consumer_instance ||
+         lease.challenge_nonce!=frame.challenge_nonce || lease.pair_uptime_msc!=frame.pair_uptime_msc ||
+         lease.source_id!=AZ03_CLOCK_LEASE_SOURCE_ID || lease.source_version!=AZ03_CLOCK_LEASE_SOURCE_VERSION ||
+         (lease.offset_seconds!=7200 && lease.offset_seconds!=10800) || lease.expires_utc!=lease.observed_utc+600 ||
+         lease.expires_server!=lease.observed_server+600 || lease.observed_utc<=0 || lease.observed_server<=0 || lease.sequence<1)
+         return AZFail(error,"operating_candidate_lease","candidate lease must bind the frame, fixed 600 s span and lease-v1 source");
+      long derived=lease.observed_utc*1000+(now-lease.pair_uptime_msc);
+      if(derived<lease.observed_utc*1000 || derived>=lease.expires_utc*1000)
+         return AZFail(error,"operating_lease_expired","candidate lease half-open window ended");
+      long quote_utc_msc=quote.server_epoch*1000-(long)lease.offset_seconds*1000;
+      long diff=quote_utc_msc-derived; if(diff<0) diff=-diff;
+      if(diff>2000 || derived-quote_utc_msc>3000 || quote.bid<=0 || quote.ask<quote.bid)
+         return AZFail(error,"operating_quote_stale","current bound quote must agree within 2000 ms and be at most 3000 ms stale");
+      utc_msc=derived; error.code=""; error.message=""; return true;
    }
 };
 bool AZClockLeasePolicyValid(const AZClockLeasePolicy &policy,AZError &error)
@@ -1235,6 +1355,13 @@ private:
    AZClockProofRecord m_walk_records[]; int m_walk_batch_counts[]; string m_walk_batch_names[]; string m_walk_batch_shas[];
    string m_walk_frontier_name,m_walk_frontier_sha;
    AZClockProofRecord m_pending_records[]; int m_pending_batch_starts[]; int m_pending_next_batch; bool m_pending_anchored;
+   bool m_scratch;
+   // ROUND16 Section B: scratch mode. When the cursor holds no verified
+   // prefix, Advance verifies the retained stream from genesis in
+   // <=256-record slices (one batch per call) instead of calling the
+   // full-prefix ResetAndVerify. The verified prefix in scratch mode
+   // is genesis (empty batch name/sha), so the walk anchors when it
+   // reaches the first batch. Capability stays blocked until READY.
    void SetError(const string code) { m_status=AZ_CLOCK_REPLAY_ERROR; m_error_code=code; }
    void CacheQuote(const long seq,const AZClockQuoteProof &q,const string lineage)
    {
@@ -1276,7 +1403,7 @@ private:
       ArrayResize(m_lease_seqs,0); ArrayResize(m_lease_proofs,0);
       ArrayResize(m_transition_seqs,0); ArrayResize(m_transition_old,0); ArrayResize(m_transition_new,0);
       m_active_id=""; m_active_index=0; m_active_learned=false; m_has_active_lease=false; m_has_frozen=false; m_cov_historical=""; m_cov_generation=0;
-      m_has_verified=false; m_has_target=false; m_pending_anchored=false; m_pending_next_batch=0;
+      m_has_verified=false; m_has_target=false; m_pending_anchored=false; m_pending_next_batch=0; m_scratch=false;
       ArrayResize(m_walk_records,0); ArrayResize(m_walk_batch_counts,0); ArrayResize(m_walk_batch_names,0); ArrayResize(m_walk_batch_shas,0);
       m_walk_frontier_name=""; m_walk_frontier_sha="";
       ArrayResize(m_pending_records,0); ArrayResize(m_pending_batch_starts,0);
@@ -1648,7 +1775,23 @@ private:
       ArrayResize(m_walk_records,0); ArrayResize(m_walk_batch_counts,0); ArrayResize(m_walk_batch_names,0); ArrayResize(m_walk_batch_shas,0);
    }
 public:
-   CAZClockReplayCursor() { m_status=AZ_CLOCK_REPLAY_PENDING; m_error_code=""; m_has_target=false; m_has_verified=false; m_has_accepted=false; m_has_frozen=false; m_next_sequence=1; m_last_digest=""; m_active_index=0; m_active_learned=false; m_has_active_lease=false; m_pending_anchored=false; m_pending_next_batch=0; }
+   CAZClockReplayCursor() { m_status=AZ_CLOCK_REPLAY_PENDING; m_error_code=""; m_has_target=false; m_has_verified=false; m_has_accepted=false; m_has_frozen=false; m_next_sequence=1; m_last_digest=""; m_active_index=0; m_active_learned=false; m_has_active_lease=false; m_pending_anchored=false; m_pending_next_batch=0; m_scratch=false; }
+   // ROUND16 Section B: discard all cursor state after an ERROR. A
+   // failed fold may have partially applied one batch, so the cursor
+   // is never resumed from an error: the next attempt restarts from
+   // scratch (bounded) or from a fresh verified prefix. Verified and
+   // accepted state are cleared together, so no partial state can
+   // later be mistaken for a verified or accepted prefix.
+   void Reset() { ResetVerified(m_binding); m_status=AZ_CLOCK_REPLAY_PENDING; m_error_code=""; m_has_target=false; m_has_verified=false; m_has_accepted=false; m_has_frozen=false; m_scratch=false; }
+   // ROUND16 Section B: begin a bounded from-genesis replay. The
+   // caller must drive Advance once per Timer/Step call until READY;
+   // each call reads or folds at most one batch (<=256 records).
+   void BeginScratch(const AZClockProofHead &head)
+   {
+      ResetVerified(head.binding);
+      m_target_head=head; m_has_target=true; m_scratch=true;
+      m_verified_last_batch_name=""; m_verified_last_batch_sha="";
+   }
    int Status() { return m_status; }
    string ErrorCode() { return m_status==AZ_CLOCK_REPLAY_ERROR ? m_error_code : ""; }
    bool AcceptedHead(AZClockProofHead &head) { if(!m_has_accepted) return false; head=m_accepted_head; return true; }
@@ -1689,14 +1832,23 @@ public:
       if(m_has_verified && HeadEqual(head,m_verified_head)) { m_status=AZ_CLOCK_REPLAY_READY; error.code=""; error.message=""; return m_status; }
       if(!VerifyHeadBasics(head,error)) { SetError(error.code); return m_status; }
       if(head.first_sequence==0 && head.last_sequence==0) return ResetAndVerify(head,store,lineages,error);
+      // ROUND16 Section B: a cursor with no verified prefix NEVER
+      // takes the full-prefix ResetAndVerify path here. It starts a
+      // bounded scratch replay from genesis (one batch per call, see
+      // below); the caller retains this cursor across Timer calls and
+      // PENDING blocks capability until READY. ResetAndVerify remains
+      // only as an explicit single-shot call for test helpers and the
+      // writer's bounded BeginStep loop, never inside Advance.
       if(!m_has_verified)
-         return ResetAndVerify(head,store,lineages,error);
+         BeginScratch(head);
       if(!m_has_target || !HeadEqual(head,m_target_head))
       {
          // New target: start a bounded backward walk from its last
          // batch. One batch is read per Advance call (see below); the
          // walk stack grows until the verified prefix is reached.
+         // An unverified cursor always anchors at genesis (scratch).
          m_target_head=head; m_has_target=true; m_pending_anchored=false; m_pending_next_batch=0;
+         if(!m_has_verified) m_scratch=true;
          ArrayResize(m_walk_records,0); ArrayResize(m_walk_batch_counts,0); ArrayResize(m_walk_batch_names,0); ArrayResize(m_walk_batch_shas,0);
          ArrayResize(m_pending_records,0); ArrayResize(m_pending_batch_starts,0);
       }
@@ -1727,9 +1879,18 @@ public:
          }
          else if(StringLen(prev_name)==0)
          {
-            // Genesis reached without meeting the verified prefix:
-            // the target is not a suffix of the verified chain.
-            return ResetAndVerify(head,store,lineages,error);
+            // Genesis reached. In scratch mode (or from an empty
+            // verified prefix, whose last batch is also empty) this
+            // IS the anchor: the pending queue folds from sequence 1.
+            // From a real verified prefix, the target is not a suffix
+            // of the verified chain, so restart it as a bounded
+            // scratch replay instead of a full-prefix ResetAndVerify:
+            // this call already spent its one-batch budget, so it
+            // returns PENDING and the next call re-walks from the
+            // target's last batch. A fold sequence mismatch would
+            // refuse fail-closed if anchoring ever misfired.
+            if(m_scratch || StringLen(m_verified_last_batch_name)==0) { m_scratch=false; AnchorPending(); }
+            else { BeginScratch(head); m_status=AZ_CLOCK_REPLAY_PENDING; error.code=""; error.message=""; return m_status; }
          }
          else
          {
@@ -1804,15 +1965,26 @@ public:
 class CAZFileProofStore : public IAZClockProofStore
 {
 private:
-   string m_home;
+   string m_home; bool m_configured;
 public:
+   CAZFileProofStore() { m_home=""; m_configured=false; }
+   bool Configured() { return m_configured; }
+   // ROUND16 P1 store-boundary preflight: the resolved physical-path
+   // bound (258 UTF16 units) is enforced here for absolute AND
+   // relative homes, before any directory is created or any artifact
+   // is published. A failed Configure (including a failed
+   // reconfigure) clears the home and leaves the store unusable, so
+   // no stale writable home survives a refusal.
    bool Configure(const string home,AZError &error)
    {
+      m_home=""; m_configured=false;
       if(StringLen(home)==0) return AZFail(error,"operating_store_home","bound proof home required");
-      m_home=home; return true;
+      if(!AZOperatingProofHomeCapacity(home,error)) return false;
+      m_home=home; m_configured=true; return true;
    }
    virtual bool ReadBatch(const string name,uchar &bytes[],AZError &error)
    {
+      if(!m_configured) return AZFail(error,"operating_store_config","proof store requires Configure before use");
       int h=FileOpen(m_home+"clock-proof/"+name,FILE_COMMON|FILE_BIN|FILE_READ|FILE_SHARE_READ|FILE_SHARE_WRITE);
       if(h==INVALID_HANDLE) return AZFail(error,"operating_batch_missing","proof batch unavailable");
       ulong size=FileSize(h); bool ok=size>0 && size<=1048576; ArrayResize(bytes,(int)size);
@@ -1822,6 +1994,7 @@ public:
    }
    virtual bool ReadArtifact(const string sha256,uchar &bytes[],AZError &error)
    {
+      if(!m_configured) return AZFail(error,"operating_store_config","proof store requires Configure before use");
       int h=FileOpen(m_home+"clock-proof/artifacts/"+sha256,FILE_COMMON|FILE_BIN|FILE_READ|FILE_SHARE_READ|FILE_SHARE_WRITE);
       if(h==INVALID_HANDLE) return AZFail(error,"operating_artifact_missing","proof artifact unavailable");
       // ROUND14 Task 3 empty-artifact fix: a present file of size 0 is
@@ -1843,6 +2016,9 @@ public:
    // not by the store, so the shared staging names are safe.
    bool PutBytesAtomic(const string directory,const string staging,const string final_name,const uchar &bytes[],AZError &error)
    {
+      if(!m_configured) return AZFail(error,"operating_store_config","proof store requires Configure before use");
+      if(StringLen(final_name)==0 || StringFind(final_name,"/")>=0 || StringFind(final_name,"\\")>=0 || final_name=="." || final_name=="..")
+         return AZFail(error,"operating_store_write","proof final name must be a plain basename");
       string dir=m_home+directory; string staged=dir+staging; string final_path=dir+final_name;
       FolderCreate(m_home+"clock-proof",FILE_COMMON); FolderCreate(m_home+"clock-proof/artifacts",FILE_COMMON);
       int h=FileOpen(staged,FILE_COMMON|FILE_BIN|FILE_WRITE);
@@ -1857,19 +2033,58 @@ public:
       // head pointer (clock-proof-head.bin) and force Begin to fork
       // the stream from sequence 1.
       if(!FileMove(staged,FILE_COMMON,final_path,FILE_COMMON|FILE_REWRITE)) return AZFail(error,"operating_store_write","proof publish rename failed");
+      // ROUND16 P1 canonical-publication verification: FileMove
+      // reported success on build 6230 while silently publishing a
+      // truncated 63-hex name, so success is not trusted on its own.
+      // The full canonical final name must exist afterwards; a
+      // truncated orphan under a different name does not satisfy this.
+      if(!FileIsExist(final_path,FILE_COMMON)) return AZFail(error,"operating_store_write","canonical proof publication missing after rename");
       return true;
    }
    bool PutArtifact(const uchar &bytes[],const string sha256,AZError &error)
    {
+      if(!m_configured) return AZFail(error,"operating_store_config","proof store requires Configure before use");
+      // Full 64-hex names only: a would-be truncated 63-hex name
+      // refuses here and is never silently shortened on publication.
       if(!AZOperatingIsHex64(sha256)) return AZFail(error,"operating_artifact_sha","artifact address must be a hex digest");
-      if(FileIsExist(m_home+"clock-proof/artifacts/"+sha256,FILE_COMMON)) return true;
-      return PutBytesAtomic("clock-proof/artifacts/","a.tmp",sha256,bytes,error);
+      // Content must address to the claimed name BEFORE any write, so
+      // a mismatched put can never poison a canonical name on disk.
+      string pb_input_sha=""; if(!AZBinaryDigest(bytes,pb_input_sha) || pb_input_sha!=sha256) return AZFail(error,"operating_artifact_sha","artifact bytes do not address to claimed digest");
+      if(FileIsExist(m_home+"clock-proof/artifacts/"+sha256,FILE_COMMON))
+      {
+         // A pre-existing file under the full name is accepted only
+         // when its content actually addresses to this SHA256; a
+         // foreign file under the same name refuses instead of being
+         // silently treated as published.
+         uchar probe[]; return ReadArtifact(sha256,probe,error);
+      }
+      if(!PutBytesAtomic("clock-proof/artifacts/","a.tmp",sha256,bytes,error)) return false;
+      // Read-back verification: the published artifact must be
+      // addressable by its full 64-hex name with matching content.
+      uchar back[]; return ReadArtifact(sha256,back,error);
    }
    bool PutBatch(const uchar &wrapped[],const string name,AZError &error)
    {
-      if(StringLen(name)!=71) return AZFail(error,"operating_batch_name","proof batch name must be 71 characters");
-      if(FileIsExist(m_home+"clock-proof/"+name,FILE_COMMON)) return true;
-      return PutBytesAtomic("clock-proof/","b.tmp",name,wrapped,error);
+      if(!m_configured) return AZFail(error,"operating_store_config","proof store requires Configure before use");
+      // Full 71-character names only ("v2-"+64-hex+".bin"): a
+      // truncated hash can neither shorten the name nor pass this.
+      if(StringLen(name)!=71 || StringSubstr(name,0,3)!="v2-" || !AZOperatingIsHex64(StringSubstr(name,3,64)) || StringSubstr(name,67,4)!=".bin")
+         return AZFail(error,"operating_batch_name","proof batch name must be 71 characters");
+      string want=StringSubstr(name,3,64);
+      // Content must address to the claimed name BEFORE any write.
+      string pb_input_sha=""; if(!AZBinaryDigest(wrapped,pb_input_sha) || pb_input_sha!=want) return AZFail(error,"operating_batch_sha","batch bytes do not address to claimed name");
+      if(FileIsExist(m_home+"clock-proof/"+name,FILE_COMMON))
+      {
+         uchar probe[]; string actual;
+         if(!ReadBatch(name,probe,error) || !AZBinaryDigest(probe,actual) || actual!=want)
+            return AZFail(error,"operating_batch_sha","existing batch bytes differ from claimed address");
+         return true;
+      }
+      if(!PutBytesAtomic("clock-proof/","b.tmp",name,wrapped,error)) return false;
+      uchar back[]; string actual;
+      if(!ReadBatch(name,back,error) || !AZBinaryDigest(back,actual) || actual!=want)
+         return AZFail(error,"operating_batch_sha","published batch bytes differ from claimed address");
+      return true;
    }
    // Head payload: retained per distinct head SHA as an artifact, plus
    // the latest head pointer (clock-proof-head.bin) published last.
@@ -1883,6 +2098,7 @@ public:
    }
    bool LatestHead(AZClockProofHead &head,uchar &wrapped[],AZError &error)
    {
+      if(!m_configured) return AZFail(error,"operating_store_config","proof store requires Configure before use");
       int h=FileOpen(m_home+"clock-proof-head.bin",FILE_COMMON|FILE_BIN|FILE_READ|FILE_SHARE_READ|FILE_SHARE_WRITE);
       if(h==INVALID_HANDLE) return AZFail(error,"operating_head_missing","latest proof head pointer unavailable");
       ulong size=FileSize(h); bool ok=size>0 && size<=1048576; ArrayResize(wrapped,(int)size);
@@ -1890,7 +2106,7 @@ public:
       FileClose(h); if(!ok) return AZFail(error,"operating_head_missing","latest proof head pointer unreadable");
       return AZOperatingDecodeProofHead(wrapped,head,error);
    }
-   bool LatestHeadPresent() { return FileIsExist(m_home+"clock-proof-head.bin",FILE_COMMON); }
+   bool LatestHeadPresent() { return m_configured && FileIsExist(m_home+"clock-proof-head.bin",FILE_COMMON); }
 };
 // ROUND14 Task 3: immutable global proof writer. One bound
 // transaction at a time. Flush order: artifacts -> immutable batch ->
@@ -1915,20 +2131,25 @@ class CAZClockProofWriter
 private:
    CAZFileProofStore *m_store; AZBinding m_binding; string m_home;
    bool m_has_head; AZClockProofHead m_head; long m_last_head_wrapped; bool m_in_transaction; bool m_configured;
-   bool HomeIsAbsolute(const string home)
-   {
-      int n=StringLen(home); if(n<3) return false;
-      int first=StringGetCharacter(home,0);
-      bool letter=(first>='A' && first<='Z') || (first>='a' && first<='z');
-      if(letter && StringGetCharacter(home,1)==':' && (StringGetCharacter(home,2)=='\\' || StringGetCharacter(home,2)=='/')) return true;
-      if(StringSubstr(home,0,2)=="\\\\") return true;
-      return false;
-   }
+   // ROUND16 Section B: bounded startup replay state. BeginStep
+   // advances the retained-head verification by at most one batch
+   // per call; Begin loops it only for callers that explicitly want
+   // a single-shot startup (tests, service startup), and production
+   // Timer paths must use BeginStep or a cursor Advance directly.
+   CAZClockReplayCursor m_begin_cursor; bool m_begin_active; AZClockProofHead m_begin_head; long m_begin_wrapped;
 public:
-   CAZClockProofWriter() { m_store=NULL; m_has_head=false; m_last_head_wrapped=0; m_in_transaction=false; m_configured=false; }
+   CAZClockProofWriter() { m_store=NULL; m_has_head=false; m_last_head_wrapped=0; m_in_transaction=false; m_configured=false; m_begin_active=false; m_begin_wrapped=0; }
+   // ROUND16 P1: writer Configure enforces the same resolved
+   // physical-path bound (258 UTF16 units) for absolute AND relative
+   // homes. A failed Configure (including a failed reconfigure)
+   // clears the store pointer, home, head and configured flag, so no
+   // stale configuration remains usable afterwards.
    bool Configure(CAZFileProofStore &store,const string home,const AZBinding &binding,AZError &error)
    {
+      m_store=NULL; m_home=""; m_configured=false; m_has_head=false;
       if(StringLen(home)==0 || !AZBindingValid(binding)) return AZFail(error,"operating_writer_config","bound proof home and binding required");
+      if(!store.Configured()) return AZFail(error,"operating_writer_config","proof store requires Configure before writer Configure");
+      if(!AZOperatingProofHomeCapacity(home,error)) return false;
       m_store=GetPointer(store); m_home=home; m_binding=binding; m_configured=true; error.code=""; error.message=""; return true;
    }
    bool HasHead() { return m_has_head; }
@@ -1939,21 +2160,59 @@ public:
    string LastBatchSha() { return m_has_head ? m_head.last_batch_sha256 : ""; }
    long RetainedRecordCount() { return m_has_head ? m_head.retained_record_count : 0; }
    long RetainedByteCount() { return m_has_head ? m_head.retained_byte_count : 0; }
+   // ROUND16 Section B: one bounded startup step. Returns
+   // AZ_CLOCK_REPLAY_PENDING (call again), AZ_CLOCK_REPLAY_READY
+   // (head installed, writer usable) or AZ_CLOCK_REPLAY_ERROR (head
+   // refused; the begin cursor is discarded, never resumed from an
+   // error). The latest head pointer is read once, at the first
+   // step, exactly as Begin did; a commit landing mid-begin is a
+   // single-writer violation outside this method's scope.
+   int BeginStep(const AZClockLineage &lineages[],AZError &error)
+   {
+      if(!m_configured || m_store==NULL) { AZFail(error,"operating_writer_config","writer requires Configure before BeginStep"); return AZ_CLOCK_REPLAY_ERROR; }
+      if(!m_store.Configured()) { AZFail(error,"operating_writer_config","writer requires a configured proof store before BeginStep"); return AZ_CLOCK_REPLAY_ERROR; }
+      if(!AZOperatingProofHomeCapacity(m_home,error)) return AZ_CLOCK_REPLAY_ERROR;
+      if(!m_store.LatestHeadPresent()) { m_has_head=false; m_last_head_wrapped=0; m_begin_active=false; error.code=""; error.message=""; return AZ_CLOCK_REPLAY_READY; }
+      if(!m_begin_active)
+      {
+         uchar wrapped[];
+         if(!m_store.LatestHead(m_begin_head,wrapped,error)) return AZ_CLOCK_REPLAY_ERROR;
+         m_begin_wrapped=ArraySize(wrapped); m_begin_active=true;
+      }
+      int status=m_begin_cursor.Advance(m_begin_head,m_store,lineages,error);
+      if(status==AZ_CLOCK_REPLAY_READY)
+      {
+         m_head=m_begin_head; m_last_head_wrapped=m_begin_wrapped; m_has_head=true; m_begin_active=false;
+         error.code=""; error.message=""; return status;
+      }
+      if(status==AZ_CLOCK_REPLAY_ERROR)
+      {
+         m_begin_active=false; m_begin_cursor.Reset();
+         if(StringLen(error.code)==0) AZFail(error,"operating_writer_head","retained proof prefix failed verification at startup");
+         return status;
+      }
+      error.code=""; error.message=""; return status;
+   }
    bool Begin(const AZClockLineage &lineages[],AZError &error)
    {
-      if(!m_configured || m_store==NULL) return AZFail(error,"operating_writer_config","writer requires Configure before Begin");
-      if(HomeIsAbsolute(m_home) && !AZOperatingProofPathCapacity(m_home,error)) return false;
-      if(!m_store.LatestHeadPresent()) { m_has_head=false; m_last_head_wrapped=0; error.code=""; error.message=""; return true; }
-      AZClockProofHead head; uchar wrapped[];
-      if(!m_store.LatestHead(head,wrapped,error)) return false;
-      CAZClockReplayCursor cursor;
-      if(cursor.ResetAndVerify(head,m_store,lineages,error)!=AZ_CLOCK_REPLAY_READY)
-         return AZFail(error,"operating_writer_head","retained proof prefix failed verification at startup");
-      m_head=head; m_last_head_wrapped=ArraySize(wrapped); m_has_head=true; error.code=""; error.message=""; return true;
+      // Single-shot startup convenience: loops the bounded BeginStep
+      // primitive. Production Timer paths must not call Begin for a
+      // long retained stream; they drive BeginStep (or a cursor
+      // Advance) once per call instead.
+      int status=BeginStep(lineages,error);
+      int guard=0;
+      while(status==AZ_CLOCK_REPLAY_PENDING && guard++<1000000)
+         status=BeginStep(lineages,error);
+      if(status!=AZ_CLOCK_REPLAY_READY)
+      {
+         if(StringLen(error.code)==0) return AZFail(error,"operating_writer_head","retained proof prefix failed verification at startup");
+         return false;
+      }
+      return true;
    }
    bool Commit(const AZClockProofRecord &records[],const AZOperatingProofBytes &artifacts[],const string &artifact_shas[],AZError &error)
    {
-      if(!m_configured || m_store==NULL) return AZFail(error,"operating_writer_config","writer requires Configure before Commit");
+      if(!m_configured || m_store==NULL || !m_store.Configured()) return AZFail(error,"operating_writer_config","writer requires Configure before Commit");
       if(m_in_transaction) return AZFail(error,"operating_writer_transaction","one proof-writer transaction at a time");
       m_in_transaction=true;
       bool ok=CommitInner(records,artifacts,artifact_shas,error);
@@ -2000,7 +2259,7 @@ public:
       if(new_total>1073741824) return AZFail(error,"operating_proof_capacity","proof stream over 1GiB");
       staged.retained_byte_count=new_total;
       if(!AZOperatingEncodeProofHead(staged,wrapped_head,full,error)) return false;
-      if(HomeIsAbsolute(m_home) && !AZOperatingProofPathCapacity(m_home,error)) return false;
+      if(!AZOperatingProofHomeCapacity(m_home,error)) return false;
       // Flush order: artifacts -> batch -> head payload -> pointer.
       // Writer state advances only after the pointer publish.
       for(int a=0;a<ArraySize(artifacts);a++)
@@ -2270,19 +2529,26 @@ bool AZServiceClock(const AZServiceSnapshot &service,const AZLocalConfiguration 
    if(service.sequence<checkpoint.accepted_service_sequence) return AZFail(error,"operating_service_sequence_floor","operating service sequence below the accepted floor");
    if(!AZClockLeaseStructural(service.lease,checkpoint.policy,error)) return false;
    if(!AZBindingSame(service.lease.binding,configuration.binding)) return AZFail(error,"operating_service_binding","operating lease binding mismatch");
-   // ROUND14 Task 4 equality path: after successful adoption the
-   // runtime-taking AZServiceClock requires equality of actual frame
-   // coverage/lease/head with the committed active checkpoint, plus
-   // current independent runtime freshness. It does not perform
-   // another append or require sequence growth.
+   // ROUND16 Section A equality path (I-2 restoration): after successful
+   // adoption the runtime-taking AZServiceClock requires equality of
+   // actual frame coverage/lease/head with the committed active
+   // checkpoint, plus current independent runtime freshness. It does not
+   // perform another append or require sequence growth. A genuine
+   // renewal grows the proof head and is adopted by Timer first, which
+   // updates the checkpoint lease/head together; a different lease id
+   // against the SAME committed head is refused here, even when the
+   // lease is structurally valid and runtime-fresh. The ROUND14 removal
+   // of this check is reversed: it unlocked direct Observe/Driver
+   // callers and same-sequence repeats to accept a renewed lease
+   // without adoption, which the plan's exact-equality wording does
+   // not permit. No equivalent-lease loosening is approved by this
+   // change; any such proposal remains a separate design-owner decision.
    if(AZClockCoverageEqual(service.coverage,checkpoint.coverage))
    {
       if(checkpoint.proof_head.last_sequence>0 && (service.proof_head.last_digest!=checkpoint.proof_head.last_digest || service.proof_head.last_sequence!=checkpoint.proof_head.last_sequence))
          return AZFail(error,"operating_service_head","adopted frame head must equal the committed active checkpoint head");
-      // No lease-id equality: a renewed lease carries a new id
-      // by design (observed time is in the id). The lease is
-      // bound by AZClockLeaseStructural above and by the
-      // runtime Now freshness check below, not by id equality.
+      if(service.lease.id!=checkpoint.lease.id)
+         return AZFail(error,"operating_service_lease","adopted frame lease must equal the committed active checkpoint lease; a renewal must go through Timer adoption first");
    }
    else if(ArraySize(service.coverage.rows)>0 && !AZClockCoverageAppend(checkpoint.coverage,service.coverage,configuration.clock,error)) return false;
    if(ArraySize(service.coverage.rows)==0 && (ArraySize(service.coverage.row_proof_records)>0 || ArraySize(service.coverage.proof_chain_digests)>0))

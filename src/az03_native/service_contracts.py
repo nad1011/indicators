@@ -487,11 +487,44 @@ def _dec_binding(reader: _Reader) -> dict:
 
 
 def _enc_optional_text(optional) -> bytes:
+    # ROUND16 Section A (F2 resolution) — CANONICAL encoding, byte-identical
+    # to native AZStateCodeAZOptionalText (StateCodec.mqh, UNCHANGED):
+    # Bool(present) AND Text(value) are ALWAYS emitted, so an absent
+    # optional is Bool(false) + Text("") = 8 zero bytes, never a bare Bool.
+    # The native struct default is present=false, value="", so canonical
+    # absent bytes are exactly the native default-absent bytes. Present
+    # bytes are unchanged from the old Python encoder.
+    present, value = optional
+    return _b_bool(present) + _b_text(value)
+
+
+def _dec_optional_text(reader: _Reader):
+    # Canonical decoder: always consume the Text, matching native.
+    # A present=False value is preserved verbatim (native struct semantics);
+    # canonical producers always write "" for absent, so (False, "") is the
+    # canonical absent value and round-trips byte-identically.
+    if reader.boolean():
+        return (True, reader.text())
+    return (False, reader.text())
+
+
+def _enc_optional_text_legacy(optional) -> bytes:
+    # LEGACY Python-only format (pre-ROUND16): Bool(present) plus Text
+    # ONLY when present. Preserved ONLY so old Python-encoded sidecars
+    # remain decodable (see _dec_optional_text_legacy). No production
+    # encoder path uses this: it is NOT native-decodable when absent
+    # (a native decode reads the following field's bytes as a Text
+    # length), so legacy bytes must be migrated by legacy-decode then
+    # canonical re-encode, never sent to native as-is.
     present, value = optional
     return _b_bool(present) + (_b_text(value) if present else b"")
 
 
-def _dec_optional_text(reader: _Reader):
+def _dec_optional_text_legacy(reader: _Reader):
+    # Legacy decoder: consumes no Text bytes when absent, matching the
+    # old Python encoder. Only valid on a stream produced by the legacy
+    # encoder (see decode_clock_map_legacy); applying it to canonical
+    # bytes misaligns every following field.
     if reader.boolean():
         return (True, reader.text())
     return (False, "")
@@ -553,6 +586,73 @@ def _dec_clock_map(reader: _Reader) -> dict:
     clock_map["rows"] = [_dec_clock_row(reader) for _ in range(count)]
     count = reader.integer()
     clock_map["ny_rows"] = [_dec_ny_row(reader) for _ in range(count)]
+    return clock_map
+
+
+def _enc_envelope_legacy(envelope: dict) -> bytes:
+    return (_b_text(envelope["version"]) + _b_text(envelope["kind"])
+            + _b_text(envelope["time_basis"]) + _enc_binding(envelope["binding"])
+            + _enc_optional_text_legacy(envelope["utc"]))
+
+
+def _dec_envelope_legacy(reader: _Reader) -> dict:
+    return {"version": reader.text(), "kind": reader.text(), "time_basis": reader.text(),
+            "binding": _dec_binding(reader), "utc": _dec_optional_text_legacy(reader)}
+
+
+def _enc_clock_map_legacy(clock_map: dict) -> bytes:
+    out = (_enc_envelope_legacy(clock_map["envelope"]) + _b_text(clock_map["id"])
+           + _b_long(clock_map["server_from"]) + _b_long(clock_map["server_until"])
+           + _b_int(clock_map["offset_seconds"]) + _b_bool(clock_map["verified"])
+           + _enc_optional_text_legacy(clock_map["evidence_id"])
+           + _b_text(clock_map["map_version"]))
+    out += _b_int(len(clock_map["rows"])) + b"".join(
+        _enc_clock_row(r) for r in clock_map["rows"])
+    out += _b_int(len(clock_map["ny_rows"])) + b"".join(
+        _enc_ny_row(r) for r in clock_map["ny_rows"])
+    return out
+
+
+def _dec_clock_map_legacy(reader: _Reader) -> dict:
+    clock_map = {"envelope": _dec_envelope_legacy(reader), "id": reader.text(),
+                 "server_from": reader.long(), "server_until": reader.long(),
+                 "offset_seconds": reader.integer(), "verified": reader.boolean(),
+                 "evidence_id": _dec_optional_text_legacy(reader), "map_version": reader.text()}
+    count = reader.integer()
+    clock_map["rows"] = [_dec_clock_row(reader) for _ in range(count)]
+    count = reader.integer()
+    clock_map["ny_rows"] = [_dec_ny_row(reader) for _ in range(count)]
+    return clock_map
+
+
+def encode_clock_map(clock_map: dict) -> bytes:
+    """Canonical (native-identical) clock-map bytes. See _enc_optional_text."""
+    return _enc_clock_map(clock_map)
+
+
+def decode_clock_map(data: bytes) -> dict:
+    """Canonical clock-map decode; trailing bytes are refused (binary_trailing)."""
+    reader = _Reader(data)
+    clock_map = _dec_clock_map(reader)
+    reader.end()
+    return clock_map
+
+
+def encode_clock_map_legacy(clock_map: dict) -> bytes:
+    """Legacy Python-only clock-map bytes (absent optionals omit Text).
+
+    Decodable only by decode_clock_map_legacy / the old Python decoder;
+    NOT native-decodable when any optional is absent. Kept so retained
+    old Python sidecars can be read and migrated (legacy decode, then
+    canonical re-encode), never for new cross-language bytes."""
+    return _enc_clock_map_legacy(clock_map)
+
+
+def decode_clock_map_legacy(data: bytes) -> dict:
+    """Legacy Python-only clock-map decode; trailing bytes are refused."""
+    reader = _Reader(data)
+    clock_map = _dec_clock_map_legacy(reader)
+    reader.end()
     return clock_map
 
 
@@ -2022,6 +2122,85 @@ def proof_path_capacity(absolute_home: str) -> bool:
     return all(units + suffix <= 258 for suffix in (83, 86, 20))
 
 
+def utf16_units(text: str) -> int:
+    """Windows UTF16 code units of a string (supplementary chars count 2)."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def resolve_proof_home(home: str, common_data_path=None) -> str:
+    """Resolve a store/writer home to its physical path, for capacity
+    checks only (never used as an I/O path -- native I/O stays relative
+    with FILE_COMMON). Mirrors native AZOperatingResolvedProofHome in
+    mt5/Include/AZ03/OperatingClock.mqh exactly: absolute homes resolve
+    to themselves (separators normalized to backslashes); relative homes
+    resolve to ``<common>\\Files\\<home>``. Relative homes must end with
+    a separator, must not be rooted or drive-qualified, and must not
+    contain a ``..`` segment (refused, never normalized away). Raises
+    ValueError("operating_path_capacity") on any refusal."""
+    if not isinstance(home, str) or not home:
+        raise ValueError("operating_path_capacity")
+    from pathlib import PureWindowsPath
+
+    normalized = home.replace("/", "\\")
+    if not normalized.endswith("\\"):
+        raise ValueError("operating_path_capacity")
+    if PureWindowsPath(normalized).is_absolute():
+        return normalized
+    if normalized.startswith("\\") or ":" in normalized:
+        raise ValueError("operating_path_capacity")
+    segments = [seg for seg in normalized.split("\\") if seg]
+    if not segments or any(seg == ".." for seg in segments):
+        raise ValueError("operating_path_capacity")
+    if not common_data_path:
+        raise ValueError("operating_path_capacity")
+    common = str(common_data_path).replace("/", "\\").rstrip("\\")
+    if not common:
+        raise ValueError("operating_path_capacity")
+    return common + "\\Files\\" + "\\".join(segments) + "\\"
+
+
+def proof_home_capacity(home: str, common_data_path=None) -> bool:
+    """Store-boundary preflight for absolute AND relative homes:
+    resolve, then apply the 258-unit bound. Mirrors native
+    AZOperatingProofHomeCapacity. Relative homes previously skipped the
+    native Writer's absolute-only preflight; this closes that gap."""
+    try:
+        resolved = resolve_proof_home(home, common_data_path)
+    except ValueError:
+        return False
+    return proof_path_capacity(resolved)
+
+
+def tester_storage_root_valid(root: str) -> bool:
+    """Mirror of the tester branches of native AZStorageDirectory in
+    mt5/Include/AZ03/Ownership.mqh, for fixture validation only. Accepts
+    the exact 43-character ``AZ03-Test/<32hex>/`` root and the ROUND16
+    P3 tester-only short root ``AZ03-T/<32hex>/`` (40 characters).
+    The production root ``AZ03-Native/`` is NOT a tester root and is
+    refused here; the native non-Tester branch is unchanged."""
+    if not isinstance(root, str):
+        return False
+    if len(root) == 43 and root.startswith("AZ03-Test/") and root.endswith("/"):
+        nonce = root[10:42]
+    elif len(root) == 40 and root.startswith("AZ03-T/") and root.endswith("/"):
+        nonce = root[7:39]
+    else:
+        return False
+    return len(nonce) == 32 and all(ch in "0123456789abcdef" for ch in nonce)
+
+
+def tester_storage_directory(root: str, binding_hash: str) -> str:
+    """Tester owner directory for a validated tester root and a full
+    64-hex binding hash: ``root + hash + "/"`` (108 chars under the
+    43-char root, 105 under the 40-char short root)."""
+    if not tester_storage_root_valid(root):
+        raise ValueError("storage_namespace")
+    if (not isinstance(binding_hash, str) or len(binding_hash) != 64
+            or any(ch not in "0123456789abcdef" for ch in binding_hash)):
+        raise ValueError("storage_namespace")
+    return root + binding_hash + "/"
+
+
 def encode_proof_batch(records, *, previous_name: str, previous_sha: str):
     if not records or len(records) > PROOF_BATCH_MAX_RECORDS:
         raise ValueError("operating_batch_size")
@@ -2100,6 +2279,12 @@ class MemoryProofStore:
 
     def put_artifact(self, sha256: str, data: bytes):
         if hashlib.sha256(data).hexdigest() != sha256:
+            raise ValueError("operating_artifact_sha")
+        # Content-addressed immutability (mirrors FileProofStore and
+        # the native store): a different payload under an existing
+        # address refuses instead of silently replacing it.
+        existing = self.artifacts.get(sha256)
+        if existing is not None and existing != data:
             raise ValueError("operating_artifact_sha")
         self.artifacts[sha256] = data
 
@@ -3033,6 +3218,20 @@ def recovery_confirm(candidate: dict, *, flat: bool, pending_order: bool,
     return committed
 
 
+def _coverage_equal(a, b) -> bool:
+    # Mirror of native AZClockCoverageEqual (OperatingClock.mqh): digest,
+    # sequence, policy generation, historical digest, rows field-for-field,
+    # proof references and chain digests. Missing fields mean "not equal"
+    # (fail closed into the append path / refusal), never a match.
+    if type(a) is not dict or type(b) is not dict:
+        return False
+    fields = ("digest", "sequence", "policy_generation", "historical_digest",
+              "rows", "row_proof_records", "proof_chain_digests")
+    if any(field not in a or field not in b for field in fields):
+        return False
+    return all(a[field] == b[field] for field in fields)
+
+
 def service_clock_operating(service: dict, configuration: dict, checkpoint: dict,
                             runtime, quote: dict, marker: dict) -> int:
     """Runtime-taking AZServiceClock mirror (native OperatingClock.mqh).
@@ -3040,9 +3239,18 @@ def service_clock_operating(service: dict, configuration: dict, checkpoint: dict
     The old four-argument historical-only overload is unchanged and stays
     the only path for v1 snapshots. This overload requires a v2 snapshot
     with lease-v1 evidence, a service sequence at/above the accepted
-    floor, structural coverage append for any new coverage rows, and a
-    live runtime anchor; it returns derived UTC milliseconds and never
-    accepts a caller-supplied now."""
+    floor, and a live runtime anchor; it returns derived UTC milliseconds
+    and never accepts a caller-supplied now.
+
+    ROUND16 Section A (I-2 restoration): when the service coverage
+    EQUALS the checkpoint coverage, the frame must also match the
+    committed proof head (when the checkpoint head is set) AND the
+    committed lease id exactly — the native equality path, restored.
+    A genuine renewal does NOT pass here with a new lease id against
+    the old checkpoint: it must first go through Timer adoption, which
+    updates the checkpoint lease/head together, and only then satisfies
+    this check against the new checkpoint. Non-equal coverage still
+    follows the append path below (and refuses on append failure)."""
     if not configuration.get("confirmed"):
         raise ValueError("operating_service_configuration")
     if not binding_matches(service.get("binding", {}), configuration.get("binding", {})):
@@ -3065,9 +3273,33 @@ def service_clock_operating(service: dict, configuration: dict, checkpoint: dict
     coverage = service.get("coverage")
     if type(coverage) is not dict:
         raise ValueError("operating_service_coverage")
-    if coverage.get("rows"):
-        coverage_append(checkpoint["coverage"], coverage, configuration["clock"])
+    checkpoint_coverage = checkpoint.get("coverage")
+    if _coverage_equal(coverage, checkpoint_coverage):
+        # Equality path (restored Section A): same coverage must carry
+        # the same committed head and the same committed lease id.
+        head = service.get("proof_head") or {}
+        checkpoint_head = checkpoint.get("proof_head") or {}
+        if checkpoint_head.get("last_sequence", 0) > 0 and (
+                head.get("last_digest") != checkpoint_head.get("last_digest")
+                or head.get("last_sequence") != checkpoint_head.get("last_sequence")):
+            raise ValueError("operating_service_head")
+        checkpoint_lease = checkpoint.get("lease")
+        if (type(checkpoint_lease) is not dict
+                or checkpoint_lease.get("id") != lease.get("id")):
+            raise ValueError("operating_service_lease")
+    elif coverage.get("rows"):
+        coverage_append(checkpoint_coverage, coverage, configuration["clock"])
     elif coverage.get("row_proof_records") or coverage.get("proof_chain_digests"):
+        raise ValueError("operating_service_coverage")
+    # ROUND16 Section C (Section A M1): native AZServiceClock refuses
+    # empty coverage carrying proof references AFTER the equality /
+    # append branches (OperatingClock.mqh:2417-2419). The equality
+    # path above could previously pass a coverage-equal empty
+    # coverage with proof refs; this unconditional check closes it
+    # in the mirror exactly as native does.
+    if not coverage.get("rows") and (
+            coverage.get("row_proof_records")
+            or coverage.get("proof_chain_digests")):
         raise ValueError("operating_service_coverage")
     if runtime is None or not runtime.anchored:
         raise ValueError("operating_service_runtime")

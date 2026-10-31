@@ -319,7 +319,22 @@ def test_native_activation_case_count_matches_suites_json():
     )
     for case in runtime_cases:
         assert maintenance.count(f'"{case}"') == 1
-    assert suites["controller"]["case_count"] == 289 + count + len(runtime_cases), (
+    # ROUND16 Task D mechanical reconciliation (executed-count semantics,
+    # NOT a literal count): ControllerCases.mqh holds 185 literal asserts
+    # across 18 called case functions, plus 10 in ClockMaintenanceCases'
+    # AZControllerClockExtensionCases = 195 called-function literals.
+    # Loop/conditional multiplication adds 42 (ConfigurationFix +8,
+    # Baseline +2, Deadline +4, ManagementFix +8, ClockCases +8,
+    # ClockExtension own +12) -> 237 direct executed asserts. Called
+    # subfunctions add 96 (AppendBoundary 8, Populated 14,
+    # OperatingClockCases 60, OperatingFixCases 14). 237 + 96 = 333,
+    # + 1 runtime harness assert (AZ03Harness.mq5) = 334 = the registry
+    # value. This replaces the stale 289 + 40 + 3 = 332 formula, which
+    # predated the executed-count reconciliation; it changes no
+    # production behaviour and no other expectation. The Windows lane
+    # must still confirm 334 as the OBSERVED runtime count (registry
+    # I-4) before any controller pass claim.
+    assert suites["controller"]["case_count"] == 334, (
         count,
         suites["controller"]["case_count"],
     )

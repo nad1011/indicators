@@ -728,12 +728,29 @@ void AZControllerManagementFixCases()
 // after the bound quote's UTC image, so derived time at Confirm sits
 // ~100-600 ms after the quote image, inside the 2000 ms agreement bound
 // with margin either way.
+// ROUND16 P4 DECISION (same P3 pattern as AZCITimerRoot, tester-only):
+// this case alone runs under the short tester root "AZ03-T/<32hex>/"
+// (40 characters) instead of "AZ03-Test/<32hex>/" (43). JUSTIFICATION:
+// the owner directory is root + 64-hex binding hash + separator, so
+// under the long root it is 108 relative characters and its artifact
+// destination is 259 units on a 58-unit Common path -- a refusal the
+// bound REQUIRES, not a defect to work around. The short root saves
+// exactly 3 units (259 -> 256 on the reporting machine) while keeping
+// the complete 32-hex nonce, strict isolation (distinct "AZ03-T/"
+// prefix, still nonce-scoped and binding-hash-scoped), and unchanged
+// production roots. Under the short root Live is impossible and an
+// activation install would refuse; neither is used by this case, and
+// the recovery binding magic (9821) is unique, so no directory
+// collides with any other case. The bound itself is NOT loosened:
+// the capacity assert below fails closed on longer Common paths
+// (it fits while Common is at most 60 units).
+string AZControllerShortRoot() { return "AZ03-T/"+AZ03_RUN_NONCE+"/"; }
 void AZControllerClockRecoveryCases()
 {
    AZError error; CAZExecutionBroker broker; CAZMutableState unused; AZSetup setup; AZReadiness ready;
    AZControllerFixture(broker,unused,setup,ready,"9821"); broker.refresh_uptime=true; AZBinding b=unused.value.envelope.binding;
    CAZFixtureRates rates; AZFixtureSource(rates); rates.fail_read=true; CAZControllerOperatingService service; CAZController controller;
-   AZAssert(controller.Init(AZStateRoot(),b,az_controller_build,az_controller_reference,error,GetPointer(broker),GetPointer(rates),GetPointer(service),false),"clock_recovery_init");
+   AZAssert(controller.Init(AZControllerShortRoot(),b,az_controller_build,az_controller_reference,error,GetPointer(broker),GetPointer(rates),GetPointer(service),false),"clock_recovery_init");
    AZControlRequest request; request.binding=b; request.action="configuration"; request.configuration=AZControllerConfiguration(broker,b);
    AZAssert(controller.Stage(request,error) && controller.Confirm(error),"clock_recovery_configuration");
    AZState configured; controller.State(configured);
@@ -756,7 +773,45 @@ void AZControllerClockRecoveryCases()
    frame.clock_observed_server=broker.account.server_epoch; frame.clock_expires_server=broker.account.server_epoch+600;
    frame.service_instance="svc-1"; frame.consumer_instance=challenge.consumer_instance; frame.challenge_nonce=challenge.nonce;
    frame.produced_uptime_msc=pair_uptime; frame.pair_uptime_msc=pair_uptime;
-   frame.proof_head.binding=b; frame.proof_head.last_sequence=1; frame.proof_head.last_digest=AZOperatingTestHex("a");
+   // ROUND16 P4: the frame carries a GENUINELY PUBLISHED proof head,
+   // not a hand-built digest. The previous fixture set last_sequence=1
+   // with a 64x"a" digest, first_sequence=0, and empty manifest/batch
+   // fields, which VerifyHeadBasics refuses (manifest mismatch, and
+   // first_sequence!=1) -- so Timer never reached the path bound at
+   // all on the baseline; the path refusal is a second, later layer
+   // that the short root above removes. The genuine head is published
+   // into the controller's own owner directory, the same directory
+   // Timer's proof_store reads, so Timer's cursor replays exactly
+   // this batch: one quote record (sequence 1, previous digest empty,
+   // lineage from the authorized policy), giving an empty coverage
+   // (a quote-only batch folds no rows), which is also what Timer's
+   // cursor computes from the same batch under its empty checkpoint
+   // lineages (a quote folds in learn mode; no lease or transition
+   // ever sets the coverage historical/generation fields).
+   AZClockProofHead rec_head; AZClockCoverage rec_verified;
+   CAZFileProofStore rec_store; CAZClockProofWriter rec_writer;
+   string rec_lineage_id=""; bool rec_id_ok=AZClockLineageId(controller_policy,rec_lineage_id,error);
+   AZClockLineage rec_lineages[]; ArrayResize(rec_lineages,1);
+   rec_lineages[0].id=rec_lineage_id; rec_lineages[0].historical_digest=configured_digest;
+   rec_lineages[0].historical=configured.controls.configuration.clock; rec_lineages[0].policy=controller_policy;
+   bool rec_setup=rec_id_ok && rec_store.Configure(controller.Directory(),error) && rec_writer.Configure(rec_store,controller.Directory(),b,error) && rec_writer.Begin(rec_lineages,error);
+   AZClockQuoteProof rec_quote; rec_quote.symbol=b.symbol; rec_quote.server_msc=broker.account.server_epoch*1000; rec_quote.observed_uptime_msc=(long)GetTickCount64(); rec_quote.active_lease_record=0; rec_quote.bid=broker.account.quote.bid; rec_quote.ask=broker.account.quote.ask;
+   CAZBinaryIO rec_io; AZClockQuoteProof rec_copy=rec_quote; uchar rec_payload[];
+   bool rec_enc=rec_setup && AZOperatingCodeAZClockQuoteProof(rec_io,rec_copy) && rec_io.Bytes(rec_payload);
+   AZClockProofRecord rec_record; rec_record.binding=b; rec_record.sequence=1; rec_record.lineage_id=rec_lineage_id; rec_record.kind="quote"; rec_record.previous_digest="";
+   ArrayResize(rec_record.payload,ArraySize(rec_payload)); ArrayCopy(rec_record.payload,rec_payload,0,0,ArraySize(rec_payload));
+   string rec_digest=""; bool rec_dig=rec_enc && AZOperatingProofRecordDigest(rec_record,rec_digest,error);
+   rec_record.digest=rec_digest;
+   AZClockProofRecord rec_records[]; ArrayResize(rec_records,1); rec_records[0]=rec_record;
+   AZOperatingProofBytes rec_no_artifacts[]; string rec_no_shas[];
+   bool rec_commit=rec_dig && rec_writer.Commit(rec_records,rec_no_artifacts,rec_no_shas,error);
+   bool rec_head_ok=rec_commit && rec_writer.Head(rec_head);
+   CAZClockReplayCursor rec_cursor; int rec_ready=rec_head_ok ? rec_cursor.ResetAndVerify(rec_head,rec_store,rec_lineages,error) : AZ_CLOCK_REPLAY_ERROR;
+   bool rec_ver_ok=rec_ready==AZ_CLOCK_REPLAY_READY && rec_cursor.VerifiedCoverage(rec_verified,error);
+   AZAssert(rec_setup && rec_commit && rec_head_ok && rec_ver_ok && rec_head.last_sequence==1 && ArraySize(rec_verified.rows)==0,"clock_recovery_fixture_head_verified");
+   string rec_resolved=""; bool rec_res_ok=AZOperatingResolvedProofHome(controller.Directory(),rec_resolved,error);
+   AZAssert(StringLen(controller.Directory())==105 && rec_res_ok && AZOperatingProofPathCapacity(rec_resolved,error),"clock_recovery_short_root_home_fits_bound");
+   frame.proof_head=rec_head; frame.coverage=rec_verified;
    AZClockLease service_lease; service_lease.binding=b; service_lease.id="az03-clock-lease-service"; service_lease.policy_id="policy-1";
    service_lease.historical_digest=configured_digest; service_lease.source_id="cloudflare_trace+google_generate_204"; service_lease.source_version="az03-clock-lease-v1";
    service_lease.previous_digest=""; service_lease.service_instance="svc-1"; service_lease.consumer_instance=challenge.consumer_instance; service_lease.challenge_nonce=challenge.nonce;

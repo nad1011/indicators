@@ -62,6 +62,26 @@ def _digest(value) -> str:
     return hashlib.sha256(_canonical(value).encode()).hexdigest()
 
 
+def _digest_any(value) -> str:
+    """Digest over values that may contain bytes (e.g. a full state
+    with a migration blob): bytes become hex text before canonical
+    JSON encoding. Used only for the journal record digest, never
+    for policy/checkpoint digests, which stay pure-JSON."""
+
+    def clean(item):
+        if isinstance(item, bytes):
+            return {"__bytes_hex__": item.hex()}
+        if isinstance(item, dict):
+            return {key: clean(val) for key, val in item.items()}
+        if isinstance(item, (list, tuple)):
+            return [clean(val) for val in item]
+        return item
+
+    return hashlib.sha256(
+        json.dumps(clean(value), sort_keys=True,
+                   separators=(",", ":")).encode()).hexdigest()
+
+
 def empty_state() -> dict:
     """A fresh controller state: no accepted checkpoint, no watermark."""
     return {"checkpoint": {"policy": None, "lease": None, "coverage": None,
@@ -89,6 +109,15 @@ class OperatingJournal:
         self.committed_trailer = None
         self.pending_trailer = None
         self.fail_next_commit = False
+        # ROUND16 Section C: the committed-journal identity that an
+        # authority descriptor must name exactly. commit_count is the
+        # journal sequence of the latest committed transaction (0
+        # before any commit); record_digest is the digest of the
+        # committed (state, trailer) pair; owner_generation is set by
+        # the caller to the bound owner generation at commit time.
+        self.commit_count = 0
+        self.record_digest = ""
+        self.owner_generation = 0
 
     def stage_trailer(self, trailer) -> None:
         if trailer is None:
@@ -108,6 +137,10 @@ class OperatingJournal:
             self.pending_trailer = None
         # Ordinary commits preserve the committed trailer exactly.
         self.committed_state = copy.deepcopy(state)
+        self.commit_count += 1
+        self.record_digest = _digest_any(
+            {"state": self.committed_state,
+             "trailer": self.committed_trailer})
         return copy.deepcopy(self.committed_state)
 
     def restart(self):
@@ -136,23 +169,121 @@ def stage_candidate(hist_map: dict, policy: dict, challenge: dict,
               "challenge": copy.deepcopy(challenge),
               "map": copy.deepcopy(hist_map),
               "policy": copy.deepcopy(policy),
+              "binding": copy.deepcopy(policy.get("binding", {})),
               "stage_uptime_msc": stage_uptime_msc,
               "expires_uptime_msc": stage_uptime_msc + STAGE_LIFETIME_MSC,
               "staged_policy_digest": _digest(policy)}
     return staged
 
 
+def _is_hex64(value) -> bool:
+    return (type(value) is str and len(value) == 64
+            and all(c in "0123456789abcdef" for c in value))
+
+
+def consumed_mapping_digest(view_rows) -> str:
+    """Recomputed consumed-mapping digest: the canonical span list of
+    the effective view rows a consumed region must map under. Callers
+    must recompute this from actual view rows, never trust a caller
+    digest on its own."""
+    text = "".join(
+        f"{row['server_from']},{row['server_until']},"
+        f"{row['utc_from']},{row['utc_until']};"
+        for row in view_rows)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def check_consumed_mapping(consumed_regions, view_rows) -> bool:
+    """Every consumed region's entered UTC must lie inside an
+    effective-view row span, or equal the last row's utc_until
+    (native F-C5 rule). Returns False on any uncovered region."""
+    for region in consumed_regions:
+        entered = region.get("entered")
+        covered = False
+        for row in view_rows:
+            if row["utc_from"] <= entered < row["utc_until"]:
+                covered = True
+        if not covered and view_rows and entered == view_rows[-1]["utc_until"]:
+            covered = True
+        if not covered:
+            return False
+    return True
+
+
+def validate_candidate_proof(candidate: dict, *, store, lineages,
+                             proof_head: dict) -> None:
+    """Real store replay for a candidate frame (ROUND16 Section C).
+    Drives a ReplayCursor to READY over the candidate's proof head
+    (bounded slices, one batch per advance), requires the replayed
+    head to equal the candidate head exactly, and requires every
+    record under the candidate lineage to be a quote, HTTP or lease
+    record: no step or coalesce record may reference a candidate
+    lease, and a candidate frame's coverage stays zero rows. A caller
+    summary digest is never accepted as proof; a missing store, a
+    forged head, or a step/coalesce under the candidate lineage
+    refuses. The caller supplies proof_head (the candidate frame's
+    retained head) and lineages (including the candidate lineage
+    descriptor); this function reads only store bytes."""
+    from az03_native.clock_producer import ReplayCursor, ReplayStatus, read_all_records
+    if store is None or lineages is None or not isinstance(proof_head, dict):
+        _fail("operating_proof_store_required")
+    cursor = ReplayCursor()
+    status = cursor.advance(proof_head, store, lineages)
+    guard = 0
+    while status == ReplayStatus.PENDING and guard < 100000:
+        status = cursor.advance(proof_head, store, lineages)
+        guard += 1
+    if status != ReplayStatus.READY:
+        _fail(cursor.error_code() or "operating_replay_error")
+    # READY for this exact target head is itself the head proof: the
+    # cursor verifies the head's digest chain from store bytes, so a
+    # forged head cannot reach READY here.
+    lineage_id = candidate.get("candidate_lineage_id")
+    if not lineage_id:
+        _fail("operating_candidate_lineage")
+    try:
+        records = read_all_records(store, proof_head)
+    except Exception:
+        _fail("operating_candidate_proof")
+    seen = False
+    for record in records:
+        if record.get("lineage_id") != lineage_id:
+            continue
+        seen = True
+        if record.get("kind") not in ("quote", "http", "lease"):
+            _fail("operating_candidate_coverage")
+    if not seen:
+        _fail("operating_candidate_proof")
+
+
 def confirm_policy(staged: dict, candidate: dict, *, confirm_uptime: int,
                    account: dict, current_challenge: dict,
                    consumed_digest: str, journal: OperatingJournal,
-                   state: dict) -> dict:
+                   state: dict, quote=None, runtime=None, marker=None,
+                   store=None, lineages=None, proof_head=None,
+                   consumed_regions=None, effective_view=None) -> dict:
     """Actual Confirm. Refreshes the account (the caller supplies the
     current bound account snapshot), replays the candidate in the
     caller, and rechecks every guard; commits policy/trailer ONCE.
     Any refusal leaves state and trailer byte-identical and exports
     nothing. Confirm may refresh the pair only for identical staged
     bytes: a candidate whose map/policy digest differs from the staged
-    digest refuses."""
+    digest refuses.
+
+    ROUND16 Section C hardening (no safe defaults): the account
+    snapshot must be COMPLETE — positions and orders keys present
+    and empty, resolved present and True, binding present and equal
+    to the staged binding. A missing positions/orders/resolved/
+    binding field refuses; it never defaults to flat/resolved/bound.
+    The candidate lease must be explicit and bind the staged policy
+    offset. confirm_uptime must be monotonic (at/after Stage) and
+    the candidate produced time must not be in the future. When a
+    runtime + quote + marker are supplied, runtime.now rechecks the
+    candidate lease against the current bound quote. When a store is
+    supplied, validate_candidate_proof replays the candidate head
+    from real store bytes. When consumed_regions + effective_view
+    are supplied, the consumed mapping is recomputed from the view
+    rows and must match consumed_digest."""
     if candidate.get("request_id") != staged["request_id"]:
         _fail("operating_candidate_request")
     if candidate.get("challenge") != staged["challenge"]:
@@ -161,8 +292,11 @@ def confirm_policy(staged: dict, candidate: dict, *, confirm_uptime: int,
         _fail("operating_candidate_replaced_challenge")
     if confirm_uptime > staged["expires_uptime_msc"]:
         _fail("operating_candidate_stale")
+    if confirm_uptime < staged["stage_uptime_msc"]:
+        _fail("operating_candidate_clock_jump")
     produced = candidate.get("produced_uptime_msc")
-    if type(produced) is not int or confirm_uptime - produced > MAX_OBSERVATION_GAP_MSC \
+    if type(produced) is not int or produced > confirm_uptime \
+            or confirm_uptime - produced > MAX_OBSERVATION_GAP_MSC \
             or produced < candidate.get("pair_uptime_msc", produced):
         _fail("operating_candidate_stale")
     if _digest(candidate.get("policy", {})) != staged["staged_policy_digest"] \
@@ -173,12 +307,48 @@ def confirm_policy(staged: dict, candidate: dict, *, confirm_uptime: int,
         _fail("operating_policy_limits")
     if policy.get("confirmed"):
         _fail("operating_candidate_self_confirm")
-    if account.get("positions") or account.get("orders"):
+    # Complete bound account state: no missing field defaults safe.
+    if not isinstance(account, dict) or "positions" not in account \
+            or "orders" not in account or "resolved" not in account \
+            or "binding" not in account:
+        _fail("operating_candidate_account_incomplete")
+    if account["positions"] or account["orders"]:
         _fail("operating_candidate_pending_order")
-    if not account.get("resolved", True):
+    if account["resolved"] is not True:
         _fail("operating_candidate_unresolved")
-    if consumed_digest is None:
+    if account["binding"] != staged.get("binding", policy.get("binding")):
+        _fail("operating_candidate_binding")
+    # Explicit lease: present, structurally bound to the policy
+    # offset, and (when it carries a binding) to the staged binding.
+    lease = candidate.get("lease")
+    if not isinstance(lease, dict):
+        _fail("operating_candidate_lease")
+    if lease.get("offset_seconds") != policy.get("offset_seconds"):
+        _fail("operating_candidate_lease")
+    if type(lease.get("observed_utc")) is not int \
+            or lease["observed_utc"] <= 0:
+        _fail("operating_candidate_lease")
+    if "binding" in lease and lease["binding"] != staged.get(
+            "binding", policy.get("binding")):
+        _fail("operating_candidate_binding")
+    if not _is_hex64(consumed_digest):
         _fail("operating_candidate_consumed_mapping")
+    if consumed_regions is not None and effective_view is not None:
+        if not check_consumed_mapping(consumed_regions, effective_view):
+            _fail("operating_candidate_consumed_mapping")
+        if consumed_mapping_digest(effective_view) != consumed_digest:
+            _fail("operating_candidate_consumed_mapping")
+    if runtime is not None:
+        if quote is None or marker is None:
+            _fail("operating_candidate_quote_required")
+        try:
+            runtime.now(lease, quote, marker)
+        except ValueError as exc:
+            raise AdoptionError(str(exc)
+                                or "operating_candidate_quote") from exc
+    if store is not None:
+        validate_candidate_proof(candidate, store=store,
+                                 lineages=lineages, proof_head=proof_head)
     # Full-flat: no positions, no orders (checked above), resolved.
     confirmed_policy = copy.deepcopy(policy)
     confirmed_policy["confirmed"] = True
@@ -224,6 +394,82 @@ def repair_export(journal: OperatingJournal) -> dict:
     return export_authorized_policy(journal)
 
 
+def export_authorized_policy_with_descriptor(
+        journal: OperatingJournal) -> tuple[dict, dict]:
+    """Export ONLY after a committed journal checkpoint authorizes it,
+    WITH the exact authority descriptor the service must verify. The
+    descriptor is published LAST, after the policy file: it names the
+    committed journal sequence, owner generation, record digest, and
+    policy digest. It is a lookup descriptor, not an alternate
+    authorization source — the journal trailer stays authoritative."""
+    policy = export_authorized_policy(journal)
+    authority = {
+        "binding": copy.deepcopy(policy.get("binding", {})),
+        "authorization_sequence": journal.commit_count,
+        "authorization_owner_generation": journal.owner_generation,
+        "authorization_record_digest": journal.record_digest,
+        "policy_digest": _digest(policy),
+    }
+    return policy, authority
+
+
+def verify_authorized_policy(journal: OperatingJournal, authority: dict,
+                             policy: dict) -> dict:
+    """Service policy loading verification (ROUND16 Section C).
+    Verifies the committed authority AND the exact descriptor /
+    journal / binding / generation / policy links. An operator file
+    with confirmed=true alone is INSUFFICIENT: absent, torn, foreign,
+    stale, and revoked exports refuse BEFORE acquisition.
+
+    - absent: no committed trailer, or no authority descriptor.
+    - torn: the authority's policy digest does not match the
+      supplied policy bytes, or the trailer checksum fails.
+    - foreign: binding mismatch (policy, authority, or trailer).
+    - stale: the authority's sequence / record digest / generation
+      does not match the CURRENT committed journal tip.
+    - revoked: the authority is self-consistent with the supplied
+      policy, but the committed trailer authorizes a DIFFERENT
+      policy (a superseded export)."""
+    if journal.committed_trailer is None or authority is None:
+        _fail("operating_policy_authority_absent")
+    if not isinstance(policy, dict) or not policy.get("confirmed"):
+        _fail("operating_policy_export_requires_committed_journal")
+    trailer = journal.committed_trailer
+    if trailer.get("digest") != _digest(trailer["checkpoint"]):
+        _fail("operating_policy_export_checksum")
+    trailer_policy = trailer["checkpoint"].get("policy")
+    if not isinstance(trailer_policy, dict) \
+            or not trailer_policy.get("confirmed"):
+        _fail("operating_policy_export_requires_committed_journal")
+    if policy.get("binding") != trailer_policy.get("binding") \
+            or authority.get("binding") != trailer_policy.get("binding"):
+        _fail("operating_policy_foreign")
+    if authority.get("policy_digest") != _digest(policy):
+        _fail("operating_policy_torn")
+    if authority.get("policy_digest") != _digest(trailer_policy):
+        # Self-consistent with the file, but the journal authorizes
+        # something else: a superseded (revoked) export.
+        _fail("operating_policy_revoked")
+    if authority.get("authorization_sequence") != journal.commit_count \
+            or authority.get("authorization_record_digest") \
+            != journal.record_digest \
+            or authority.get("authorization_owner_generation") \
+            != journal.owner_generation:
+        _fail("operating_policy_stale")
+    if policy != trailer_policy:
+        _fail("operating_policy_torn")
+    return copy.deepcopy(policy)
+
+
+def repair_export_from_authority(journal: OperatingJournal,
+                                 authority: dict, policy: dict) -> dict:
+    """Deterministic crash repair from committed journal state:
+    re-verify the already-committed authority descriptor and re-issue
+    the policy. This is NOT another Confirm and fabricates no record:
+    a torn, foreign, stale, or revoked descriptor still refuses."""
+    return verify_authorized_policy(journal, authority, policy)
+
+
 # ---------------- adoption ----------------
 
 def _marker_equal(a, b) -> bool:
@@ -246,123 +492,305 @@ def fresh_pair_frame(frame: dict, *, pair_uptime_msc: int,
     return out
 
 
+class BoundedAdoption:
+    """ROUND16 Section B: the Timer mirror of Controller adoption.
+    The cursor and the pending frame survive across timer_step calls;
+    each call advances replay by at most one batch (<= 256 records,
+    including any uncached dependency batch: a coalesce reference
+    outside the verified group refuses instead of pulling extra
+    records beyond the budget) and PENDING installs nothing. Phase 0
+    = idle, 1 = verifying the committed head (so it can be
+    MarkAccepted), 2 = verifying the staged target head. MarkAccepted
+    for the NEW head happens only after the journal commit in the
+    completing step; MarkAccepted for the COMMITTED head happens in
+    phase 1 because proves_coverage_advance requires an accepted
+    state, and it records cursor state only, granting no capability
+    by itself. A pre-commit freshness failure (marker changed, quote
+    stale or absent) discards the attempt WITHOUT poisoning: the
+    frame is simply not adopted. A failed journal commit returns
+    status "error" with no MarkAccepted and no state change, so a
+    retry re-runs the commit-time rechecks before committing. An
+    ERROR cursor is discarded, never resumed (a failed fold may have
+    partially applied one batch). timer_step returns a dict with
+    status ("pending", "ready", "blocked", "error"), phase,
+    decoded_delta (records decoded by this step, 0 on a refused or
+    already-ready step), code (refusal, when blocked/error), and
+    state (the new state, only when ready, or a poisoned state when
+    the post-commit MarkAccepted itself fails). The input state is
+    never mutated; clock_now is accepted for signature parity with
+    adopt_frame (the runtime's own monotonic source is authority).
+    """
+
+    def __init__(self, state: dict, journal: OperatingJournal):
+        self._state = copy.deepcopy(state)
+        self.journal = journal
+        self._cursor = None
+        self._phase = 0
+        self._frame = None
+        self._marker_before = None
+
+    def _accepted(self):
+        checkpoint = self._state["checkpoint"]
+        return checkpoint.get("proof_head"), checkpoint.get("coverage")
+
+    def _blocked(self, code, decoded_delta=0):
+        return {"status": "blocked", "phase": self._phase,
+                "decoded_delta": decoded_delta, "code": code,
+                "state": None}
+
+    def timer_step(self, frame: dict, *, store, lineages, runtime,
+                   marker_before, marker_now, quote, clock_now: int) -> dict:
+        from az03_native.clock_producer import ReplayCursor, ReplayStatus
+        if self._phase != 0 and self._frame is not None:
+            old = self._frame
+            if (frame.get("sequence") != old.get("sequence")
+                    or frame.get("head", {}).get("last_digest")
+                    != old.get("head", {}).get("last_digest")
+                    or frame.get("head", {}).get("last_sequence")
+                    != old.get("head", {}).get("last_sequence")):
+                self._phase = 0
+                self._frame = None
+                self._marker_before = None
+        if self._phase == 0:
+            if not isinstance(frame, dict) \
+                    or frame.get("clock_status") == "candidate":
+                return self._blocked("operating_candidate_never_ready")
+            if not _marker_equal(marker_before, marker_now):
+                return self._blocked("operating_runtime_marker")
+            marker = marker_now
+            if marker.get("service_instance") != frame.get("service_instance"):
+                return self._blocked("operating_runtime_marker")
+            # ROUND16 Section C (M6, partial): the caller-supplied
+            # attempt-start marker must ALSO name this frame's
+            # service instance and binding. Residual DI limitation,
+            # stated honestly: the mirror receives both markers from
+            # its caller, so it proves marker consistency, not the
+            # fresh-disk-read freshness native Timer gets from
+            # AZReadClockProcessMarker; a caller fabricating two
+            # equal markers is outside what this mirror can prove.
+            if marker_before.get("service_instance") \
+                    != frame.get("service_instance") \
+                    or (frame.get("binding") is not None
+                        and marker_before.get("binding")
+                        != frame.get("binding")):
+                return self._blocked("operating_runtime_marker")
+            if store is None or lineages is None:
+                return self._blocked("operating_proof_store_required")
+            head = frame.get("head")
+            proposed = frame.get("coverage")
+            if not isinstance(head, dict) or not isinstance(proposed, dict):
+                return self._blocked("operating_frame_incomplete")
+            if proposed.get("digest") != coverage_digest(proposed):
+                return self._blocked("operating_coverage_digest")
+            runtime_frame = {key: frame[key] for key in (
+                "service_instance", "consumer_instance", "challenge_nonce",
+                "produced_uptime_msc", "pair_uptime_msc", "proof_head")
+                if key in frame}
+            runtime_frame["proof_head"] = head
+            if frame.get("lease") is not None:
+                runtime_frame["lease"] = frame["lease"]
+            try:
+                runtime.accept(runtime_frame, marker)
+            except ValueError as exc:
+                return self._blocked(str(exc) or "operating_runtime_error")
+            lease = frame.get("lease")
+            if lease is not None and quote is not None:
+                try:
+                    runtime.now(lease, quote, marker)
+                except ValueError as exc:
+                    return self._blocked(str(exc) or "operating_runtime_error")
+            self._frame = copy.deepcopy(frame)
+            self._marker_before = copy.deepcopy(marker_before)
+            accepted_head, _ = self._accepted()
+            self._phase = 1 if accepted_head is not None else 2
+        accepted_head, accepted_coverage = self._accepted()
+        head = self._frame["head"]
+        proposed = self._frame["coverage"]
+        target_head = accepted_head if self._phase == 1 else head
+        if self._cursor is None:
+            self._cursor = ReplayCursor()
+        before_decode = self._cursor.decode_count()
+        # advance() starts a fresh target itself when it holds none,
+        # and otherwise resumes or suffix-extends; either way exactly
+        # one batch is decoded by this step.
+        status = self._cursor.advance(target_head, store, lineages)
+        decoded_delta = self._cursor.decode_count() - before_decode
+        if status == ReplayStatus.PENDING:
+            return {"status": "pending", "phase": self._phase,
+                    "decoded_delta": decoded_delta, "code": "",
+                    "state": None}
+        if status == ReplayStatus.ERROR:
+            code = self._cursor.error_code() or "operating_replay_error"
+            self._cursor = None
+            self._phase = 0
+            self._frame = None
+            self._marker_before = None
+            return self._blocked(code, decoded_delta)
+        if self._phase == 1:
+            if not self._cursor.mark_accepted(accepted_head,
+                                             accepted_coverage):
+                self._cursor = None
+                self._phase = 0
+                self._frame = None
+                self._marker_before = None
+                return self._blocked("operating_accepted_state_mismatch",
+                                     decoded_delta)
+            self._phase = 2
+            return {"status": "pending", "phase": self._phase,
+                    "decoded_delta": decoded_delta, "code": "",
+                    "state": None}
+        replayed = self._cursor.ready_coverage()
+        for field in ("rows", "row_proof_records", "proof_chain_digests",
+                      "digest", "binding", "historical_digest",
+                      "policy_generation", "sequence"):
+            if replayed.get(field) != proposed.get(field):
+                self._cursor = None
+                self._phase = 0
+                self._frame = None
+                self._marker_before = None
+                return self._blocked("operating_coverage_replay_mismatch",
+                                     decoded_delta)
+        if accepted_head is not None and accepted_coverage is not None:
+            if not self._cursor.proves_coverage_advance(
+                    accepted_head, accepted_coverage, head, proposed):
+                self._cursor = None
+                self._phase = 0
+                self._frame = None
+                self._marker_before = None
+                return self._blocked("operating_coverage_advance_unproven",
+                                     decoded_delta)
+        # Commit-time freshness recheck, BEFORE any journal mutation:
+        # the marker must still equal the attempt-start marker, and
+        # Now must still pass on the quote supplied with this step.
+        if not _marker_equal(self._marker_before, marker_now):
+            self._cursor = None
+            self._phase = 0
+            self._frame = None
+            self._marker_before = None
+            return self._blocked("operating_runtime_marker", decoded_delta)
+        lease = self._frame.get("lease")
+        if lease is not None and quote is not None:
+            try:
+                runtime.now(lease, quote, marker_now)
+            except ValueError as exc:
+                self._cursor = None
+                self._phase = 0
+                self._frame = None
+                self._marker_before = None
+                return self._blocked(str(exc) or "operating_runtime_error",
+                                     decoded_delta)
+        # ROUND16 Section C (M2/M6 alignment with native Timer):
+        # a repeat frame (same coverage, same lease, same head, same
+        # accepted service sequence) carries no new authority. It
+        # still passed the commit-time marker + Now recheck above,
+        # but it must NOT stage or commit a trailer: the journal is
+        # untouched and the checkpoint is unchanged. A same-coverage
+        # frame at the SAME sequence with a different lease or head
+        # is not a repeat — native equality refuses it — so it blocks
+        # here instead of committing. A same-coverage frame with an
+        # ADVANCING sequence is a fresh frame: it falls through to
+        # the commit path below, which updates lease/head/service
+        # cursor without mutating coverage (plan equality case).
+        if accepted_coverage is not None \
+                and proposed["digest"] == accepted_coverage["digest"]:
+            accepted_lease = self._state["checkpoint"].get("lease") or {}
+            same_lease = (lease or {}).get("id") == accepted_lease.get("id")
+            same_head = head.get("last_digest") \
+                == (accepted_head or {}).get("last_digest") \
+                and head.get("last_sequence") \
+                == (accepted_head or {}).get("last_sequence")
+            same_sequence = self._frame.get("sequence") == \
+                self._state["checkpoint"].get("accepted_service_sequence")
+            if same_lease and same_head and same_sequence:
+                self._phase = 0
+                self._frame = None
+                self._marker_before = None
+                return {"status": "ready", "phase": 0,
+                        "decoded_delta": decoded_delta, "code": "",
+                        "state": copy.deepcopy(self._state)}
+            if same_sequence and not (same_lease and same_head):
+                self._cursor = None
+                self._phase = 0
+                self._frame = None
+                self._marker_before = None
+                return self._blocked("operating_service_lease",
+                                     decoded_delta)
+        # (The equal-coverage case returned above; only genuinely new
+        # coverage reaches this commit path.)
+        new_coverage = copy.deepcopy(proposed)
+        new_state = copy.deepcopy(self._state)
+        new_checkpoint = {"policy": self._state["checkpoint"]["policy"],
+                          "lease": copy.deepcopy(lease),
+                          "coverage": new_coverage,
+                          "proof_head": copy.deepcopy(head),
+                          "lineages": copy.deepcopy(lineages),
+                          "accepted_service_sequence":
+                              self._frame.get("sequence", 0),
+                          "last_server": proposed["rows"][-1]["server_until"]
+                          if proposed["rows"]
+                          else self._state["checkpoint"]["last_server"],
+                          "last_utc": proposed["rows"][-1]["utc_until"]
+                          if proposed["rows"]
+                          else self._state["checkpoint"]["last_utc"]}
+        new_state["checkpoint"] = new_checkpoint
+        trailer = {"checkpoint": copy.deepcopy(new_checkpoint),
+                   "digest": _digest(new_checkpoint)}
+        self.journal.stage_trailer(trailer)
+        try:
+            self.journal.commit(new_state)
+        except ValueError as exc:
+            self._phase = 0
+            self._frame = None
+            self._marker_before = None
+            return {"status": "error", "phase": self._phase,
+                    "decoded_delta": decoded_delta,
+                    "code": str(exc) or "operating_journal_commit_failed",
+                    "state": None}
+        # Only now may the cursor record acceptance.
+        if not self._cursor.mark_accepted(head, proposed):
+            new_state["poisoned"] = True
+            self._phase = 0
+            self._frame = None
+            self._marker_before = None
+            return {"status": "error", "phase": self._phase,
+                    "decoded_delta": decoded_delta,
+                    "code": "operating_mark_accepted_failed",
+                    "state": new_state}
+        new_state["feed_watermark"] = self._frame.get(
+            "produced_server",
+            proposed["rows"][-1]["server_until"] if proposed["rows"] else 0)
+        self._state = new_state
+        self._phase = 0
+        self._frame = None
+        self._marker_before = None
+        return {"status": "ready", "phase": 0,
+                "decoded_delta": decoded_delta, "code": "",
+                "state": new_state}
+
+
 def adopt_frame(state: dict, frame: dict, *, store, lineages, runtime,
                 marker_before, marker_after, quote, journal: OperatingJournal,
                 clock_now: int) -> dict:
     """Adopt one service frame into controller state, in Task 4 order.
     Returns the NEW state; the input state is never mutated, so every
-    refusal leaves accepted state/feed/regions/attempts unchanged."""
-    if not isinstance(frame, dict) or frame.get("clock_status") == "candidate":
-        _fail("operating_candidate_never_ready")
-    if not _marker_equal(marker_before, marker_after):
-        _fail("operating_runtime_marker")
-    marker = marker_after
-    if marker.get("service_instance") != frame.get("service_instance"):
-        _fail("operating_runtime_marker")
-    if store is None or lineages is None:
-        _fail("operating_proof_store_required")
-    head = frame.get("head")
-    proposed = frame.get("coverage")
-    if not isinstance(head, dict) or not isinstance(proposed, dict):
-        _fail("operating_frame_incomplete")
-    if proposed.get("digest") != coverage_digest(proposed):
-        _fail("operating_coverage_digest")
-    # Runtime acceptance with the independently refreshed bound quote.
-    # The runtime's own Accept/Now rules (challenge, freshness, pair,
-    # quote agreement, gap preservation) apply unchanged.
-    runtime_frame = {key: frame[key] for key in (
-        "service_instance", "consumer_instance", "challenge_nonce",
-        "produced_uptime_msc", "pair_uptime_msc", "proof_head")
-        if key in frame}
-    runtime_frame["proof_head"] = head
-    if frame.get("lease") is not None:
-        runtime_frame["lease"] = frame["lease"]
-    try:
-        runtime.accept(runtime_frame, marker)
-    except ValueError as exc:
-        raise AdoptionError(str(exc)) from exc
-    lease = frame.get("lease")
-    if lease is not None and quote is not None:
-        try:
-            runtime.now(lease, quote, marker)
-        except ValueError as exc:
-            raise AdoptionError(str(exc)) from exc
-    # Cursor replay to READY; PENDING and ERROR both refuse, and the
-    # verified suffix cache stays evidence-only.
-    from az03_native.clock_producer import ReplayCursor, ReplayStatus
-    cursor = ReplayCursor()
-    status = cursor.reset_and_verify(head, store, lineages)
-    while status == ReplayStatus.PENDING:
-        status = cursor.advance(head, store, lineages)
-    if status != ReplayStatus.READY:
-        _fail(cursor.error_code() or "operating_replay_error")
-    replayed = cursor.ready_coverage()
-    for field in ("rows", "row_proof_records", "proof_chain_digests",
-                  "digest", "binding", "historical_digest",
-                  "policy_generation", "sequence"):
-        if replayed.get(field) != proposed.get(field):
-            _fail("operating_coverage_replay_mismatch")
-    accepted_head = state["checkpoint"]["proof_head"]
-    accepted_coverage = state["checkpoint"]["coverage"]
-    if accepted_head is not None and accepted_coverage is not None:
-        # ProvesCoverageAdvance BEFORE any journal/feed mutation.
-        # The cursor must first be brought to the MarkAccepted state
-        # for the previously adopted head: replay the accepted head,
-        # mark it, then advance to the target and prove.
-        prior = ReplayCursor()
-        prior_status = prior.reset_and_verify(accepted_head, store, lineages)
-        while prior_status == ReplayStatus.PENDING:
-            prior_status = prior.advance(accepted_head, store, lineages)
-        if prior_status != ReplayStatus.READY:
-            _fail(prior.error_code() or "operating_replay_error")
-        if not prior.mark_accepted(accepted_head, accepted_coverage):
-            _fail("operating_accepted_state_mismatch")
-        target_status = prior.advance(head, store, lineages)
-        while target_status == ReplayStatus.PENDING:
-            target_status = prior.advance(head, store, lineages)
-        if target_status != ReplayStatus.READY:
-            _fail(prior.error_code() or "operating_replay_error")
-        if not prior.proves_coverage_advance(accepted_head, accepted_coverage,
-                                             head, proposed):
-            _fail("operating_coverage_advance_unproven")
-        cursor = prior
-    # Equality: a fresh same-coverage frame updates lease/head/service
-    # cursor only; it does not append or mutate coverage.
-    if accepted_coverage is not None and proposed["digest"] == accepted_coverage["digest"]:
-        new_coverage = copy.deepcopy(accepted_coverage)
-    else:
-        new_coverage = copy.deepcopy(proposed)
-    new_state = copy.deepcopy(state)
-    new_checkpoint = {"policy": state["checkpoint"]["policy"],
-                      "lease": copy.deepcopy(lease),
-                      "coverage": new_coverage,
-                      "proof_head": copy.deepcopy(head),
-                      "lineages": copy.deepcopy(lineages),
-                      "accepted_service_sequence": frame.get("sequence", 0),
-                      "last_server": proposed["rows"][-1]["server_until"]
-                      if proposed["rows"] else state["checkpoint"]["last_server"],
-                      "last_utc": proposed["rows"][-1]["utc_until"]
-                      if proposed["rows"] else state["checkpoint"]["last_utc"]}
-    new_state["checkpoint"] = new_checkpoint
-    # Stage the trailer with ordinary state and commit ONCE, before
-    # exposing the service/effective view or feed advancement.
-    trailer = {"checkpoint": copy.deepcopy(new_checkpoint),
-               "digest": _digest(new_checkpoint)}
-    journal.stage_trailer(trailer)
-    try:
-        journal.commit(new_state)
-    except AdoptionError:
-        raise
-    except ValueError as exc:
-        raise AdoptionError(str(exc)) from exc
-    # Only now may the cursor record acceptance.
-    if not cursor.mark_accepted(head, proposed):
-        new_state["poisoned"] = True
-        _fail("operating_mark_accepted_failed")
-    new_state["feed_watermark"] = frame.get(
-        "produced_server",
-        proposed["rows"][-1]["server_until"] if proposed["rows"] else 0)
-    return new_state
+    refusal leaves accepted state/feed/regions/attempts unchanged.
+    Single-shot convenience: loops the bounded BoundedAdoption
+    timer_step primitive (one batch per step) until it completes;
+    Timer callers must drive timer_step once per call instead, so a
+    long retained stream never verifies in one call. A blocked or
+    error step raises AdoptionError with the refusal code, exactly as
+    the previous direct implementation did."""
+    driver = BoundedAdoption(state, journal)
+    while True:
+        result = driver.timer_step(
+            frame, store=store, lineages=lineages, runtime=runtime,
+            marker_before=marker_before, marker_now=marker_after,
+            quote=quote, clock_now=clock_now)
+        if result["status"] == "ready":
+            return result["state"]
+        if result["status"] == "pending":
+            continue
+        raise AdoptionError(result["code"] or "operating_adoption_error")
 
 
 def bar_boundary(effective: dict, timeframe: str, server_open,

@@ -3,6 +3,7 @@
 #include "Strategy.mqh"
 #include "ManualBE.mqh"
 #include "Panel.mqh"
+#include "ClockProvisioning.mqh"
 #include "Telemetry.mqh"
 #include "Migration.mqh"
 #include "Observe.mqh"
@@ -23,6 +24,20 @@ private:
    // is never restored: an EA restart starts with no authority and a new
    // challenge, and a service restart needs a new marker/pair.
    AZOperatingClockCheckpoint m_operating; bool m_operating_present; CAZClockRuntime m_clock_runtime;
+   // ROUND16 Section B: persistent bounded operating replay. The
+   // cursor and the pending attempt survive across Timer calls; each
+   // Timer call advances it by at most one batch (<=256 records,
+   // including any uncached dependency batch read) and PENDING
+   // installs nothing. Phase 0 = idle, 1 = verifying the committed
+   // head (so it can be MarkAccepted), 2 = verifying the staged
+   // target head. The cursor is retained after success, READY at the
+   // adopted head, so the next adoption proves from it without a
+   // full re-replay; it is Reset only on ERROR (a failed fold may
+   // have partially applied one batch and is never resumed).
+   CAZClockReplayCursor m_replay_cursor; int m_replay_phase;
+   AZServiceSnapshot m_replay_staged; AZClockProcessMarker m_replay_marker;
+   AZClockCoverage m_replay_verified; AZOperatingClockCheckpoint m_replay_adopted;
+   bool m_replay_needs_commit; string m_replay_reason;
    AZEvent m_status_events[]; string m_root,m_build,m_reference; long m_last_drive,m_last_service;
    bool m_initialized,m_busy,m_poisoned,m_feed_ready,m_trade_dirty,m_status_changed;
    bool m_native_configured,m_runtime_ready,m_waiting_account;
@@ -392,7 +407,7 @@ private:
    }
 public:
    CAZController() { m_broker=NULL; m_rates=NULL; m_services=NULL; m_executor=NULL; m_bot=NULL; m_manual=NULL;
-      m_initialized=false; m_busy=false; m_poisoned=false; m_feed_ready=false; m_trade_dirty=true; m_status_changed=false; m_native_configured=false; m_runtime_ready=false; m_waiting_account=false; m_last_drive=0; m_last_service=0; m_processed=0; m_max_callback=0; }
+      m_initialized=false; m_busy=false; m_poisoned=false; m_feed_ready=false; m_trade_dirty=true; m_status_changed=false; m_native_configured=false; m_runtime_ready=false; m_waiting_account=false; m_last_drive=0; m_last_service=0; m_processed=0; m_max_callback=0; m_replay_phase=0; m_replay_needs_commit=false; m_replay_reason=""; }
    ~CAZController() { Shutdown(); }
    bool Init(const string root,const AZBinding &binding,const string build,const string reference,AZError &error,IAZBroker *broker=NULL,CAZRateSource *rates=NULL,CAZServiceInputs *services=NULL,const bool visible=true)
    {
@@ -450,6 +465,40 @@ public:
          return AZFail(error,"release_producer_unavailable","Task14/15 local release validation is not implemented; effective Observe retained");
       m_activation=capability; return true;
    }
+   // ROUND16 Section C: candidate-file Confirm recheck. If no
+   // candidate request file exists in the owner directory, the
+   // pre-existing Panel-direct path runs unchanged (that path stages
+   // policy bytes through Panel Review/Confirm itself, not through
+   // an operator file). If a candidate file DOES exist, it MUST
+   // validate: a present-but-invalid candidate can never be silently
+   // skipped, and a forged candidate (wrong request digest, expired
+   // request, stale challenge, unreplayed proof) refuses before any
+   // guard or commit in Apply. The candidate policy must equal the
+   // Panel-staged policy byte-for-byte (policy digest equality).
+   bool ClockCandidateCheck(const AZControlRequest &request,const string action,const AZClockLeasePolicy &policy,AZError &error)
+   {
+      string home=m_owner.Directory();
+      if(!FileIsExist(home+"clock-candidate-request.bin",FILE_COMMON)) return true;
+      AZClockCandidateRequest cand; string digest;
+      if(!AZReadCandidateRequestFile(home,cand,digest,error)) return false;
+      if(cand.action!=action) return AZFail(error,"operating_candidate_action","candidate action must match the Confirm action");
+      string staged_digest,cand_digest;
+      if(!AZOperatingPolicyDigest(policy,staged_digest,error) || !AZOperatingPolicyDigest(cand.policy,cand_digest,error) || staged_digest!=cand_digest)
+         return AZFail(error,"operating_candidate_policy","candidate policy must equal the staged policy bytes");
+      AZClockCandidateResult result;
+      if(!AZReadCandidateResultFile(home,result,error)) return false;
+      CAZFileProofStore store; if(!store.Configure(home,error)) return false;
+      AZClockProcessMarker marker; if(!AZReadClockProcessMarker(home,marker,error)) return false;
+      if(!m_account.quote_ready) return AZFail(error,"operating_service_runtime","fresh bound quote required for candidate Confirm");
+      string lineage_id; if(!AZClockLineageId(cand.policy,lineage_id,error)) return false;
+      AZClockLineage lineages[]; int n=0;
+      if(m_operating_present) { n=ArraySize(m_operating.lineages); ArrayResize(lineages,n); for(int i=0;i<n;i++) lineages[i]=m_operating.lineages[i]; }
+      ArrayResize(lineages,n+1);
+      lineages[n].id=lineage_id; lineages[n].historical_digest=cand.policy.historical_digest; lineages[n].historical=cand.historical; lineages[n].policy=cand.policy;
+      lineages[n].coverage.binding=cand.binding; lineages[n].proof_head=result.frame.proof_head; lineages[n].transition_digest="";
+      CAZClockReplayCursor cursor; long utc_msc=0;
+      return AZValidateClockCandidate(home,store,cursor,lineages,marker,m_clock_runtime,m_account.quote,cand,result,utc_msc,error);
+   }
    bool Apply(const AZControlRequest &request,AZError &error)
    {
       AZAccountSnapshot current;
@@ -485,6 +534,11 @@ public:
       else if(request.action=="Pause" || request.action=="Resume") next.controls.pause_entries=request.action=="Pause";
       else if(request.action=="clock_lease_policy")
       {
+         // ROUND16 Section C: when an operator candidate file exists,
+         // it must validate (request/result linkage, expiry, current
+         // challenge, runtime freshness, cursor proof replay) before
+         // any guard or commit below.
+         if(!ClockCandidateCheck(request,"clock_lease_policy",request.lease_policy,error)) return false;
          // Same Observe/full-flat/resolved guard as clock_extension for
          // an initial or changed offset. Same-offset refresh with
          // exposure never routes through this action (runtime path).
@@ -527,6 +581,10 @@ public:
          AZClockRecoveryProposal proposal=request.recovery_proposal;
          if(proposal.policy.confirmed)
             return AZFail(error,"clock_recovery_self_confirm","a file cannot confirm a recovery policy");
+         // ROUND16 Section C: when an operator candidate file exists
+         // for this recovery, it must validate (including cursor
+         // proof replay of the candidate head) before StageWithCheckpoint.
+         if(!ClockCandidateCheck(request,"clock_recovery",proposal.policy,error)) return false;
          if(!next.strategy.configured || !next.controls.configuration.confirmed || next.controls.requested_mode!="Observe" ||
             !AZSnapshotValid(m_account,error) || ArraySize(m_account.positions)>0 || ArraySize(m_account.orders)>0 || ArraySize(next.positions)>0)
             return AZFail(error,"clock_recovery_guard","recovery requires Observe, flat account and resolved amendments");
@@ -631,6 +689,14 @@ public:
       if(operating_commit) { m_operating=operating_staged; m_operating_present=true;
          m_observe.SetOperatingLineages(m_operating.lineages,error); m_broker_driver.SetOperatingLineages(m_operating.lineages,error);
          m_observe.SetOperatingCheckpoint(m_operating); m_broker_driver.SetOperatingCheckpoint(m_operating); }
+      // ROUND16 Section C (task 3): export the ALREADY committed
+      // authority (policy file, then descriptor LAST) only after the
+      // journal commit above succeeded. A failed export poisons,
+      // exactly like a failed migration publication: the committed
+      // policy stays committed, but no partial export is presented
+      // as current, and RepairPolicyExportFromJournal can re-export
+      // it from the journal tip without another Confirm.
+      if(operating_commit && !AZPublishAuthorizedPolicy(m_owner.Directory(),operating_staged,m_journal.Sequence(),m_owner.Generation(),m_journal.Digest(),error)) { m_poisoned=true; return false; }
       // Task 14: publish migration proof only after the journal commit.
       // The checkpoint file is the exact checkpoint bytes of the committed
       // state; the receipt keeps the ORIGINAL commit identity forever.
@@ -641,6 +707,25 @@ public:
       AZError ready; RefreshReadiness(ready); return true;
    }
    bool Stage(const AZControlRequest &request,AZError &error) { return m_panel.Stage(request,m_account.server_epoch,error); }
+   // ROUND16 Section C (task 1): publish the evidence-only candidate
+   // request for a Panel-staged clock action. Stage alone is
+   // in-memory; this is the file publication the service matches
+   // before either HTTP request. It grants no authority: the staged
+   // policy stays unconfirmed until Confirm revalidates everything.
+   bool PublishClockCandidateRequest(const AZControlRequest &request,AZError &error)
+   {
+      if(request.action!="clock_lease_policy" && request.action!="clock_recovery")
+         return AZFail(error,"panel_request","candidate publication requires a clock action");
+      AZClockChallenge challenge; if(!m_clock_runtime.Challenge(challenge,error)) return false;
+      AZClockCandidateRequest cand; cand.binding=request.binding;
+      cand.request_id="candidate-"+IntegerToString((long)GetTickCount64())+"-"+challenge.nonce;
+      cand.action=request.action; cand.challenge=challenge;
+      cand.staged_journal_sequence=m_journal.Sequence(); cand.staged_owner_generation=m_owner.Generation();
+      cand.expires_uptime_msc=(long)GetTickCount64()+60000; cand.staged_state_digest=m_journal.Digest();
+      if(request.action=="clock_lease_policy") { cand.historical=m_state.value.controls.configuration.clock; cand.policy=request.lease_policy; }
+      else { cand.historical=request.recovery_proposal.historical; cand.policy=request.recovery_proposal.policy; }
+      string digest; return m_panel.PublishCandidateRequest(cand,digest,error);
+   }
    bool Confirm(AZError &error) { AZControlRequest request; return m_panel.Confirm(m_account.server_epoch,request,error) && Apply(request,error); }
    bool Tick(AZError &error)
    {
@@ -649,146 +734,242 @@ public:
       m_last_drive=now; m_trade_dirty=false; m_busy=true; ulong started=GetMicrosecondCount(); bool ok=Drive(error);
       m_health.callback_ms=(GetMicrosecondCount()-started)/1000.0; m_max_callback=MathMax(m_max_callback,m_health.callback_ms); m_busy=false; return ok;
    }
+   // ROUND16 Section B: one bounded operating-replay step for Timer.
+   // Returns 1 = staged frame verified, coverage proven from the
+   // committed checkpoint, and (when a new sequence will commit) the
+   // journal trailer already staged after a commit-time freshness
+   // recheck; 0 = PENDING (call Timer again; nothing installed, the
+   // previous service view is kept, no journal mutation); -1 =
+   // blocked (m_replay_reason holds the refusal; the caller empties
+   // the service view). At most one cursor Advance runs per call,
+   // i.e. at most one batch (<=256 records) is walked or folded,
+   // including any uncached dependency batch: a coalesce reference
+   // outside the verified group refuses instead of pulling extra
+   // records beyond the budget. No ResetAndVerify loop exists here:
+   // the persistent cursor verifies from genesis in scratch slices
+   // after a restart, from the committed head in phase 1, and from
+   // the adopted head as a suffix in phase 2. MarkAccepted for the
+   // NEW head happens only after the caller's journal Commit (see
+   // Timer); MarkAccepted for the COMMITTED head happens in phase 1
+   // because ProvesCoverageAdvance requires an accepted state, and
+   // it records cursor state only, granting no capability by itself.
+   // A pre-commit freshness failure (marker changed, quote stale or
+   // absent) discards the attempt WITHOUT poisoning: the frame is
+   // simply not adopted. Poisoning is reserved for post-commit
+   // inconsistency in Timer, where state already changed.
+   int TimerOperatingReplay(const AZServiceSnapshot &staged,AZError &error)
+   {
+      m_replay_needs_commit=false;
+      if(m_replay_phase!=0 && (staged.sequence!=m_replay_staged.sequence || staged.proof_head.last_digest!=m_replay_staged.proof_head.last_digest || staged.proof_head.last_sequence!=m_replay_staged.proof_head.last_sequence))
+         m_replay_phase=0;
+      if(m_replay_phase==0)
+      {
+         AZError op_error;
+         if(!m_operating_present) { m_replay_reason="operating_checkpoint_absent"; return -1; }
+         AZClockProcessMarker marker;
+         if(!AZReadClockProcessMarker(m_owner.Directory(),marker,op_error)) { m_replay_reason=op_error.code; return -1; }
+         if(!m_clock_runtime.Accept(staged,marker,op_error)) { m_replay_reason=op_error.code; return -1; }
+         if(!m_account.quote_ready) { m_replay_reason="operating_service_runtime"; return -1; }
+         long pre_utc=0;
+         if(!m_clock_runtime.Now(staged.lease,m_account.quote,pre_utc,op_error)) { m_replay_reason=op_error.code; return -1; }
+         m_replay_staged=staged; m_replay_marker=marker;
+         m_replay_phase=(m_operating.proof_head.last_sequence==0) ? 2 : 1;
+      }
+      CAZFileProofStore proof_store; AZError op_error;
+      if(!proof_store.Configure(m_owner.Directory(),op_error)) { m_replay_reason=op_error.code; m_replay_phase=0; m_replay_cursor.Reset(); return -1; }
+      AZClockProofHead step_head; if(m_replay_phase==1) step_head=m_operating.proof_head; else step_head=m_replay_staged.proof_head;
+      int replay_status=m_replay_cursor.Advance(step_head,proof_store,m_operating.lineages,op_error);
+      if(replay_status==AZ_CLOCK_REPLAY_PENDING) return 0;
+      if(replay_status==AZ_CLOCK_REPLAY_ERROR)
+      {
+         m_replay_reason=StringLen(op_error.code)>0 ? op_error.code : "operating_replay_error";
+         m_replay_phase=0; m_replay_cursor.Reset(); return -1;
+      }
+      if(m_replay_phase==1)
+      {
+         if(!m_replay_cursor.MarkAccepted(m_operating.proof_head,m_operating.coverage,op_error))
+         {
+            m_replay_reason=StringLen(op_error.code)>0 ? op_error.code : "operating_accepted_state_mismatch";
+            m_replay_phase=0; m_replay_cursor.Reset(); return -1;
+         }
+         m_replay_phase=2; return 0;
+      }
+      AZClockCoverage verified; bool verified_ok=m_replay_cursor.VerifiedCoverage(verified,op_error);
+      bool coverage_match=verified_ok && AZClockCoverageEqual(verified,m_replay_staged.coverage);
+      bool proves_ok=false;
+      if(coverage_match)
+      {
+         if(m_operating.proof_head.last_sequence==0) proves_ok=true;
+         else proves_ok=m_replay_cursor.ProvesCoverageAdvance(m_operating.proof_head,m_operating.coverage,m_replay_staged.proof_head,op_error);
+      }
+      if(!coverage_match || !proves_ok)
+      {
+         m_replay_reason=StringLen(op_error.code)>0 ? op_error.code : "operating_coverage_advance_unproven";
+         m_replay_phase=0; m_replay_cursor.Reset(); return -1;
+      }
+      m_replay_verified=verified;
+      AZOperatingClockCheckpoint adopted=m_operating;
+      adopted.coverage=verified; adopted.proof_head=m_replay_staged.proof_head; adopted.lease=m_replay_staged.lease; adopted.accepted_service_sequence=m_replay_staged.sequence;
+      if(ArraySize(verified.rows)>0) { adopted.last_server=verified.rows[ArraySize(verified.rows)-1].server_until; adopted.last_utc=verified.rows[ArraySize(verified.rows)-1].utc_until; }
+      m_replay_adopted=adopted;
+      m_replay_phase=0;
+      // ROUND16 Section C (Section B M2 decision, implemented):
+      // the completion freshness recheck runs for EVERY frame that
+      // reaches this point — advancing AND repeat. A repeat frame
+      // carries no new authority, but Timer still exposes it as the
+      // ready service view, so a marker swap or stale quote during
+      // its replay must discard it exactly like an advancing frame.
+      // Only the trailer staging differs: advancing frames stage
+      // the adopted checkpoint for the caller's journal commit
+      // (m_replay_needs_commit=true); repeat frames stage nothing
+      // and commit nothing. The Python mirror was aligned to the
+      // same rule (repeat = ready with unchanged state, no commit;
+      // same-sequence changed lease/head blocks).
+      // Commit-time freshness recheck, BEFORE any journal mutation
+      // (or, for repeats, before any service exposure): the marker
+      // must be byte-identical (binding, instance, start uptime) to
+      // the marker read when this attempt started, and Now must
+      // still pass on the current bound quote. A service restart or
+      // a stale quote during a long replay therefore discards the
+      // attempt instead of committing or exposing a stale frame; the
+      // next attempt re-verifies from the retained cursor state.
+      AZClockProcessMarker marker_now; AZError re_error; long re_utc=0;
+      if(!AZReadClockProcessMarker(m_owner.Directory(),marker_now,re_error) || !AZBindingSame(marker_now.binding,m_replay_marker.binding) ||
+         marker_now.service_instance!=m_replay_marker.service_instance || marker_now.started_uptime_msc!=m_replay_marker.started_uptime_msc)
+      { m_replay_reason="operating_runtime_marker"; m_replay_cursor.Reset(); return -1; }
+      if(!m_account.quote_ready || !m_clock_runtime.Now(m_replay_staged.lease,m_account.quote,re_utc,re_error))
+      { m_replay_reason=StringLen(re_error.code)>0 ? re_error.code : "operating_service_runtime"; m_replay_cursor.Reset(); return -1; }
+      if(m_replay_staged.sequence>m_state.value.controller.service_sequence)
+      {
+         uchar trailer[];
+         if(!AZOperatingTrailerEncode(adopted,trailer,op_error) || !m_journal.SetOperatingTrailer(trailer,op_error))
+         { m_replay_reason=op_error.code; m_replay_cursor.Reset(); return -1; }
+         m_replay_needs_commit=true;
+      }
+      return 1;
+   }
    bool Timer(AZError &error)
    {
       if(!m_initialized || m_busy) return AZFail(error,"controller_unavailable","initialized serialized callback required");
       long now=(long)GetTickCount64();
-      if(now-m_last_service>=1000)
+      // ROUND16 Section B: the service refresh runs on its 1000 ms
+      // throttle, but a pending bounded replay ALSO steps on every
+      // Timer call (without refreshing m_last_service, so the refresh
+      // cadence is unchanged). A pending step uses the retained
+      // staged frame; scope checks ran when the attempt started and
+      // freshness is rechecked at commit, so no fresh load is needed
+      // to advance one batch.
+      bool service_due=(now-m_last_service>=1000);
+      if(service_due || m_replay_phase!=0)
       {
-         m_last_service=now; AZServiceSnapshot staged; AZError service;
-         if(m_services.LoadOperating(staged,service))
+         AZServiceSnapshot staged; AZError service; bool have_staged=false; bool fresh=false;
+         if(service_due)
+         {
+            m_last_service=now;
+            if(m_services.LoadOperating(staged,service)) { have_staged=true; fresh=true; }
+            else Status("service","calendar","waiting",service.code,"start independent native service; Tick never loads it");
+         }
+         else { staged=m_replay_staged; have_staged=true; }
+         if(have_staged)
          {
             AZControllerCheckpoint accepted=m_state.value.controller; AZLocalConfiguration config=m_state.value.controls.configuration;
             string digest; bool encoded=AZServiceDigestAny(staged,digest);
             bool scope=config.confirmed && accepted.service_config_id==config.id && accepted.service_config_version==config.version;
             bool reused=staged.sequence==accepted.service_sequence && digest!=accepted.service_digest;
-            if(!scope || !encoded || !AZBindingSame(staged.binding,m_state.value.envelope.binding) || StringLen(staged.id)==0 || staged.sequence<=0 || staged.sequence<accepted.service_sequence || reused || staged.produced_server<=0 || staged.produced_server>m_account.server_epoch || staged.expires_server<=staged.produced_server)
-            { AZServiceSnapshot empty; m_service=empty; Status("service","calendar","blocked","service_binding_sequence_or_time","repair bound committed service evidence"); }
+            bool scope_failed=fresh && (!scope || !encoded || !AZBindingSame(staged.binding,m_state.value.envelope.binding) || StringLen(staged.id)==0 || staged.sequence<=0 || staged.sequence<accepted.service_sequence || reused || staged.produced_server<=0 || staged.produced_server>m_account.server_epoch || staged.expires_server<=staged.produced_server);
+            if(scope_failed)
+            {
+               // A fresh frame that fails scope abandons any pending
+               // attempt for an older frame; the retained cursor is
+               // kept (its partial progress resumes if the same head
+               // is staged again, and it is Reset on ERROR only).
+               m_replay_phase=0;
+               AZServiceSnapshot empty; m_service=empty; Status("service","calendar","blocked","service_binding_sequence_or_time","repair bound committed service evidence");
+            }
             else
             {
-               // ROUND14 Task 4 adoption: operating frames additionally
-               // require the bound process marker, a runtime Accept
-               // echoing the current challenge, a completely verified
-               // cursor replay of the frame exact retained head, and
-               // ProvesCoverageAdvance against the committed accepted
-               // state -- all BEFORE any journal/feed mutation. The
-               // adopted checkpoint (byte-for-byte equal to target C)
-               // is staged as the journal trailer and committed ONCE
-               // with the service-sequence transaction; only then is
-               // MarkAccepted called and the service/effective view
-               // exposed. A failed or pending proof or commit cannot
-               // advance the accepted cursor, feed, regions or
-               // attempts; the verified suffix cache stays
-               // evidence-only. Any failure blocks adoption; the
-               // previous service snapshot is discarded, never reused.
-               bool operating_blocked=false; string operating_reason="";
-               bool pending_adoption=false; AZOperatingClockCheckpoint pending_checkpoint;
-               AZClockCoverage adopted_verified; AZClockProcessMarker marker;
+               // ROUND14 Task 4 adoption, ROUND16 Section B bounded
+               // form: operating frames additionally require the
+               // bound process marker, a runtime Accept echoing the
+               // current challenge, a completely verified cursor
+               // replay of the frame exact retained head (in <=256
+               // record slices across Timer calls, via
+               // TimerOperatingReplay), and ProvesCoverageAdvance
+               // against the committed accepted state -- all BEFORE
+               // any journal/feed mutation. The adopted checkpoint
+               // (byte-for-byte equal to target C) is staged as the
+               // journal trailer and committed ONCE with the
+               // service-sequence transaction; only then is
+               // MarkAccepted called for the new head and the
+               // service/effective view exposed. A failed or pending
+               // proof or commit cannot advance the accepted cursor,
+               // feed, regions or attempts; the verified suffix cache
+               // stays evidence-only. Any failure blocks adoption;
+               // the previous service snapshot is discarded, never
+               // reused. PENDING is not a failure: the previous
+               // service view is kept and the service component
+               // reports waiting, not blocked.
                if(AZServiceHasOperating(staged))
                {
-                  AZError op_error;
-                  if(!m_operating_present) { operating_blocked=true; operating_reason="operating_checkpoint_absent"; }
-                  else if(!AZReadClockProcessMarker(m_owner.Directory(),marker,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
-                  else if(!m_clock_runtime.Accept(staged,marker,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
-                  else if(!m_account.quote_ready) { operating_blocked=true; operating_reason="operating_service_runtime"; }
+                  AZError replay_error;
+                  int replay_result=TimerOperatingReplay(staged,replay_error);
+                  if(replay_result<0) { AZServiceSnapshot empty; m_service=empty; Status("service","calendar","blocked",m_replay_reason,"repair bound committed service evidence"); }
+                  else if(replay_result==0) { Status("service","calendar","waiting","operating_replay_pending","bounded replay continues on a later Timer call; no capability installed"); }
                   else
                   {
-                     long pre_utc=0;
-                     if(!m_clock_runtime.Now(staged.lease,m_account.quote,pre_utc,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
+                     if(m_replay_needs_commit)
+                     { AZState next=m_state.value; next.controller.service_sequence=staged.sequence; next.controller.service_digest=digest; if(!Commit(next,error)) return false; }
+                     if(m_replay_needs_commit)
+                     {
+                        m_operating=m_replay_adopted; m_operating_present=true;
+                        // MarkAccepted ONLY after the journal commit
+                        // above. The persistent cursor already
+                        // verified this head in phase 2, so no
+                        // post-commit full re-replay runs here.
+                        AZError post_error;
+                        if(!m_replay_cursor.MarkAccepted(staged.proof_head,m_replay_verified,post_error)) { m_poisoned=true; return false; }
+                        long post_utc=0;
+                        if(!AZClockCoverageEqual(m_operating.coverage,staged.coverage) || m_operating.proof_head.last_digest!=staged.proof_head.last_digest ||
+                           m_operating.proof_head.last_sequence!=staged.proof_head.last_sequence || m_operating.lease.id!=staged.lease.id ||
+                           !m_account.quote_ready || !m_clock_runtime.Now(staged.lease,m_account.quote,post_utc,post_error)) { m_poisoned=true; return false; }
+                        // Marker-after: the bound process marker must
+                        // be byte-identical (binding, instance,
+                        // start uptime) to the marker read when this
+                        // attempt started (and rechecked before the
+                        // commit). A race that replaces the service
+                        // process mid-adoption poisons instead of
+                        // exposing the frame.
+                        AZClockProcessMarker marker_after; AZError marker_error;
+                        if(!AZReadClockProcessMarker(m_owner.Directory(),marker_after,marker_error) || !AZBindingSame(marker_after.binding,m_replay_marker.binding) ||
+                           marker_after.service_instance!=m_replay_marker.service_instance || marker_after.started_uptime_msc!=m_replay_marker.started_uptime_msc) { m_poisoned=true; return false; }
+                     }
                      else
                      {
-                        CAZFileProofStore proof_store;
-                        CAZClockReplayCursor cursor; int replay_status=AZ_CLOCK_REPLAY_ERROR;
-                        if(!proof_store.Configure(m_owner.Directory(),op_error)) { operating_blocked=true; operating_reason=op_error.code; }
-                        else
-                        {
-                           replay_status=cursor.ResetAndVerify(staged.proof_head,proof_store,m_operating.lineages,op_error);
-                           int guard=0;
-                           while(replay_status==AZ_CLOCK_REPLAY_PENDING && guard++<100000)
-                              replay_status=cursor.Advance(staged.proof_head,proof_store,m_operating.lineages,op_error);
-                        }
-                        AZClockCoverage verified; bool verified_ok=false;
-                        if(replay_status==AZ_CLOCK_REPLAY_READY) verified_ok=cursor.VerifiedCoverage(verified,op_error);
-                        bool coverage_match=verified_ok && AZClockCoverageEqual(verified,staged.coverage);
-                        bool proves_ok=false;
-                        if(coverage_match)
-                        {
-                           if(m_operating.proof_head.last_sequence==0) proves_ok=true;
-                           else
-                           {
-                              CAZClockReplayCursor proof_cursor; int ps=proof_cursor.ResetAndVerify(m_operating.proof_head,proof_store,m_operating.lineages,op_error);
-                              int pguard=0;
-                              while(ps==AZ_CLOCK_REPLAY_PENDING && pguard++<100000)
-                                 ps=proof_cursor.Advance(m_operating.proof_head,proof_store,m_operating.lineages,op_error);
-                              bool marked=false;
-                              if(ps==AZ_CLOCK_REPLAY_READY) marked=proof_cursor.MarkAccepted(m_operating.proof_head,m_operating.coverage,op_error);
-                              if(marked)
-                              {
-                                 int ts=proof_cursor.Advance(staged.proof_head,proof_store,m_operating.lineages,op_error);
-                                 int tguard=0;
-                                 while(ts==AZ_CLOCK_REPLAY_PENDING && tguard++<100000)
-                                    ts=proof_cursor.Advance(staged.proof_head,proof_store,m_operating.lineages,op_error);
-                                 proves_ok=(ts==AZ_CLOCK_REPLAY_READY && proof_cursor.ProvesCoverageAdvance(m_operating.proof_head,m_operating.coverage,staged.proof_head,op_error));
-                              }
-                           }
-                        }
-                        if(!coverage_match || !proves_ok) { operating_blocked=true; operating_reason=StringLen(op_error.code)>0 ? op_error.code : "operating_coverage_advance_unproven"; }
-                        else
-                        {
-                           adopted_verified=verified;
-                           AZOperatingClockCheckpoint adopted=m_operating;
-                           adopted.coverage=verified; adopted.proof_head=staged.proof_head; adopted.lease=staged.lease; adopted.accepted_service_sequence=staged.sequence;
-                           if(ArraySize(verified.rows)>0) { adopted.last_server=verified.rows[ArraySize(verified.rows)-1].server_until; adopted.last_utc=verified.rows[ArraySize(verified.rows)-1].utc_until; }
-                           pending_checkpoint=adopted;
-                           if(staged.sequence>accepted.service_sequence)
-                           {
-                              uchar trailer[];
-                              if(!AZOperatingTrailerEncode(adopted,trailer,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
-                              else if(!m_journal.SetOperatingTrailer(trailer,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
-                              else pending_adoption=true;
-                           }
-                        }
+                        // ROUND16 Section C (Section B M2): repeat
+                        // frames commit nothing and need no
+                        // MarkAccepted (already accepted), but they
+                        // ARE exposed as the ready service view, so
+                        // the marker-after check applies to them too:
+                        // a swap after the completion recheck poisons
+                        // instead of exposing a stale ready frame.
+                        // The mid-Timer race itself (a swap between
+                        // this final read and the assignment below)
+                        // remains code-reviewed only: one assignment
+                        // wide, no deterministic harness trigger.
+                        AZClockProcessMarker marker_after; AZError marker_error;
+                        if(!AZReadClockProcessMarker(m_owner.Directory(),marker_after,marker_error) || !AZBindingSame(marker_after.binding,m_replay_marker.binding) ||
+                           marker_after.service_instance!=m_replay_marker.service_instance || marker_after.started_uptime_msc!=m_replay_marker.started_uptime_msc) { m_poisoned=true; return false; }
                      }
+                     m_service=staged; Status("service","calendar","ready",staged.id,"independent service refresh");
                   }
-                  if(operating_blocked) { AZServiceSnapshot empty; m_service=empty; Status("service","calendar","blocked",operating_reason,"repair bound committed service evidence"); }
                }
-               if(!operating_blocked)
+               else
                {
-                  if(staged.sequence>accepted.service_sequence)
-                  { AZState next=m_state.value; next.controller.service_sequence=staged.sequence; next.controller.service_digest=digest; if(!Commit(next,error)) return false; }
-                  if(pending_adoption)
-                  {
-                     m_operating=pending_checkpoint; m_operating_present=true;
-                     CAZFileProofStore post_store; CAZClockReplayCursor post_cursor; AZError post_error;
-                     bool post_ok=false;
-                     if(post_store.Configure(m_owner.Directory(),post_error))
-                     {
-                        int post_status=post_cursor.ResetAndVerify(staged.proof_head,post_store,m_operating.lineages,post_error);
-                        int post_guard=0;
-                        while(post_status==AZ_CLOCK_REPLAY_PENDING && post_guard++<100000)
-                           post_status=post_cursor.Advance(staged.proof_head,post_store,m_operating.lineages,post_error);
-                        post_ok=(post_status==AZ_CLOCK_REPLAY_READY && post_cursor.MarkAccepted(staged.proof_head,adopted_verified,post_error));
-                     }
-                     if(!post_ok) { m_poisoned=true; return false; }
-                     long post_utc=0;
-                     if(!AZClockCoverageEqual(m_operating.coverage,staged.coverage) || m_operating.proof_head.last_digest!=staged.proof_head.last_digest ||
-                        m_operating.proof_head.last_sequence!=staged.proof_head.last_sequence || m_operating.lease.id!=staged.lease.id ||
-                        !m_account.quote_ready || !m_clock_runtime.Now(staged.lease,m_account.quote,post_utc,post_error)) { m_poisoned=true; return false; }
-                     // Marker-after: the bound process marker must
-                     // be byte-identical (binding, instance,
-                     // start uptime) to the marker read before
-                     // adoption. A race that replaces the
-                     // service process mid-adoption poisons
-                     // instead of exposing the frame.
-                     AZClockProcessMarker marker_after; AZError marker_error;
-                     if(!AZReadClockProcessMarker(m_owner.Directory(),marker_after,marker_error) || !AZBindingSame(marker_after.binding,marker.binding) ||
-                        marker_after.service_instance!=marker.service_instance || marker_after.started_uptime_msc!=marker.started_uptime_msc) { m_poisoned=true; return false; }
-                  }
+                  if(m_replay_phase!=0) m_replay_phase=0;
                   m_service=staged; Status("service","calendar","ready",staged.id,"independent service refresh");
                }
             }
          }
-         else Status("service","calendar","waiting",service.code,"start independent native service; Tick never loads it");
       }
       bool ok=Tick(error); AZError heartbeat; if(!m_owner.Heartbeat(heartbeat)) { error=heartbeat; return false; }
       AZError observation; bool collecting=false;

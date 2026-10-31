@@ -261,4 +261,263 @@ bool AZProvisioningTransitionLineageId(const AZClockTransitionDescriptor &v,stri
    string digest; if(!AZProvisioningTransitionDescriptorDigest(v,digest,error)) return false;
    lineage="transition-"+digest; return true;
 }
+// ================= ROUND16 Section C: ceremony (Task 4) =================
+// These functions own the candidate/authority FILE behavior that C1b
+// deliberately left out. They still grant nothing on their own: a
+// published candidate request is evidence only, ValidateClockCandidate
+// proves retained evidence but commits nothing, and export/repair
+// only re-publish an ALREADY committed journal checkpoint. Only the
+// Controller's Confirm (with flat/Observe/resolved guards) commits
+// policy, and only Timer adoption grants clock use. No function here
+// accepts a caller summary digest as proof: candidate validation
+// replays the retained proof stream through the cursor, and authority
+// verification re-reads the committed journal tip.
+bool AZProvisioningBytesEqual(const uchar &a[],const uchar &b[])
+{
+   if(ArraySize(a)!=ArraySize(b)) return false;
+   for(int i=0;i<ArraySize(a);i++) if(a[i]!=b[i]) return false;
+   return true;
+}
+bool AZPublishRawArtifact(const string path,const uchar &payload[],AZError &error)
+{
+   string staged=AZPublishStagingPath(path);
+   int h=FileOpen(staged,FILE_COMMON|FILE_WRITE|FILE_BIN);
+   if(h==INVALID_HANDLE) return AZFail(error,"operating_publish_write","committed publication unavailable");
+   ResetLastError(); bool ok=FileWriteArray(h,payload,0,ArraySize(payload))==(uint)ArraySize(payload); FileFlush(h); ok=ok && GetLastError()==0; FileClose(h);
+   if(!ok || !FileMove(staged,FILE_COMMON,path,FILE_COMMON|FILE_REWRITE))
+      return AZFail(error,"operating_publish_write","committed publication replacement failed");
+   return true;
+}
+bool AZReadRawFile(const string path,uchar &payload[],AZError &error)
+{
+   int h=FileOpen(path,FILE_COMMON|FILE_BIN|FILE_READ|FILE_SHARE_READ|FILE_SHARE_WRITE);
+   if(h==INVALID_HANDLE) return AZFail(error,"local_input_absent","committed local input unavailable");
+   ulong size=FileSize(h); bool ok=size>0 && size<=1048576; ArrayResize(payload,0);
+   if(ok) { ArrayResize(payload,(int)size); ok=FileReadArray(h,payload,0,(int)size)==size; }
+   FileClose(h); if(!ok) return AZFail(error,"local_input_size","local input absent, incomplete or over1MiB");
+   return true;
+}
+// Panel candidate-request publication (Section C task 1). Stage alone
+// is in-memory only; this publishes the evidence-only request file
+// AND retains the immutable request payload at
+// clock-proof/artifacts/<request_digest>. The request digest is the
+// SHA256 of the exact request payload; the service matches it before
+// either HTTP request and the Confirm re-checks it.
+bool AZPublishCandidateRequest(const string home,const AZClockCandidateRequest &request,string &digest,AZError &error)
+{
+   uchar payload[]; if(!AZProvisioningEncodeCandidateRequest(request,payload,error)) return false;
+   if(!AZBinaryDigest(payload,digest)) return AZFail(error,"operating_encode","candidate request digest failed");
+   if(!AZPublishCommittedFile(home+"clock-candidate-request.bin",AZ03_CLOCK_CANDIDATE_REQUEST_WRAPPER,payload,error)) return false;
+   FolderCreate(home+"clock-proof",FILE_COMMON); FolderCreate(home+"clock-proof/artifacts",FILE_COMMON);
+   if(!AZPublishRawArtifact(home+"clock-proof/artifacts/"+digest,payload,error)) return false;
+   return true;
+}
+bool AZReadCandidateRequestFile(const string home,AZClockCandidateRequest &request,string &digest,AZError &error)
+{
+   uchar payload[]; if(!AZReadCommittedBinary(home+"clock-candidate-request.bin",AZ03_CLOCK_CANDIDATE_REQUEST_WRAPPER,payload,error)) return false;
+   if(!AZProvisioningDecodeCandidateRequest(payload,request,error)) return false;
+   if(!AZBinaryDigest(payload,digest)) return AZFail(error,"operating_encode","candidate request digest failed");
+   // The retained artifact must be byte-identical to the request
+   // payload: a torn or substituted artifact refuses, even when the
+   // wrapped request file itself decodes.
+   uchar artifact[]; if(!AZReadRawFile(home+"clock-proof/artifacts/"+digest,artifact,error)) return AZFail(error,"operating_candidate_artifact","retained candidate artifact unavailable");
+   if(!AZProvisioningBytesEqual(payload,artifact)) return AZFail(error,"operating_candidate_artifact","retained candidate artifact mismatch");
+   return true;
+}
+bool AZReadCandidateResultFile(const string home,AZClockCandidateResult &result,AZError &error)
+{
+   uchar payload[]; if(!AZReadCommittedBinary(home+"clock-candidate-result.bin",AZ03_CLOCK_CANDIDATE_RESULT_WRAPPER,payload,error)) return false;
+   return AZProvisioningDecodeCandidateResult(payload,result,error);
+}
+// Native candidate validation (Section C tasks 1-2). Uses the REAL
+// producer stream (via the store + replay cursor), the REAL runtime
+// challenge/freshness (via ValidateCandidate, which mutates nothing)
+// and the REAL retained request artifact — never hand-built dicts
+// and never caller summary digests. Order: shape, request/result
+// linkage, expiry, frame freshness, candidate lineage presence,
+// cursor replay to READY, verified-head equality. Any failure
+// refuses before any commit; this function itself commits nothing.
+// Candidate-lineage naming note: the plan's candidate-<request_digest>
+// lineage id requires a producer candidate mode that does not exist
+// yet (service-side OPEN). Validation therefore binds records to the
+// lineage id of the UNCONFIRMED staged policy
+// (lineage-<generation>-<policy_digest>), which no confirmed active
+// policy can alias (confirmed bytes digest differently). A candidate
+// result whose records replay under any other lineage refuses.
+bool AZValidateClockCandidate(const string home,IAZClockProofStore &store,CAZClockReplayCursor &cursor,const AZClockLineage &lineages[],const AZClockProcessMarker &marker,CAZClockRuntime &runtime,const AZQuote &quote,const AZClockCandidateRequest &request,const AZClockCandidateResult &result,long &utc_msc,AZError &error)
+{
+   utc_msc=0;
+   if(!AZProvisioningCandidateRequestValid(request,error)) return false;
+   if(!AZProvisioningCandidateResultValid(result,error)) return false;
+   if(!AZBindingSame(request.binding,result.binding) || !AZBindingSame(request.binding,result.frame.binding))
+      return AZFail(error,"operating_candidate_binding","candidate request, result and frame must share one binding");
+   if(result.request_id!=request.request_id) return AZFail(error,"operating_candidate_request","candidate result must name its request");
+   string digest; if(!AZProvisioningCandidateRequestDigest(request,digest,error)) return false;
+   if(digest!=result.request_digest) return AZFail(error,"operating_candidate_digest","candidate result must name the exact request digest");
+   string map_digest; if(!AZClockMapDigest(request.historical,map_digest,error) || map_digest!=request.policy.historical_digest)
+      return AZFail(error,"operating_candidate_history","candidate policy must bind the exact historical map bytes");
+   if(!AZClockMapDigest(result.frame.clock,map_digest,error) || map_digest!=request.policy.historical_digest)
+      return AZFail(error,"operating_candidate_history","candidate frame map must bind the staged policy history");
+   // Expiry is checked BEFORE frame freshness so a stale candidate
+   // reports its expiry even when its frame is also stale.
+   if(runtime.CurrentUptime()>request.expires_uptime_msc)
+      return AZFail(error,"operating_candidate_stale","candidate request expired before Confirm");
+   if(!runtime.ValidateCandidate(result.frame,marker,quote,utc_msc,error)) return false;
+   string lineage_id; if(!AZClockLineageId(request.policy,lineage_id,error)) return false;
+   bool lineage_found=false;
+   for(int i=0;i<ArraySize(lineages);i++)
+   {
+      if(lineages[i].id!=lineage_id) continue;
+      string policy_digest; if(!AZOperatingPolicyDigest(lineages[i].policy,policy_digest,error)) return false;
+      string staged_digest; if(!AZOperatingPolicyDigest(request.policy,staged_digest,error)) return false;
+      if(policy_digest!=staged_digest) return AZFail(error,"operating_candidate_lineage","candidate lineage must carry the exact staged policy");
+      lineage_found=true;
+   }
+   if(!lineage_found) return AZFail(error,"operating_candidate_lineage","candidate lineage descriptor required for proof replay");
+   // Confirm-time replay: slices to completion in this one Confirm
+   // call (once per ceremony, not per Timer). The bounded Timer path
+   // is unchanged; this loop never installs capability — READY only
+   // proves the retained stream, and the caller still needs the full
+   // Confirm guards before any commit.
+   int status=cursor.Advance(result.frame.proof_head,store,lineages,error);
+   int guard=0;
+   while(status==AZ_CLOCK_REPLAY_PENDING && guard++<1000000)
+      status=cursor.Advance(result.frame.proof_head,store,lineages,error);
+   if(status!=AZ_CLOCK_REPLAY_READY)
+      return AZFail(error,StringLen(error.code)>0 ? error.code : "operating_replay_error","candidate proof replay did not reach READY");
+   AZClockProofHead verified_head; if(!cursor.VerifiedHead(verified_head)) return AZFail(error,"operating_candidate_proof_head","candidate replay produced no verified head");
+   if(verified_head.last_digest!=result.frame.proof_head.last_digest || verified_head.last_sequence!=result.frame.proof_head.last_sequence)
+      return AZFail(error,"operating_candidate_proof_head","candidate frame head must equal the replay-verified head");
+   AZClockCoverage verified_coverage; if(!cursor.VerifiedCoverage(verified_coverage,error)) return false;
+   return true;
+}
+// Pure descriptor verification (no journal): the authority must name
+// the exact policy bytes, binding, configuration and history. A
+// confirmed=true policy file alone never passes: without a matching
+// descriptor this refuses.
+bool AZVerifyPolicyAuthorityDescriptor(const AZClockLeasePolicy &policy,const AZClockPolicyAuthority &authority,const AZBinding &binding,const string config_id,const string config_version,const string map_digest,AZError &error)
+{
+   if(!AZBindingSame(authority.binding,binding) || !AZBindingSame(policy.binding,binding))
+      return AZFail(error,"operating_policy_foreign","policy authority binding mismatch");
+   if(!policy.confirmed) return AZFail(error,"operating_policy_unconfirmed","clock policy must be confirmed by the operator");
+   // Configuration is checked only when the caller supplies a loaded
+   // configuration identity (empty means "not loaded yet", mirroring
+   // the Loop's existing loaded-only config check); the journal-tip
+   // byte-equality check always binds config via the checkpoint.
+   if(StringLen(config_id)>0 && (policy.config_id!=config_id || policy.config_version!=config_version))
+      return AZFail(error,"operating_policy_foreign","policy authority configuration mismatch");
+   if(StringLen(map_digest)>0 && policy.historical_digest!=map_digest)
+      return AZFail(error,"operating_policy_foreign","policy authority history mismatch");
+   // Owner generation is a journal property, not a policy property:
+   // it is NOT checked here. The journal-tip check in
+   // AZVerifyCommittedPolicyAuthority owns it, so a descriptor alone
+   // can never claim a generation.
+   string digest; if(!AZOperatingPolicyDigest(policy,digest,error)) return false;
+   if(digest!=authority.policy_digest) return AZFail(error,"operating_policy_torn","policy authority digest mismatch");
+   if(authority.authorization_sequence<=0 || !AZOperatingIsHex64(authority.authorization_record_digest))
+      return AZFail(error,"operating_policy_torn","policy authority sequence and record digest required");
+   return true;
+}
+// Read-only committed-journal reader: streams journal.bin record by
+// record (tag/sequence/generation/length/digest/payload/COMMITTED
+// marker), verifies the whole chain, and returns the LATEST record's
+// trailer checkpoint with its sequence, generation and payload
+// digest. It takes no ownership, writes nothing, and never searches
+// backward for an older authority: only the tip authorizes.
+bool AZReadCommittedOperatingCheckpoint(const string home,AZOperatingClockCheckpoint &checkpoint,long &sequence,long &generation,string &digest,AZError &error)
+{
+   string path=home+"journal.bin";
+   int h=FileOpen(path,FILE_COMMON|FILE_BIN|FILE_READ|FILE_SHARE_READ|FILE_SHARE_WRITE);
+   if(h==INVALID_HANDLE) return AZFail(error,"operating_policy_authority_absent","no committed journal; no policy authority exists");
+   long seq=0,prior_gen=0,last_seq=0,last_gen=0; string last_digest=""; uchar last_payload[];
+   bool ok=true;
+   while(FileTell(h)<FileSize(h) && ok)
+   {
+      long tag=FileReadLong(h),next=FileReadLong(h),gen=FileReadLong(h);
+      int n=FileReadInteger(h,INT_VALUE); uchar digestbytes[]; ArrayResize(digestbytes,64);
+      if(FileReadArray(h,digestbytes,0,64)!=64 || tag!=0x415A30334A4E4C31 || next!=seq+1 || gen<=0 || gen<prior_gen || n<=0 || n>67108864 ||
+         FileSize(h)-FileTell(h)<(ulong)n+16) { ok=false; break; }
+      string actual_digest=CharArrayToString(digestbytes,0,64,CP_UTF8); uchar payload[]; ArrayResize(payload,n);
+      if(FileReadArray(h,payload,0,n)!=(uint)n) { ok=false; break; }
+      long marker=FileReadLong(h),committed=FileReadLong(h); string actual;
+      if(marker!=0x415A3033434F4D31 || committed!=next || !AZBinaryDigest(payload,actual) || actual!=actual_digest) { ok=false; break; }
+      ArrayResize(last_payload,ArraySize(payload)); ArrayCopy(last_payload,payload,0,0,ArraySize(payload));
+      last_seq=next; last_gen=gen; last_digest=actual_digest; seq=next; prior_gen=gen;
+   }
+   FileClose(h);
+   if(!ok || seq==0) return AZFail(error,"operating_journal_corrupt","incomplete/corrupt/foreign journal; preserved state requires reconciliation");
+   bool present=false; AZOperatingClockCheckpoint staged;
+   if(!AZOperatingTrailerDecode(last_payload,staged,present,error)) return false;
+   if(!present) return AZFail(error,"operating_policy_authority_absent","latest committed journal carries no operating trailer");
+   checkpoint=staged; sequence=last_seq; generation=last_gen; digest=last_digest; return true;
+}
+// Authorized export (Section C task 3). Controller order: fresh
+// candidate Confirm validation; single state+trailer commit; atomic
+// clock-policy.bin; atomic authority descriptor LAST. The descriptor
+// is published last so a crash mid-export leaves either no new
+// descriptor (old descriptor still names the old tip and refuses as
+// stale) or the complete new pair — never a new policy file with an
+// old descriptor presented as current.
+bool AZPublishAuthorizedPolicy(const string home,const AZOperatingClockCheckpoint &checkpoint,const long sequence,const long generation,const string record_digest,AZError &error)
+{
+   if(!checkpoint.policy.confirmed) return AZFail(error,"operating_policy_unconfirmed","export requires a confirmed committed policy");
+   uchar policy_bytes[]; string policy_digest;
+   if(!AZOperatingEncodePolicy(checkpoint.policy,policy_bytes,error) || !AZOperatingPolicyDigest(checkpoint.policy,policy_digest,error)) return false;
+   if(!AZPublishCommittedFile(home+"clock-policy.bin","az03-clock-policy-v1",policy_bytes,error)) return false;
+   AZClockPolicyAuthority authority; authority.binding=checkpoint.policy.binding;
+   authority.authorization_sequence=sequence; authority.authorization_owner_generation=generation;
+   authority.authorization_record_digest=record_digest; authority.policy_digest=policy_digest;
+   uchar authority_bytes[]; if(!AZProvisioningEncodePolicyAuthority(authority,authority_bytes,error)) return false;
+   return AZPublishCommittedFile(home+"clock-policy-authority.bin",AZ03_CLOCK_POLICY_AUTHORITY_WRAPPER,authority_bytes,error);
+}
+// Crash repair (Section C task 3): re-export from the ALREADY
+// committed journal tip. This is NOT another Confirm and fabricates
+// no record: if the journal tip carries no trailer, or the export
+// files cannot be published, it refuses and the service stays
+// without current authority.
+bool AZRepairPolicyExportFromJournal(const string home,AZError &error)
+{
+   AZOperatingClockCheckpoint checkpoint; long sequence=0,generation=0; string digest="";
+   if(!AZReadCommittedOperatingCheckpoint(home,checkpoint,sequence,generation,digest,error)) return false;
+   return AZPublishAuthorizedPolicy(home,checkpoint,sequence,generation,digest,error);
+}
+// Service policy loading verification (Section C task 4). Verifies
+// the committed authority AND the exact descriptor/journal/binding/
+// generation/policy/config/history links, in the same order as the
+// Python mirror: absent, torn, foreign, stale, revoked. An operator
+// file with confirmed=true alone is INSUFFICIENT: without a matching
+// descriptor AND a journal tip naming the same policy, this refuses
+// BEFORE any acquisition. Revoked means the descriptor is
+// self-consistent with the file policy but the journal tip
+// authorizes a different policy (a superseded export).
+bool AZVerifyCommittedPolicyAuthority(const string home,const AZBinding &binding,const string config_id,const string config_version,const string map_digest,AZError &error)
+{
+   uchar policy_payload[]; AZError read_error;
+   if(!AZReadCommittedBinary(home+"clock-policy.bin","az03-clock-policy-v1",policy_payload,read_error))
+      return AZFail(error,read_error.code=="local_input_absent" ? "operating_policy_authority_absent" : "operating_policy_torn","committed clock policy unavailable");
+   CAZBinaryIO pio; pio.Decode(policy_payload); AZClockLeasePolicy policy;
+   if(!AZOperatingCodeAZClockLeasePolicy(pio,policy) || !pio.End())
+      return AZFail(error,"operating_policy_torn","complete bound clock policy required");
+   if(!AZClockLeasePolicyValid(policy,error)) return false;
+   if(!policy.confirmed) return AZFail(error,"operating_policy_unconfirmed","clock policy must be confirmed by the operator");
+   uchar authority_payload[];
+   if(!AZReadCommittedBinary(home+"clock-policy-authority.bin",AZ03_CLOCK_POLICY_AUTHORITY_WRAPPER,authority_payload,read_error))
+      return AZFail(error,read_error.code=="local_input_absent" ? "operating_policy_authority_absent" : "operating_policy_torn","committed policy authority descriptor unavailable");
+   CAZBinaryIO aio; aio.Decode(authority_payload); AZClockPolicyAuthority authority;
+   if(!AZProvisioningCodeAZClockPolicyAuthority(aio,authority) || !aio.End())
+      return AZFail(error,"operating_policy_torn","complete policy authority descriptor required");
+   if(!AZVerifyPolicyAuthorityDescriptor(policy,authority,binding,config_id,config_version,map_digest,error)) return false;
+   AZOperatingClockCheckpoint checkpoint; long sequence=0,generation=0; string record_digest="";
+   if(!AZReadCommittedOperatingCheckpoint(home,checkpoint,sequence,generation,record_digest,error)) return false;
+   string checkpoint_digest; if(!AZOperatingPolicyDigest(checkpoint.policy,checkpoint_digest,error)) return false;
+   if(checkpoint_digest!=authority.policy_digest)
+      return AZFail(error,"operating_policy_revoked","journal tip authorizes a different policy than this export");
+   if(authority.authorization_sequence!=sequence || authority.authorization_owner_generation!=generation || authority.authorization_record_digest!=record_digest)
+      return AZFail(error,"operating_policy_stale","policy authority does not name the current committed journal tip");
+   uchar checkpoint_bytes[]; if(!AZOperatingEncodePolicy(checkpoint.policy,checkpoint_bytes,error)) return false;
+   if(!AZProvisioningBytesEqual(policy_payload,checkpoint_bytes))
+      return AZFail(error,"operating_policy_torn","committed policy bytes differ from the journal checkpoint policy");
+   if(!checkpoint.policy.confirmed) return AZFail(error,"operating_policy_unconfirmed","journal checkpoint policy must be confirmed");
+   return true;
+}
 #endif

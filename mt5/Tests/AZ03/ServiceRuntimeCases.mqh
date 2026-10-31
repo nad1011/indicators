@@ -107,6 +107,24 @@ bool AZRuntimeWriteClockPolicy(const string home,const AZClockLeasePolicy &polic
    if(!AZOperatingCodeAZClockLeasePolicy(io,copy) || !io.Bytes(payload)) return false;
    return AZRuntimeWriteCommitted(home+"clock-policy.bin","az03-clock-policy-v1",payload);
 }
+// ROUND16 Section C: the operator provisioner must publish the
+// authority descriptor with the policy file — ReloadOperatingPolicy
+// now refuses a confirmed=true policy file without one. The test
+// descriptor names sequence 1 / generation 1 and a fixture record
+// digest; it proves descriptor linkage only, NOT journal-tip
+// linkage (these standalone service homes carry no journal.bin).
+bool AZRuntimeWritePolicyAuthority(const string home,const AZClockLeasePolicy &policy)
+{
+   AZClockPolicyAuthority authority; authority.binding=policy.binding;
+   authority.authorization_sequence=1; authority.authorization_owner_generation=1;
+   authority.authorization_record_digest=AZOperatingRuntimeHex("e");
+   AZError error; string digest="";
+   if(!AZOperatingPolicyDigest(policy,digest,error)) return false;
+   authority.policy_digest=digest;
+   CAZBinaryIO io; uchar payload[]; AZClockPolicyAuthority copy=authority;
+   if(!AZProvisioningCodeAZClockPolicyAuthority(io,copy) || !io.Bytes(payload)) return false;
+   return AZRuntimeWriteCommitted(home+"clock-policy-authority.bin","az03-clock-policy-authority-v1",payload);
+}
 AZQuote AZOperatingLoopQuote(const AZBinding &b,const long server)
 { AZQuote q; q.envelope.binding=b; q.server_epoch=server; q.bid=100; q.ask=100.01; return q; }
 bool AZOperatingLoopProvision(CAZServiceProducer &producer,const string magic,AZError &error)
@@ -122,6 +140,7 @@ bool AZOperatingLoopProvision(CAZServiceProducer &producer,const string magic,AZ
    policy.build_hash=AZOperatingRuntimeHex("a"); policy.reference_hash=AZOperatingRuntimeHex("b"); policy.historical_digest=map_digest;
    policy.generation=1; policy.offset_seconds=10800; policy.max_lease_seconds=600; policy.renew_seconds=300; policy.max_observation_gap_msc=3000; policy.confirmed=true;
    if(!AZRuntimeWriteClockPolicy(producer.home,policy)) return false;
+   if(!AZRuntimeWritePolicyAuthority(producer.home,policy)) return false;
    AZClockChallenge challenge; challenge.binding=producer.binding; challenge.owner_generation=1; challenge.consumer_instance="ea-test"; challenge.nonce="nonce-test"; challenge.issued_uptime_msc=1000;
    return AZPublishClockChallenge(producer.home,challenge,error);
 }

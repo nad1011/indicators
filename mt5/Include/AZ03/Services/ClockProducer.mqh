@@ -191,6 +191,86 @@ public:
       out.digest=digest; coverage=out; return true;
    }
    bool Head(AZClockProofHead &head) { return m_writer.Head(head); }
+   // ROUND16 Section B: restore the producer view from a cursor that
+   // the caller already drove to READY in bounded slices (one Advance
+   // per Step/Timer call; this method itself verifies nothing from
+   // the store). The coverage is re-derived from the copied rows,
+   // proofs and digests and must equal the supplied digest, and its
+   // binding/history/generation must equal this policy's; otherwise
+   // the view is refused and left untouched. The restore NEVER
+   // revives a runtime anchor: the lease stays absent, the last
+   // quote is cleared, the coalesce group starts empty, and the
+   // producer is in gap until a fresh pair is acquired under the
+   // fresh challenge frozen at Configure. Old mappings are preserved
+   // exactly; the outage between the last retained row and the next
+   // fresh-pair step is never backfilled (the first post-pair step
+   // starts a new group, and a row discontinuity resets the group
+   // before counting, as in Poll). The caller must have restored the
+   // writer head (Begin/BeginStep) to the same head first.
+   // ROUND16 Section C (Section B M1 wiring): restore the view from
+   // a replay cursor the caller already drove to READY in bounded
+   // slices. The cursor's VerifiedCoverage output is passed DIRECTLY
+   // — never a re-serialized or caller-rebuilt coverage — and the
+   // verified head must equal the writer head, exactly as RestoreView
+   // requires. This is the only production wiring path for restore.
+   bool RestoreViewFromCursor(CAZClockReplayCursor &cursor,const AZClockProofHead &head,AZError &error)
+   {
+      AZClockCoverage verified; if(!cursor.VerifiedCoverage(verified,error)) return false;
+      AZClockProofHead verified_head; if(!cursor.VerifiedHead(verified_head)) return AZFail(error,"operating_producer_restore","cursor has no verified head for restore");
+      if(verified_head.last_digest!=head.last_digest || verified_head.last_sequence!=head.last_sequence)
+         return AZFail(error,"operating_producer_restore","cursor verified head must equal the retained head before view restore");
+      return RestoreView(verified,head,error);
+   }
+   bool RestoreView(const AZClockCoverage &coverage,const AZClockProofHead &head,AZError &error)
+   {
+      if(!m_configured) return AZFail(error,"operating_producer_config","producer requires Configure before RestoreView");
+      if(m_has_lease) return AZFail(error,"operating_producer_restore","restore must precede any live lease; never revive an old pair");
+      // ROUND16 Section C (Section B M1 hardening, mirroring the
+      // Python restore_from_coverage fresh-view rule): restore runs
+      // only on a fresh producer — no live lease AND an empty view.
+      // A second restore onto a populated view refuses instead of
+      // silently overwriting retained mappings.
+      if(ArraySize(m_view_rows)>0) return AZFail(error,"operating_producer_restore","restore requires an empty view; never overwrite a populated view");
+      if(m_writer==NULL) return AZFail(error,"operating_producer_config","producer requires a writer before RestoreView");
+      AZClockProofHead writer_head;
+      if(!m_writer.Head(writer_head) || writer_head.last_digest!=head.last_digest || writer_head.last_sequence!=head.last_sequence)
+         return AZFail(error,"operating_producer_restore","writer head must equal the verified retained head before view restore");
+      if(!AZBindingSame(coverage.binding,m_binding) || coverage.historical_digest!=m_policy.historical_digest || coverage.policy_generation!=m_policy.generation)
+         return AZFail(error,"operating_producer_restore","restored coverage must match this policy binding, history and generation");
+      if(ArraySize(coverage.rows)!=ArraySize(coverage.row_proof_records) || ArraySize(coverage.rows)!=ArraySize(coverage.proof_chain_digests))
+         return AZFail(error,"operating_producer_restore","restored coverage rows, proofs and digests must align");
+      // ROUND16 Section C (Section B M1 hardening, mirroring Python
+      // _validate_row): every restored row must itself be valid
+      // (ordered half-open span mapping server to UTC at a candidate
+      // offset with provenance/version). A digest-valid coverage of
+      // malformed rows still refuses.
+      for(int ri=0;ri<ArraySize(coverage.rows);ri++)
+         if(!AZClockRowValid(coverage.rows[ri],error)) return false;
+      // Re-derive the digest from the copied view, exactly as
+      // Coverage() does, and refuse any mismatch: the caller digest
+      // is never trusted on its own.
+      AZClockRow saved_rows[]; long saved_proofs[]; string saved_digests[];
+      int n=ArraySize(coverage.rows);
+      ArrayResize(saved_rows,n); ArrayResize(saved_proofs,n); ArrayResize(saved_digests,n);
+      for(int i=0;i<n;i++) { saved_rows[i]=coverage.rows[i]; saved_proofs[i]=coverage.row_proof_records[i]; saved_digests[i]=coverage.proof_chain_digests[i]; }
+      AZClockCoverage check; check.binding=m_binding; check.historical_digest=m_policy.historical_digest; check.previous_digest=""; check.policy_generation=m_policy.generation;
+      check.sequence=n; ArrayResize(check.rows,n); ArrayResize(check.row_proof_records,n); ArrayResize(check.proof_chain_digests,n);
+      for(int i=0;i<n;i++) { check.rows[i]=saved_rows[i]; check.row_proof_records[i]=saved_proofs[i]; check.proof_chain_digests[i]=saved_digests[i]; }
+      string digest; if(!AZOperatingCoverageDigest(check,digest,error) || digest!=coverage.digest)
+         return AZFail(error,"operating_producer_restore","restored coverage digest does not re-derive from its rows");
+      ArrayResize(m_view_rows,n); ArrayResize(m_view_proofs,n); ArrayResize(m_view_digests,n);
+      for(int i=0;i<n;i++) { m_view_rows[i]=saved_rows[i]; m_view_proofs[i]=saved_proofs[i]; m_view_digests[i]=saved_digests[i]; }
+      // Fresh group: the next step after a fresh pair can never join
+      // the pre-restart group (its raw-step prefix is not carried in
+      // a coverage), and a row discontinuity would reset it anyway.
+      // Keeping the old group would let a later coalesce name steps
+      // it cannot prove; starting fresh keeps every future coalesce
+      // provable from the new group's own steps.
+      ArrayResize(m_group_steps,0); ArrayResize(m_group_rows,0); m_group_coalesce_proof=0;
+      m_has_last_quote=false; m_last_quote_seq=0; m_gap=true; m_first_post_pair_pending=true;
+      m_has_old_lease=false; m_pair_count=0;
+      error.code=""; error.message=""; return true;
+   }
    // Staged pair acquisition: exactly one HTTP request per call.
    // stage 0 = first request stored (pair in progress), 1 = pair
    // complete with a new lease installed. A failure leaves the
@@ -435,11 +515,19 @@ public:
       if(emit_coalesce)
       {
          // The view currently holds the tentative step row; the
-         // coalesce digest for the view row is the coalesce record
-         // digest, computed from the committed batch.
-         AZClockProofRecord full_records[];
-         if(!BuildRecords(kinds,lineages,payloads,full_records,error)) return false;
-         m_pending_view_digest=full_records[2].digest;
+         // coalesce digest for the view row is the COMMITTED coalesce
+         // record digest. The coalesce is the final record of the
+         // committed batch, so the writer head digest captured
+         // immediately after the successful commit is exactly that
+         // digest, and the head sequence must equal the precommit
+         // coalesce sequence. Rebuilding the records here would
+         // describe a hypothetical later batch (advanced sequence and
+         // previous digest), not the committed batch, and must never
+         // be used as the view digest.
+         AZClockProofHead committed_head;
+         if(!m_writer.Head(committed_head) || committed_head.last_sequence!=coalesce_seq)
+            return AZFail(error,"operating_coalesce_commit","committed coalesce head does not match the emitted sequence");
+         m_pending_view_digest=committed_head.last_digest;
          ApplyCoalesceToView(cp,coalesce_seq);
          if(group_after==1024) { ArrayResize(m_group_steps,0); ArrayResize(m_group_rows,0); m_group_coalesce_proof=0; }
       }

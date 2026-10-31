@@ -1,6 +1,7 @@
 #ifndef AZ03_PANEL_MQH
 #define AZ03_PANEL_MQH
 #include "ServiceInputs.mqh"
+#include "ClockProvisioning.mqh"
 struct AZControlRequest
 {
    AZBinding binding; string action,consent_id; AZLocalConfiguration configuration;
@@ -71,6 +72,15 @@ public:
       m_pending=false; m_preview=""; return true;
    }
    void Cancel() { m_pending=false; m_preview=""; }
+   // ROUND16 Section C (task 1): publish an evidence-only candidate
+   // request to the owner directory (wrapped request file + immutable
+   // artifact at clock-proof/artifacts/<request_digest>). The Panel
+   // owns publication mechanics; the Controller supplies the
+   // journal/challenge context. Publication grants no authority.
+   bool PublishCandidateRequest(const AZClockCandidateRequest &request,string &digest,AZError &error)
+   {
+      return AZPublishCandidateRequest(m_directory,request,digest,error);
+   }
    bool ReviewFile(const string leaf,const long server,AZError &error)
    {
       if(StringLen(leaf)==0 || StringFind(leaf,"/")>=0 || StringFind(leaf,"\\")>=0 || StringFind(leaf,":")>=0 || StringFind(leaf,"..")>=0)

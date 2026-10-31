@@ -392,6 +392,104 @@ string AZClockProvisioningCases()
    AZAssert(AZOperatingWrapCommitted("az03-clock-proof-head-v1",prototype_payload,prototype_wrapped,error) &&
             !AZOperatingDecodeProofHead(prototype_wrapped,prototype_head,error) &&
             error.code=="operating_proof_prototype_version","c1b_prototype_hex_v1_refuses_authority");
+   // ============ ROUND16 Section A: absent optional-text (F2, resolved) ============
+   // Native StateCodec is UNCHANGED: AZStateCodeAZOptionalText always
+   // encodes Bool AND Text, so absent is 8 zero bytes. The Python mirror
+   // now encodes the same canonical form (legacy Python bytes, which
+   // omitted the Text when absent, remain decodable only by the Python
+   // legacy decoder and must be migrated, never sent to native as-is).
+   // Cross-language vectors below were produced by the Python mirror's
+   // canonical encoder from the same fixture values; native cases are
+   // NOT RUN on Linux (no MT5/MetaEditor) and are WINDOWS-PENDING.
+   AZOptionalText absent_opt; absent_opt.present=false; absent_opt.value="";
+   CAZBinaryIO absent_io; uchar absent_bytes[]; string absent_digest="";
+   AZAssert(AZStateCodeAZOptionalText(absent_io,absent_opt) && absent_io.Bytes(absent_bytes) &&
+            ArraySize(absent_bytes)==8 && AZBinaryDigest(absent_bytes,absent_digest) &&
+            absent_digest=="af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc","sectionA_absent_optional_eight_zero_bytes");
+   CAZBinaryIO absent_rio; AZOptionalText absent_decoded;
+   absent_rio.Decode(absent_bytes);
+   AZAssert(AZStateCodeAZOptionalText(absent_rio,absent_decoded) && absent_rio.End() &&
+            !absent_decoded.present && absent_decoded.value=="","sectionA_absent_optional_decode_roundtrip");
+   AZOptionalText present_opt; present_opt.present=true; present_opt.value="ev-1";
+   CAZBinaryIO present_io; uchar present_bytes[]; string present_digest="";
+   AZAssert(AZStateCodeAZOptionalText(present_io,present_opt) && present_io.Bytes(present_bytes) &&
+            ArraySize(present_bytes)==12 && AZBinaryDigest(present_bytes,present_digest) &&
+            present_digest=="fc43c8fccdb5d5104e540534ed846326283f02e93d0dd0abd1d3a58fa1235aef","sectionA_present_optional_bytes_unchanged");
+   CAZBinaryIO present_rio; AZOptionalText present_decoded;
+   present_rio.Decode(present_bytes);
+   AZAssert(AZStateCodeAZOptionalText(present_rio,present_decoded) && present_rio.End() &&
+            present_decoded.present && present_decoded.value=="ev-1","sectionA_present_optional_decode_roundtrip");
+   uchar absent_trailing[]; ArrayCopy(absent_trailing,absent_bytes); ArrayResize(absent_trailing,ArraySize(absent_bytes)+1); absent_trailing[ArraySize(absent_bytes)]=0;
+   CAZBinaryIO trailing_rio; AZOptionalText trailing_decoded;
+   trailing_rio.Decode(absent_trailing);
+   AZAssert(AZStateCodeAZOptionalText(trailing_rio,trailing_decoded) && !trailing_rio.End(),"sectionA_absent_optional_trailing_refused");
+   uchar absent_cut[]; ArrayCopy(absent_cut,absent_bytes); ArrayResize(absent_cut,ArraySize(absent_bytes)-1);
+   CAZBinaryIO cut_rio; AZOptionalText cut_decoded;
+   cut_rio.Decode(absent_cut);
+   AZAssert(!AZStateCodeAZOptionalText(cut_rio,cut_decoded),"sectionA_absent_optional_truncated_refused");
+   AZClockMap absent_map; AZProvMap(absent_map);
+   absent_map.envelope.utc.present=false; absent_map.envelope.utc.value="";
+   absent_map.evidence_id.present=false; absent_map.evidence_id.value="";
+   string absent_map_digest="";
+   AZAssert(AZClockMapDigest(absent_map,absent_map_digest,error) &&
+            absent_map_digest=="2e8ed8dd2a1508a7f8f5ad6f516291938eb19012f4dc86d813592462b6490fea","sectionA_nested_absent_map_python_digest");
+   CAZBinaryIO absent_map_io; AZClockMap absent_map_copy=absent_map; uchar absent_map_bytes[];
+   AZAssert(AZStateCodeAZClockMap(absent_map_io,absent_map_copy) && absent_map_io.Bytes(absent_map_bytes) &&
+            ArraySize(absent_map_bytes)==243,"sectionA_nested_absent_map_native_length");
+   CAZBinaryIO absent_map_rio; AZClockMap absent_map_decoded;
+   absent_map_rio.Decode(absent_map_bytes);
+   AZAssert(AZStateCodeAZClockMap(absent_map_rio,absent_map_decoded) && absent_map_rio.End() &&
+            !absent_map_decoded.envelope.utc.present && !absent_map_decoded.evidence_id.present &&
+            absent_map_decoded.id=="clock-1" && ArraySize(absent_map_decoded.rows)==2,"sectionA_nested_absent_map_decode_roundtrip");
+   AZClockMap present_map; AZProvMap(present_map); string present_map_digest="";
+   AZAssert(AZClockMapDigest(present_map,present_map_digest,error) &&
+            present_map_digest=="effc5d99678fe7f086593cb1324a3b9c2bc7b0849c8622390d0c62fd9c29a07c","sectionA_present_map_digest_unchanged");
+   // ============ ROUND16 Section A: wrapped-head 768 decision (I2) ============
+   // Measured from ACTUAL encodings with the Python measure fixture
+   // binding (round14-fixture/1/NAS100/1): raw head payload 350 bytes,
+   // wrapped (stored) head 817 bytes. 817 > 768, so the plan's 768
+   // figure FAILS under the stored-head reading; this assert records
+   // the measurement, it does not pass a 768 bound and no bound was
+   // changed to hide it. The decision (raise the stored-head bound
+   // with production margin, or change the head format) is OPEN with
+   // the design owner. 48 h total on wrapped heads is 983184128 bytes
+   // (172800*(4096+817)+134217728), still under 1 GiB by 90557696;
+   // that total is asserted by the Python mirror test, not here.
+   AZClockProofHead measure_head;
+   measure_head.binding.server="round14-fixture"; measure_head.binding.login="1";
+   measure_head.binding.symbol="NAS100"; measure_head.binding.magic="1";
+   measure_head.first_sequence=1; measure_head.last_sequence=1048576;
+   measure_head.last_digest=AZProvRepeat(64,48);
+   measure_head.last_batch_name="v2-"+AZProvRepeat(64,48)+".bin";
+   measure_head.last_batch_sha256=AZProvRepeat(64,48);
+   measure_head.retained_record_count=1048576; measure_head.retained_byte_count=1073741824;
+   uchar measure_wrapped[]; AZClockProofHead measure_full;
+   AZAssert(AZOperatingEncodeProofHead(measure_head,measure_wrapped,measure_full,error) &&
+            ArraySize(measure_wrapped)==817,"sectionA_wrapped_head_817_exceeds_768_open");
+   CAZBinaryIO measure_io; AZClockProofHead measure_copy=measure_full; uchar measure_payload[];
+   AZClockProofHead measure_decoded;
+   AZAssert(AZOperatingCodeAZClockProofHead(measure_io,measure_copy) && measure_io.Bytes(measure_payload) &&
+            ArraySize(measure_payload)==350 &&
+            AZOperatingDecodeProofHead(measure_wrapped,measure_decoded,error) &&
+            measure_decoded.last_sequence==1048576 && measure_decoded.retained_record_count==1048576 &&
+            measure_decoded.retained_byte_count==1073741824,"sectionA_wrapped_head_raw_350_decode_roundtrip");
+   // ============ ROUND16 Section C: authority descriptor verification ============
+   // Pure descriptor linkage (no journal): the confirmed policy bytes,
+   // binding, configuration and history must match the descriptor.
+   // Journal-tip linkage (sequence/generation/record) is verified by
+   // AZVerifyCommittedPolicyAuthority (Python mirror tests cover the
+   // full absent/torn/foreign/stale/revoked matrix; the native
+   // journal-tip path runs on the Windows lane with a real journal).
+   AZClockLeasePolicy sectionC_policy; AZProvPolicy(sectionC_policy,true);
+   AZClockPolicyAuthority sectionC_authority; AZProvAuthority(sectionC_authority);
+   AZBinding sectionC_binding; AZProvBinding(sectionC_binding);
+   AZClockMap sectionC_map; AZProvMap(sectionC_map); string sectionC_map_digest="";
+   AZClockMapDigest(sectionC_map,sectionC_map_digest,error);
+   AZAssert(AZVerifyPolicyAuthorityDescriptor(sectionC_policy,sectionC_authority,sectionC_binding,"cfg-1","1",sectionC_map_digest,error),"sectionC_policy_authority_descriptor_valid");
+   AZClockPolicyAuthority sectionC_torn=sectionC_authority; sectionC_torn.policy_digest=AZProvRepeat(64,102);
+   AZAssert(!AZVerifyPolicyAuthorityDescriptor(sectionC_policy,sectionC_torn,sectionC_binding,"cfg-1","1",sectionC_map_digest,error),"sectionC_policy_authority_descriptor_torn_refused");
+   AZClockPolicyAuthority sectionC_foreign=sectionC_authority; sectionC_foreign.binding.server="other";
+   AZAssert(!AZVerifyPolicyAuthorityDescriptor(sectionC_policy,sectionC_foreign,sectionC_binding,"cfg-1","1",sectionC_map_digest,error),"sectionC_policy_authority_descriptor_foreign_refused");
    return "\"clock_provisioning\":{\"passed\":"+(az_failures==before ? "true" : "false")+"}";
 }
 #endif

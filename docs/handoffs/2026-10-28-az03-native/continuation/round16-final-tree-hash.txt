@@ -1,0 +1,35 @@
+ROUND16 final tree SHA-256 (NOT-FINAL until Windows closure runs)
+====================================================================
+
+Value: deff42b81d7c6eb9aefefd4e11c28beb75ce07ed2909d676ce2d8044072ae01e
+Files in the hashed set: 1446
+Base commit: 2c8e2909afedfbe9aaba58f49827a68fdd8e427a
+Branch: feature/az03-native-mql5 (repo nad1011/indicators)
+Tree: ~/workspace/az03/2c8e290/ (LOCAL-ONLY, not pushed)
+
+Method (ROUND13 method, as in ROUND14): SHA-256 over the sorted list
+of per-file SHA-256 lines ("<hex>  <relative path>", one line per
+file, sorted by relative path) for all files under the tree.
+
+Exclusions (and why):
+- __pycache__/ directories, .pytest_cache/, .ruff_cache/, .tmp/,
+  and *.pyc files: generated caches / local reference outputs, not
+  source (same exclusions as ROUND13/ROUND14).
+- THIS FILE ITSELF
+  (docs/handoffs/2026-10-28-az03-native/continuation/round16-final-tree-hash.txt):
+  excluded because it contains the hash value. This exclusion is
+  documented here and in round16-taskD-return-review.md §7.2, so the
+  recorded hash actually describes the delivered tree.
+
+Included (written before the hash was computed, so they ARE in the
+hashed set): round16-taskD-return-review.md,
+CONTINUE-HERE-ROUND17.md, and round16-taskD-full-pytest.log.
+
+Status of this hash: it freezes the Linux-side source as delivered.
+It is NOT a release hash, NOT a Windows-observed hash, and NOT a
+push claim. Any later file change invalidates it; the pushing /
+Windows agent must recompute after any change and must NOT report
+this value for a changed tree. Return status at this hash:
+CODE_INCOMPLETE_NATIVE_INTEGRATION_PENDING (see
+round16-taskD-return-review.md and CONTINUE-HERE-ROUND17.md).
+Live disabled, production Observe-only, Telegram disabled.

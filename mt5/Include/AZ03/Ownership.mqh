@@ -12,8 +12,48 @@ bool AZStorageDirectory(const string root,const AZBinding &binding,string &direc
 {
    bool fixture=StringLen(root)==43 && StringSubstr(root,0,10)=="AZ03-Test/" && StringSubstr(root,42,1)=="/";
    if(fixture) for(int i=10;i<42;i++) if(StringFind("0123456789abcdef",StringSubstr(root,i,1))<0) fixture=false;
+   // ROUND16 P3 DECISION (reviewed tester-only namespace change; see
+   // AZCITimerRoot in ClockIntegrationCases.mqh and the ROUND16
+   // P1/P3 report). DECISION: option (b) is implemented — a second
+   // tester-only root "AZ03-T/<32hex>/" (40 characters) is accepted
+   // in the Tester only, and the Timer block and recovery case use it.
+   // JUSTIFICATION: with the exact 43-character root the controller
+   // owner directory is fixed at 108 relative characters (43 root +
+   // 64-hex binding hash + separator), so whether its artifacts fit
+   // the 258-unit bound depends solely on the machine's Common path
+   // length (58 units on the reporting machine gives a 259-unit
+   // artifact destination, which must refuse). No fixture-side change
+   // under option (a) can move that number, so a positive Timer case
+   // under option (a) would be environment-conditional and would fail
+   // again on the very machine that reported the failure. The short
+   // root saves exactly 3 units (259 -> 256 on the reporting machine,
+   // 2 units of margin) while keeping the complete 32-hex nonce
+   // (validated character by character below, never shortened),
+   // strict isolation (distinct "AZ03-T/" prefix, still nonce-scoped
+   // and binding-hash-scoped), and unchanged production roots.
+   // REJECTED ALTERNATIVE: option (a), keep the exact 43-character
+   // root and write the positive Timer case against a home that fits
+   // with that root — rejected because no such home exists for the
+   // controller Timer block on the reporting machine (see above), and
+   // a case that only passes on short-username machines is not a
+   // reviewed positive case. The original overlimit home is kept as
+   // an explicit rejection case, never silently bypassed.
+   // FAIL-CLOSED SIDE EFFECTS, stated explicitly: the non-Tester
+   // branch below is UNCHANGED (production still requires exactly
+   // "AZ03-Native/"), so the short root can never touch production.
+   // Controller EffectiveLive and InstallActivationEvidence still
+   // require the "AZ03-Test/" prefix, so under the short root Live is
+   // impossible and activation install is refused — strictly safer,
+   // and the Timer block asserts Observe adoption only. OPEN LIMIT
+   // for the reviewer: Loop/Credentials reconstruct a root from a
+   // home by fixed offsets assuming the 43-character form; they are
+   // NOT used by the Timer block, and the short root must not be used
+   // with them until they parse segments instead of offsets.
+   bool fixture_short=StringLen(root)==40 && StringSubstr(root,0,7)=="AZ03-T/" && StringSubstr(root,39,1)=="/";
+   if(fixture_short) for(int i=7;i<39;i++) if(StringFind("0123456789abcdef",StringSubstr(root,i,1))<0) fixture_short=false;
+   bool fixture_any=fixture || fixture_short;
    // Tester can never touch the production namespace, even with a valid binding.
-   if(!AZBindingValid(binding) || (MQLInfoInteger(MQL_TESTER) ? !fixture : root!="AZ03-Native/"))
+   if(!AZBindingValid(binding) || (MQLInfoInteger(MQL_TESTER) ? !fixture_any : root!="AZ03-Native/"))
       return AZFail(error,"storage_namespace","invalid binding or protected namespace");
    CAZBinaryIO io; string server=binding.server,login=binding.login,symbol=binding.symbol,magic=binding.magic;
    if(!io.Text(server) || !io.Text(login) || !io.Text(symbol) || !io.Text(magic)) return AZFail(error,"storage_binding","cannot encode binding");

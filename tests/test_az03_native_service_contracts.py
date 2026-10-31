@@ -1295,13 +1295,13 @@ def info_step(info):
 # Task 4 and is NOT tested here (see the C1b report's pending list).
 
 def _c1b_map():
-    # NOTE: envelope utc is PRESENT here on purpose. The Python mirror's
-    # _enc_optional_text omits the text field when absent, while the
-    # native AZStateCodeAZOptionalText always encodes it, so an absent
-    # optional is not cross-language byte-identical (see the C1b report).
-    # C1b fixtures therefore use a present value so the native/Python
-    # vectors below are exactly comparable. The divergence itself is
-    # pre-existing and is NOT changed by C1b.
+    # NOTE (ROUND16 Section A, F2 resolved): the Python mirror's
+    # _enc_optional_text now always encodes the Text field, byte-identical
+    # to native AZStateCodeAZOptionalText, so absent optionals are
+    # cross-language decodable. C1b fixtures use a present value here
+    # for continuity with the frozen C1b vectors; absent-optional vectors
+    # live in tests/test_az03_native_sectionA.py and the sectionA_*
+    # native cases in ClockProvisioningCases.mqh.
     result = _oc_map([_oc_row(1699996400), _oc_row(1700000000)])
     result["envelope"] = dict(result["envelope"],
                               utc=(True, "2026-01-01T00:00:00+00:00"))

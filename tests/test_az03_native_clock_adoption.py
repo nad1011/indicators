@@ -41,6 +41,14 @@ MARKER = {"binding": dict(BINDING), "service_instance": "svc-1",
           "started_uptime_msc": 0}
 
 
+def _account(orders=None):
+    """Complete bound account snapshot for Confirm (Section C: no
+    missing field may default to flat/resolved/bound)."""
+    return {"positions": [],
+            "orders": [] if orders is None else orders,
+            "resolved": True, "binding": dict(BINDING)}
+
+
 def _replay_ready(producer, writer, store):
     cursor = cp.ReplayCursor()
     status = cursor.reset_and_verify(writer.head, store, producer.lineages())
@@ -837,8 +845,7 @@ def test_policy_confirm_requires_fresh_candidate():
     before = copy.deepcopy(state)
     with pytest.raises(AdoptionError):
         confirm_policy(staged, _candidate(staged, produced=560001),
-                       confirm_uptime=560001, account={"positions": [],
-                                                       "orders": []},
+                       confirm_uptime=560001, account=_account(),
                        current_challenge={"consumer_instance": "ea-1",
                                           "nonce": "nonce-1"},
                        consumed_digest="d" * 64, journal=journal,
@@ -855,8 +862,7 @@ def test_candidate_replaced_challenge_refused():
     state = empty_state()
     with pytest.raises(AdoptionError):
         confirm_policy(staged, _candidate(staged),
-                       confirm_uptime=501000, account={"positions": [],
-                                                       "orders": []},
+                       confirm_uptime=501000, account=_account(),
                        current_challenge={"consumer_instance": "ea-1",
                                           "nonce": "nonce-2"},
                        consumed_digest="d" * 64, journal=journal,
@@ -875,8 +881,7 @@ def test_candidate_stage_valid_confirm_stale_refused():
     # Stage window, is stale: pair freshness (3000 ms) refuses.
     with pytest.raises(AdoptionError):
         confirm_policy(staged, _candidate(staged, produced=500000),
-                       confirm_uptime=510000, account={"positions": [],
-                                                       "orders": []},
+                       confirm_uptime=510000, account=_account(),
                        current_challenge={"consumer_instance": "ea-1",
                                           "nonce": "nonce-1"},
                        consumed_digest="d" * 64, journal=journal,
@@ -894,7 +899,7 @@ def test_candidate_pending_order_refused():
     with pytest.raises(AdoptionError):
         confirm_policy(staged, _candidate(staged, produced=501000),
                        confirm_uptime=501000,
-                       account={"positions": [], "orders": ["order-1"]},
+                       account=_account(["order-1"]),
                        current_challenge={"consumer_instance": "ea-1",
                                           "nonce": "nonce-1"},
                        consumed_digest="d" * 64, journal=journal,
@@ -913,7 +918,7 @@ def test_policy_export_requires_committed_journal():
         export_authorized_policy(journal)
     new_state = confirm_policy(staged, _candidate(staged, produced=501000),
                                confirm_uptime=501000,
-                               account={"positions": [], "orders": []},
+                               account=_account(),
                                current_challenge={"consumer_instance": "ea-1",
                                                   "nonce": "nonce-1"},
                                consumed_digest="d" * 64, journal=journal,
@@ -936,7 +941,7 @@ def test_policy_same_ids_wrong_build_reference_refused():
                                build_hash="f" * 64)
     with pytest.raises(AdoptionError):
         confirm_policy(staged, candidate, confirm_uptime=501000,
-                       account={"positions": [], "orders": []},
+                       account=_account(),
                        current_challenge={"consumer_instance": "ea-1",
                                           "nonce": "nonce-1"},
                        consumed_digest="d" * 64, journal=journal,
@@ -953,7 +958,7 @@ def test_policy_export_crash_repair_no_reconfirm():
     state = empty_state()
     confirm_policy(staged, _candidate(staged, produced=501000),
                    confirm_uptime=501000,
-                   account={"positions": [], "orders": []},
+                   account=_account(),
                    current_challenge={"consumer_instance": "ea-1",
                                       "nonce": "nonce-1"},
                    consumed_digest="d" * 64, journal=journal, state=state)

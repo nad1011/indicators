@@ -1,0 +1,158 @@
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  7%]
+.......s................................................................ [  9%]
+........F....................s.......................................... [ 12%]
+........................................................................ [ 14%]
+.....................................F.................................. [ 16%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+.............................F..s....................................... [ 24%]
+............s...Fs..........F....FsFs.EEEEEEEEEEEE.....s...s..F...FFFFFF [ 26%]
+F.FEEEEEEEEF......FFFFFFFFFFFFFFFFFFFFFFF.FFFFFFFFFFFFF......sssssssssss [ 29%]
+.................................................FFF.F.FFFFFFFFFFF..F... [ 31%]
+F....................................s...............FsF................ [ 33%]
+........sss............................................................. [ 36%]
+.sFsFFFFFF...........s.....s............................................ [ 38%]
+..............................FFF....................................... [ 41%]
+.........................................................FF............. [ 43%]
+...............FFFF...s....EsE.........s................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+.......F..................................F..F.......................... [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 72%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+...........................................F............................ [ 87%]
+........................................................................ [ 89%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+.....................                                                    [100%]
+=========================== short test summary info ============================
+FAILED tests/test_az03_mt5_telegram.py::test_windows_protect_roundtrip_keeps_plaintext_out_of_disk
+FAILED tests/test_az03_native_broker_sessions.py::test_certify_observe_passed_broker_absent_is_pending_with_valid_manifest
+FAILED tests/test_az03_native_contracts.py::test_generated_identity_vectors_match_frozen_reference
+FAILED tests/test_az03_native_execution.py::test_execution_tester_requires_explicit_capability_before_launch
+FAILED tests/test_az03_native_h1.py::test_h1_export_uses_frozen_timeline_and_preserves_prefix
+FAILED tests/test_az03_native_h1.py::test_warmup_formation_decision_contract_preserves_absent_atr_and_real_zero
+FAILED tests/test_az03_native_ifvg.py::test_ifvg_frozen_source_vectors - File...
+FAILED tests/test_az03_native_migration.py::test_cli_prepare_requires_real_reference_and_preserves_config
+FAILED tests/test_az03_native_migration_native.py::test_guard_stages_exact_bytes_and_marker_last
+FAILED tests/test_az03_native_migration_native.py::test_guard_refuses_different_artifact_and_halt_root
+FAILED tests/test_az03_native_migration_native.py::test_staging_crash_leaves_no_marker_or_fence_then_resumes
+FAILED tests/test_az03_native_migration_native.py::test_finalize_refuses_receipt_from_a_different_root
+FAILED tests/test_az03_native_migration_native.py::test_restart_republishes_with_original_commit_identity
+FAILED tests/test_az03_native_migration_native.py::test_restart_republish_with_changed_commit_identity_refuses
+FAILED tests/test_az03_native_migration_native.py::test_absent_last_close_projection_and_checkpoint_exact
+FAILED tests/test_az03_native_migration_native.py::test_finalize_sends_nothing_and_takes_no_native_lock
+FAILED tests/test_az03_native_migration_strict.py::test_exact_archive_and_nonempty_projection
+FAILED tests/test_az03_native_migration_strict.py::test_missing_source_reference_and_ambiguous_clock_refuse
+FAILED tests/test_az03_native_migration_strict.py::test_incomplete_envelope_is_unknown_not_flat[positions]
+FAILED tests/test_az03_native_migration_strict.py::test_incomplete_envelope_is_unknown_not_flat[orders]
+FAILED tests/test_az03_native_migration_strict.py::test_incomplete_envelope_is_unknown_not_flat[amendments]
+FAILED tests/test_az03_native_migration_strict.py::test_incomplete_envelope_is_unknown_not_flat[halt]
+FAILED tests/test_az03_native_migration_strict.py::test_incomplete_envelope_is_unknown_not_flat[daily]
+FAILED tests/test_az03_native_migration_strict.py::test_incomplete_envelope_is_unknown_not_flat[clock]
+FAILED tests/test_az03_native_migration_strict.py::test_incomplete_envelope_is_unknown_not_flat[observed_utc]
+FAILED tests/test_az03_native_migration_strict.py::test_incomplete_envelope_is_unknown_not_flat[history_complete]
+FAILED tests/test_az03_native_migration_strict.py::test_incomplete_envelope_is_unknown_not_flat[connected]
+FAILED tests/test_az03_native_migration_strict.py::test_incomplete_envelope_is_unknown_not_flat[server_day]
+FAILED tests/test_az03_native_migration_strict.py::test_stale_malformed_and_dayroll_refuse[<lambda>0]
+FAILED tests/test_az03_native_migration_strict.py::test_stale_malformed_and_dayroll_refuse[<lambda>1]
+FAILED tests/test_az03_native_migration_strict.py::test_stale_malformed_and_dayroll_refuse[<lambda>2]
+FAILED tests/test_az03_native_migration_strict.py::test_stale_malformed_and_dayroll_refuse[<lambda>3]
+FAILED tests/test_az03_native_migration_strict.py::test_stale_malformed_and_dayroll_refuse[<lambda>4]
+FAILED tests/test_az03_native_migration_strict.py::test_stale_malformed_and_dayroll_refuse[<lambda>5]
+FAILED tests/test_az03_native_migration_strict.py::test_stale_malformed_and_dayroll_refuse[<lambda>6]
+FAILED tests/test_az03_native_migration_strict.py::test_stale_malformed_and_dayroll_refuse[<lambda>7]
+FAILED tests/test_az03_native_migration_strict.py::test_stale_malformed_and_dayroll_refuse[<lambda>8]
+FAILED tests/test_az03_native_migration_strict.py::test_stale_malformed_and_dayroll_refuse[<lambda>9]
+FAILED tests/test_az03_native_migration_strict.py::test_stale_malformed_and_dayroll_refuse[<lambda>10]
+FAILED tests/test_az03_native_migration_strict.py::test_old_artifact_and_rehashed_projection_tampering_refuse
+FAILED tests/test_az03_native_migration_strict.py::test_apply_refuses_without_explicit_staged_root_on_other_platforms
+FAILED tests/test_az03_native_migration_strict.py::test_apply_rechecks_sources_and_stopped_runner
+FAILED tests/test_az03_native_migration_strict.py::test_crash_after_fence_resumes_with_durable_backup
+FAILED tests/test_az03_native_migration_strict.py::test_original_halt_remains_archived_and_blocks
+FAILED tests/test_az03_native_migration_strict.py::test_every_owner_record_interruption_resumes_fenced[writeahead]
+FAILED tests/test_az03_native_migration_strict.py::test_every_owner_record_interruption_resumes_fenced[fenced]
+FAILED tests/test_az03_native_migration_strict.py::test_every_owner_record_interruption_resumes_fenced[staged]
+FAILED tests/test_az03_native_migration_strict.py::test_duplicate_json_and_zero_region_bounds_refuse
+FAILED tests/test_az03_native_migration_strict.py::test_unknown_broker_envelope_fields_are_not_silently_accepted[root]
+FAILED tests/test_az03_native_migration_strict.py::test_unknown_broker_envelope_fields_are_not_silently_accepted[clock]
+FAILED tests/test_az03_native_migration_strict.py::test_unknown_broker_envelope_fields_are_not_silently_accepted[daily]
+FAILED tests/test_az03_native_migration_strict.py::test_unknown_broker_envelope_fields_are_not_silently_accepted[binding]
+FAILED tests/test_az03_native_migration_strict.py::test_manual_consent_is_archived_without_importing_permission
+FAILED tests/test_az03_native_observe.py::test_certificate_wiring_passes_adapter_gates_but_stays_pending
+FAILED tests/test_az03_native_observe.py::test_certificate_wiring_tampered_observe_fails_observation
+FAILED tests/test_az03_native_observe.py::test_certificate_pending_bundle_still_refuses_activation
+FAILED tests/test_az03_native_observe.py::test_two_calendar_days_never_certify_broker_trading_days_from_flags
+FAILED tests/test_az03_native_observe.py::test_certificate_common_identity_checks_actual_artifacts[observe_config]
+FAILED tests/test_az03_native_observe.py::test_certificate_common_identity_checks_actual_artifacts[monitor_config]
+FAILED tests/test_az03_native_observe.py::test_certificate_common_identity_checks_actual_artifacts[monitor_currency]
+FAILED tests/test_az03_native_observe.py::test_certificate_common_identity_checks_actual_artifacts[archive_static]
+FAILED tests/test_az03_native_observe.py::test_certificate_common_identity_checks_actual_artifacts[archive_missing]
+FAILED tests/test_az03_native_observe.py::test_certificate_common_identity_checks_actual_artifacts[target_hash]
+FAILED tests/test_az03_native_observe.py::test_certificate_common_identity_checks_actual_artifacts[target_config]
+FAILED tests/test_az03_native_observe.py::test_certificate_common_identity_checks_actual_artifacts[review_target]
+FAILED tests/test_az03_native_observe.py::test_certificate_common_identity_checks_actual_artifacts[clock_server]
+FAILED tests/test_az03_native_observe.py::test_certificate_common_identity_checks_actual_artifacts[calendar_time]
+FAILED tests/test_az03_native_observe.py::test_certificate_stable_archive_survives_current_owner_receipt_rollover
+FAILED tests/test_az03_native_observe.py::test_clock_gate_and_activation_require_now_server
+FAILED tests/test_az03_native_observe.py::test_certificate_observation_expected_is_copied
+FAILED tests/test_az03_native_order_block.py::test_order_block_frozen_vectors
+FAILED tests/test_az03_native_order_block.py::test_ob_s04_real_source_evidence_is_wire_representable
+FAILED tests/test_az03_native_runner.py::test_runner_rejects_production_data_path_and_stale_nonce
+FAILED tests/test_az03_native_runner.py::test_runner_accepts_guarded_worktree_name_before_checking_tools[smoke]
+FAILED tests/test_az03_native_runner.py::test_runner_accepts_guarded_worktree_name_before_checking_tools[clock_provisioning]
+FAILED tests/test_az03_native_runner.py::test_runner_accepts_guarded_worktree_name_before_checking_tools[clock_producer]
+FAILED tests/test_az03_native_runner.py::test_runner_accepts_guarded_worktree_name_before_checking_tools[clock_integration]
+FAILED tests/test_az03_native_runner.py::test_runner_rejects_production_component_inside_guard
+FAILED tests/test_az03_native_runner.py::test_runner_rejects_unapproved_private_root_without_starting_it
+FAILED tests/test_az03_native_service_contracts.py::test_provisioner_writes_native_plaintext_with_owner_only_acl
+FAILED tests/test_az03_native_service_contracts.py::test_provisioner_rejects_invalid_input_without_changing_existing_state[True-False]
+FAILED tests/test_az03_native_service_contracts.py::test_provisioner_rejects_invalid_input_without_changing_existing_state[False-True]
+FAILED tests/test_az03_native_stage3_identity.py::test_certify_broker_gate_passes_when_identity_matches_target
+FAILED tests/test_az03_native_stage3_identity.py::test_certify_broker_gate_fails_when_identity_differs_from_target
+FAILED tests/test_az03_native_stage4_signed_review.py::test_certify_final_review_passes_and_records_certification_utc
+FAILED tests/test_az03_native_stage4_signed_review.py::test_certify_final_review_fails_when_target_artifact_corrupted
+FAILED tests/test_az03_native_stage4_signed_review.py::test_certify_caller_now_utc_conflict_fails_calendar_not_cert_time
+FAILED tests/test_az03_native_stage4_signed_review.py::test_certify_missing_caller_now_utc_still_uses_certification_time
+FAILED tests/test_cross_asset_strategy_transfer.py::test_preparation_inventory_profiles_come_from_original_declarations
+FAILED tests/test_cross_asset_strategy_transfer.py::test_earned_archived_configurations_use_existing_origin_without_synthetic_v2_path
+FAILED tests/test_cross_asset_strategy_transfer.py::test_legacy_source_gate_rejects_unreviewed_hash
+FAILED tests/test_recent_minute_acquisition.py::test_failed_native_call_records_terminal_failure_without_fabricating_completion
+ERROR tests/test_az03_native_installer.py::test_actual_preview_has_no_writes
+ERROR tests/test_az03_native_installer.py::test_explicit_portable_target_needs_no_origin_and_preserves_terminal[False]
+ERROR tests/test_az03_native_installer.py::test_explicit_portable_target_needs_no_origin_and_preserves_terminal[True]
+ERROR tests/test_az03_native_installer.py::test_portable_flag_refuses_separate_data_directory
+ERROR tests/test_az03_native_installer.py::test_portable_layout_requires_explicit_flag
+ERROR tests/test_az03_native_installer.py::test_portable_flag_does_not_ignore_contradicting_origin
+ERROR tests/test_az03_native_installer.py::test_actual_apply_copies_production_binary_and_recursive_closure_with_backup
+ERROR tests/test_az03_native_installer.py::test_modified_build_or_terminal_is_refused_without_target_writes[binary]
+ERROR tests/test_az03_native_installer.py::test_modified_build_or_terminal_is_refused_without_target_writes[header]
+ERROR tests/test_az03_native_installer.py::test_modified_build_or_terminal_is_refused_without_target_writes[reference]
+ERROR tests/test_az03_native_installer.py::test_modified_build_or_terminal_is_refused_without_target_writes[nested_include]
+ERROR tests/test_az03_native_installer.py::test_modified_build_or_terminal_is_refused_without_target_writes[terminal]
+ERROR tests/test_az03_native_migration_receipt.py::test_finalize_reflects_existing_explicit_native_commit_without_modifying_native
+ERROR tests/test_az03_native_migration_receipt.py::test_unproven_commit_never_reflects_or_creates_receipts[missing_receipt]
+ERROR tests/test_az03_native_migration_receipt.py::test_unproven_commit_never_reflects_or_creates_receipts[torn_journal]
+ERROR tests/test_az03_native_migration_receipt.py::test_unproven_commit_never_reflects_or_creates_receipts[changed_checkpoint]
+ERROR tests/test_az03_native_migration_receipt.py::test_unproven_commit_never_reflects_or_creates_receipts[stale_snapshot]
+ERROR tests/test_az03_native_migration_receipt.py::test_unproven_commit_never_reflects_or_creates_receipts[wrong_generation]
+ERROR tests/test_az03_native_migration_receipt.py::test_unproven_commit_never_reflects_or_creates_receipts[wrong_build]
+ERROR tests/test_az03_native_migration_receipt.py::test_unproven_commit_never_reflects_or_creates_receipts[missing_inventory]
+ERROR tests/test_az03_native_strategy.py::test_frozen_exact_strategy_vectors_cover_actual_composition
+ERROR tests/test_az03_native_strategy.py::test_real_opening_and_native_m5_protection_are_wire_representable
+92 failed, 2827 passed, 36 skipped, 22 errors in 46.66s
