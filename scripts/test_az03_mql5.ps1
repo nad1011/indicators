@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester','management','controller','services','migration','observe','broker_sessions')][string]$Suite,
+    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester','management','controller','services','migration','observe','broker_sessions','clock_provisioning','clock_producer','clock_integration')][string]$Suite,
     [Parameter(Mandatory=$true)][string]$RunRoot,
     [string]$MetaEditor = 'C:\Program Files\Five Percent Online MetaTrader 5\MetaEditor64.exe',
     [string]$Terminal = 'C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe',

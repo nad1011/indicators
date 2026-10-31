@@ -262,9 +262,9 @@ public:
       string kinds[7]; string lineages[7]; AZOperatingProofBytes payloads[7];
       kinds[0]="quote"; kinds[1]="http"; kinds[2]="quote"; kinds[3]="quote"; kinds[4]="http"; kinds[5]="quote"; kinds[6]="lease";
       for(int i=0;i<7;i++) lineages[i]=m_lineage_id;
-      if(!EncodePayload(r0.before,payloads[0],error) || !EncodePayload(r0.http,payloads[1],error) || !EncodePayload(r0.after,payloads[2],error) ||
-         !EncodePayload(r1.before,payloads[3],error) || !EncodePayload(r1.http,payloads[4],error) || !EncodePayload(r1.after,payloads[5],error) ||
-         !EncodePayload(lproof,payloads[6],error)) return FailPair(error,error.code,error.message);
+      if(!EncodePayload(r0.before,payloads[0].bytes,error) || !EncodePayload(r0.http,payloads[1].bytes,error) || !EncodePayload(r0.after,payloads[2].bytes,error) ||
+         !EncodePayload(r1.before,payloads[3].bytes,error) || !EncodePayload(r1.http,payloads[4].bytes,error) || !EncodePayload(r1.after,payloads[5].bytes,error) ||
+         !EncodePayload(lproof,payloads[6].bytes,error)) return FailPair(error,error.code,error.message);
       AZOperatingProofBytes artifacts[2]; string artifact_shas[2];
       // Artifacts are the exact raw bodies captured at request time,
       // in request order (cloudflare, then google).
@@ -313,7 +313,7 @@ public:
          AZClockQuoteProof seed=quote; seed.active_lease_record=m_lease_seq;
          string kinds[1]; string lineages[1]; AZOperatingProofBytes payloads[1];
          kinds[0]="quote"; lineages[0]=m_lineage_id;
-         if(!EncodePayload(seed,payloads[0],error)) return false;
+         if(!EncodePayload(seed,payloads[0].bytes,error)) return false;
          AZOperatingProofBytes no_artifacts[]; string no_shas[];
          long base=m_writer.NextSequence();
          if(!CommitBatch(kinds,lineages,payloads,no_artifacts,no_shas,error)) return false;
@@ -334,7 +334,7 @@ public:
          // pair age never reset.
          string kinds[1]; string lineages[1]; AZOperatingProofBytes payloads[1];
          kinds[0]="quote"; lineages[0]=m_lineage_id;
-         if(!EncodePayload(poll_quote,payloads[0],error)) return false;
+         if(!EncodePayload(poll_quote,payloads[0].bytes,error)) return false;
          AZOperatingProofBytes no_artifacts[]; string no_shas[];
          if(!CommitBatch(kinds,lineages,payloads,no_artifacts,no_shas,error)) return false;
          m_last_quote=poll_quote; m_last_quote_seq=base; m_last_observation_uptime=quote.observed_uptime_msc; m_produced_uptime=quote.observed_uptime_msc;
@@ -359,7 +359,7 @@ public:
             m_has_old_lease=false;
             string kinds[1]; string lineages[1]; AZOperatingProofBytes payloads[1];
             kinds[0]="quote"; lineages[0]=m_lineage_id;
-            if(!EncodePayload(poll_quote,payloads[0],error)) return false;
+            if(!EncodePayload(poll_quote,payloads[0].bytes,error)) return false;
             AZOperatingProofBytes no_artifacts[]; string no_shas[];
             if(!CommitBatch(kinds,lineages,payloads,no_artifacts,no_shas,error)) return false;
             m_last_quote=poll_quote; m_last_quote_seq=base; m_last_observation_uptime=quote.observed_uptime_msc; m_produced_uptime=quote.observed_uptime_msc;
@@ -391,7 +391,7 @@ public:
       string kinds[]; string lineages[]; AZOperatingProofBytes payloads[];
       ArrayResize(kinds,emit_coalesce ? 3 : 2); ArrayResize(lineages,emit_coalesce ? 3 : 2); ArrayResize(payloads,emit_coalesce ? 3 : 2);
       kinds[0]="quote"; kinds[1]="step"; lineages[0]=m_lineage_id; lineages[1]=m_lineage_id;
-      if(!EncodePayload(poll_quote,payloads[0],error) || !EncodePayload(sp,payloads[1],error)) return false;
+      if(!EncodePayload(poll_quote,payloads[0].bytes,error) || !EncodePayload(sp,payloads[1].bytes,error)) return false;
       // Tentative view append for the prior-coverage digest.
       int vn=ArraySize(m_view_rows);
       ArrayResize(m_view_rows,vn+1); m_view_rows[vn]=row;
@@ -418,7 +418,7 @@ public:
          ArrayResize(cp.step_records,group_after); for(int s=0;s<group_after;s++) cp.step_records[s]=refs[s];
          if(!CoverageDigestNow(cp.prior_coverage_digest,error)) return false;
          kinds[2]="coalesce"; lineages[2]=m_lineage_id;
-         if(!EncodePayload(cp,payloads[2],error)) return false;
+         if(!EncodePayload(cp,payloads[2].bytes,error)) return false;
          coalesce_seq=base+2;
       }
       AZOperatingProofBytes no_artifacts[]; string no_shas[];
@@ -450,6 +450,8 @@ public:
    }
    bool PollFromSource(bool &stepped,AZError &error)
    {
+      stepped=false;
+      if(!m_configured) return AZFail(error,"operating_producer_config","producer requires Configure before PollFromSource");
       AZClockQuoteProof quote;
       if(!m_source.Quote(m_binding,quote,error)) return false;
       return Poll(quote,stepped,error);

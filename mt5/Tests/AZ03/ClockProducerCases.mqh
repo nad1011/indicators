@@ -148,6 +148,19 @@ string AZClockProducerCases()
    CAZFileProofStore store; AZClockLeasePolicy policy; AZCPPolicy(policy);
    AZClockMap map; AZCPMap(map,1700011000);
    AZClockChallenge challenge; AZCPChallenge(challenge);
+   // A failed Configure leaves the producer unconfigured: polling
+   // must refuse before any source, transport or writer access.
+   string guard_home=AZCPHome("unconfigured"); AZCPMakeDirs(guard_home);
+   CAZFileProofStore guard_store; CAZClockProofWriter guard_writer;
+   bool guard_setup=guard_store.Configure(guard_home,error) && guard_writer.Configure(guard_store,guard_home,binding,error);
+   CAZCPFakeSource guard_source; CAZCPFakeTransport guard_cf,guard_go;
+   AZClockChallenge guard_challenge=challenge; guard_challenge.nonce="";
+   CAZClockProducer guard_producer;
+   bool guard_configured=guard_producer.Configure(binding,policy,map,"svc-test",guard_challenge,guard_writer,GetPointer(guard_source),GetPointer(guard_cf),GetPointer(guard_go),error);
+   bool guard_stepped=true; bool guard_poll=guard_producer.PollFromSource(guard_stepped,error);
+   AZAssert(guard_setup && !guard_configured && !guard_poll && !guard_stepped && error.code=="operating_producer_config" &&
+      guard_source.QuotesUsed()==0 && guard_cf.requests==0 && guard_go.requests==0 && !guard_store.LatestHeadPresent(),
+      "clockprod_unconfigured_poll_refuses_without_effects");
    CAZClockProofWriter writer;
    AZAssert(store.Configure(home,error) && writer.Configure(store,home,binding,error),"clockprod_writer_configured");
    AZClockLineage lineages[]; AZCPLineages(lineages,policy,map);
@@ -394,7 +407,8 @@ string AZClockProducerCases()
    tp.old_historical_digest="cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
    tp.new_historical_digest="dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
    tp.old_policy_generation=1; tp.new_policy_generation=2; tp.old_proof_sequence=head_orphan_before.last_sequence; tp.old_proof_digest=head_orphan_before.last_digest;
-   tp.new_policy_digest="eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+   AZClockLeasePolicy successor_policy=policy; successor_policy.generation=2; successor_policy.historical_digest=tp.new_historical_digest;
+   AZOperatingPolicyDigest(successor_policy,tp.new_policy_digest,error);
    tp.candidate_lease_digest="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
    tp.preserved_state_digest="1111111111111111111111111111111111111111111111111111111111111111";
    tp.consumed_mapping_digest="2222222222222222222222222222222222222222222222222222222222222222";
@@ -409,17 +423,40 @@ string AZClockProducerCases()
    AZClockCoverage accepted_probe;
    AZAssert(tp_commit && orphan_ready==AZ_CLOCK_REPLAY_READY && cov_orphan.digest==cov_coal2.digest && ArraySize(cov_orphan.rows)==1,"clockprod_orphan_transition_head_before_controller_commit");
    AZAssert(!cursor_orphan.AcceptedCoverage(accepted_probe),"clockprod_orphan_transition_restart_no_authority");
-   // ---- Frozen lineage: an old-lineage step after the transition
-   // refuses and never expands the frozen coverage.
-   AZClockStepProof frozen_sp; frozen_sp.from_quote_record=8; frozen_sp.to_quote_record=9; frozen_sp.lease_record=7;
+   // An orphan leaves the old policy active. Prove an actual new
+   // quote/step continuation; no summary or orphan grants adoption.
+   AZClockQuoteProof orphan_quote; orphan_quote.symbol=binding.symbol; orphan_quote.bid=1.0; orphan_quote.ask=1.1;
+   orphan_quote.server_msc=1700010809000; orphan_quote.observed_uptime_msc=17500; orphan_quote.active_lease_record=7;
+   uchar orphan_quote_payload[];
+   bool orphan_quote_enc=AZCPEncodeQuote(orphan_quote,orphan_quote_payload,error);
+   long orphan_quote_seq=writer_coal.NextSequence();
+   bool orphan_quote_commit=orphan_quote_enc && AZCPCommitOne(writer_coal,"quote",cp_lineage,orphan_quote_payload,error);
+   AZClockStepProof frozen_sp; frozen_sp.from_quote_record=13; frozen_sp.to_quote_record=orphan_quote_seq; frozen_sp.lease_record=7;
    frozen_sp.row.server_from=1700010809; frozen_sp.row.server_until=1700010810; frozen_sp.row.utc_from=1700010809-10800; frozen_sp.row.utc_until=1700010810-10800;
    frozen_sp.row.offset_seconds=10800; frozen_sp.row.provenance="operating"; frozen_sp.row.version="observed-second-v1";
    uchar frozen_payload[]; CAZBinaryIO fpio; AZClockStepProof frozen_copy=frozen_sp;
    bool frozen_enc=AZOperatingCodeAZClockStepProof(fpio,frozen_copy) && fpio.Bytes(frozen_payload);
-   bool frozen_commit=frozen_enc && AZCPCommitOne(writer_coal,"step",cp_lineage,frozen_payload,error);
+   bool frozen_commit=orphan_quote_commit && frozen_enc && AZCPCommitOne(writer_coal,"step",cp_lineage,frozen_payload,error);
    AZClockProofHead head_frozen; writer_coal.Head(head_frozen);
+   CAZClockReplayCursor cursor_continuation;
+   int continuation_ready=cursor_continuation.ResetAndVerify(head_frozen,store_coal,lineages,error);
+   AZClockCoverage continuation_coverage; bool continuation_cov=cursor_continuation.VerifiedCoverage(continuation_coverage,error);
+   AZClockCoverage continuation_accepted;
+   AZAssert(frozen_commit && continuation_ready==AZ_CLOCK_REPLAY_READY && continuation_cov &&
+      continuation_coverage.policy_generation==policy.generation && continuation_coverage.historical_digest==policy.historical_digest &&
+      ArraySize(continuation_coverage.rows)==2 && continuation_coverage.rows[0].server_from==cp.row.server_from &&
+      continuation_coverage.rows[0].server_until==cp.row.server_until && continuation_coverage.rows[1].server_from==1700010809 &&
+      continuation_coverage.rows[1].server_until==1700010810 && !cursor_continuation.AcceptedCoverage(continuation_accepted),
+      "clockprod_orphan_old_policy_valid_continuation_no_authority");
+   // A caller-retained committed successor, rather than the orphan
+   // alone, makes the same old-lineage suffix frozen and inadmissible.
+   AZClockLineage committed_lineages[]; ArrayResize(committed_lineages,2);
+   committed_lineages[0]=lineages[0]; committed_lineages[0].coverage=cov_coal2; committed_lineages[0].proof_head=head_coal2;
+   committed_lineages[1]=lineages[0]; committed_lineages[1].policy=successor_policy;
+   committed_lineages[1].historical_digest=tp.new_historical_digest;
+   committed_lineages[1].id=AZCPLineageId(committed_lineages[1].policy);
    CAZClockReplayCursor cursor_frozen;
-   int frozen_ready=cursor_frozen.ResetAndVerify(head_frozen,store_coal,lineages,error);
+   int frozen_ready=cursor_frozen.ResetAndVerify(head_frozen,store_coal,committed_lineages,error);
    AZAssert(frozen_commit && frozen_ready==AZ_CLOCK_REPLAY_ERROR && cursor_frozen.ErrorCode()=="operating_frozen_lineage","clockprod_unaccepted_old_suffix_never_expands_frozen_lineage");
    // ---- PENDING vs corrupt: multi-batch Advance walks one batch per
    // call with an empty error; a missing batch is ERROR, not PENDING.
@@ -458,7 +495,7 @@ string AZClockProducerCases()
    head_corrupt.last_batch_name="v2-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.bin";
    head_corrupt.last_batch_sha256="eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
    head_corrupt.retained_record_count=99; head_corrupt.retained_byte_count=99;
-   string corrupt_manifest=""; AZOperatingProofHeadDigest(head_corrupt,corrupt_manifest); head_corrupt.manifest_digest=corrupt_manifest;
+   string corrupt_manifest=""; AZOperatingProofHeadDigest(head_corrupt,corrupt_manifest,error); head_corrupt.manifest_digest=corrupt_manifest;
    CAZClockReplayCursor cursor_corrupt;
    int corrupt_status=cursor_corrupt.Advance(head_corrupt,store_pend,lineages,error);
    AZAssert(corrupt_status==AZ_CLOCK_REPLAY_ERROR && cursor_corrupt.ErrorCode()!="","clockprod_replay_pending_distinct_from_corrupt");

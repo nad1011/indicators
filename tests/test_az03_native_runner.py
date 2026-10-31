@@ -47,10 +47,13 @@ def test_native_smoke_has_fresh_real_assertions():
     _run_fresh_native("smoke")
 
 
-def test_runner_accepts_guarded_worktree_name_before_checking_tools():
+@pytest.mark.parametrize(
+    "suite", ["smoke", "clock_provisioning", "clock_producer", "clock_integration"]
+)
+def test_runner_accepts_guarded_worktree_name_before_checking_tools(suite):
     result = subprocess.run(
         ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(RUNNER),
-         "-Suite", "smoke", "-RunRoot", str(ROOT / ".tmp/az03-native-tests"),
+         "-Suite", suite, "-RunRoot", str(ROOT / ".tmp/az03-native-tests"),
          "-Terminal", str(ROOT / ".tmp/missing-terminal.exe")],
         capture_output=True, text=True,
     )
@@ -169,6 +172,45 @@ def _native_evidence_fixture(tmp_path, suite):
         binary.write_bytes(b"synthetic validator unit-test binary, not native proof")
         evidence["artifacts"]["service_binary"] = artifact(binary)
     return evidence, workspace, now
+
+
+@pytest.mark.parametrize("suite", ["clock_provisioning", "clock_producer", "clock_integration"])
+@pytest.mark.parametrize("wrong_suite", [None, "smoke"])
+def test_clock_evidence_requires_its_exact_compile_selector(tmp_path, suite, wrong_suite):
+    from az03_native.fixtures import validate_native_evidence
+
+    evidence, workspace, now = _native_evidence_fixture(tmp_path, suite)
+    header = Path(evidence["compiled_inputs"]["RunBinding.mqh"]["path"])
+    original = header.read_text()
+
+    def accepted(selector):
+        define = f"#define AZ03_{selector.upper()}_SUITE\n" if selector else ""
+        header.write_text(original + define)
+        evidence["compiled_inputs"]["RunBinding.mqh"]["sha256"] = hashlib.sha256(
+            header.read_bytes()
+        ).hexdigest()
+        return validate_native_evidence(
+            evidence, workspace, suite=suite, invocation_nonce=evidence["nonce"],
+            not_before=now,
+        )["accepted"]
+
+    assert accepted(suite) is True
+    assert accepted(wrong_suite) is False
+
+
+@pytest.mark.parametrize(
+    ("suite", "source"),
+    [("clock_provisioning", "ClockProvisioningCases.mqh"),
+     ("clock_producer", "ClockProducerCases.mqh"),
+     ("clock_integration", "ClockIntegrationCases.mqh")],
+)
+def test_clock_registry_includes_common_runtime_assertion(suite, source):
+    from az03_native.fixtures import native_suites
+
+    body = (ROOT / "mt5/Tests/AZ03" / source).read_text()
+    harness = (ROOT / "mt5/Experts/AZ03Harness.mq5").read_text()
+    assert harness.count('"actual_native_version"') == 1
+    assert native_suites(ROOT)[suite]["case_count"] == body.count("AZAssert(") + 1
 
 
 @pytest.mark.parametrize("suite", ["smoke", "smoke-red"])

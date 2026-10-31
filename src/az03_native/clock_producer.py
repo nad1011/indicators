@@ -17,7 +17,7 @@ each request <= 3000 ms, normalized disagreement <= 2000 ms, poll target
 records <= 1048576, all retained evidence <= 1 GiB, each record <= 64 KiB,
 batch 1..256 records, every complete wrapper <= 1 MiB, view <= 512
 segments, batch basename exactly v2-<SHA256(complete wrapped batch)>.bin
-(71 chars), absolute path preflight 259 UTF16 units, coalesce <= 1024
+(71 chars), absolute path preflight 258 UTF16 units, coalesce <= 1024
 raw-step references per payload, groups emitted after 256/512/768/1024
 raw steps, sealed at 1024, <= 255 uncoalesced tail rows.
 
@@ -53,17 +53,12 @@ from az03_native.service_contracts import (
     PROOF_MAX_BYTES,
     PROOF_MAX_RECORDS,
     PROOF_RECORD_MAX_BYTES,
-    RENEW_SECONDS,
-    MemoryProofStore,
-    _Reader,
     _dec_binding,
-    _enc_clock_row,
-    _enc_lease,
+    _Reader,
     _unwrap_committed,
     clock_map_digest,
     coverage_digest,
     decode_proof_batch,
-    decode_proof_head,
     encode_proof_batch,
     encode_proof_head,
     encode_proof_record,
@@ -77,7 +72,7 @@ RETRY_SECONDS = 60
 REQUEST_MAX_MSC = 3000
 COALESCE_THRESHOLDS = (256, 512, 768, 1024)
 VIEW_MAX_SEGMENTS = 512
-PATH_CAPACITY_UNITS = 259
+PATH_CAPACITY_UNITS = 258
 RESERVE_BYTES = 134217728  # 128 MiB, per the repair plan
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 
@@ -143,7 +138,7 @@ def parse_http_date(headers):
                                    int(parts[1]), int(time_parts[0]),
                                    int(time_parts[1]),
                                    59 if second == 60 else second,
-                                   tzinfo=datetime.timezone.utc)
+                                   tzinfo=datetime.UTC)
     except ValueError:
         _fail("operating_http_proof")
     return int(moment.timestamp()) + (1 if second == 60 else 0)
@@ -183,7 +178,7 @@ def check_candidate_offset(requests, quotes_per_request, observed_utc,
     fitting = []
     for offset in CANDIDATE_OFFSETS:
         ok = True
-        for request, (before, after) in zip(requests, quotes_per_request):
+        for request, (before, after) in zip(requests, quotes_per_request, strict=False):
             ref = request["date"] * 1000 + 500
             midpoint = (before["server_msc"] + after["server_msc"]) // 2
             if abs(midpoint - (ref + offset * 1000)) > MAX_OFFSET_DISAGREEMENT_MSC:
@@ -605,7 +600,7 @@ def read_all_records(store, head):
     if head["last_sequence"] == 0:
         return []
     names = []
-    name, sha = head["last_batch_name"], head["last_batch_sha256"]
+    name = head["last_batch_name"]
     while True:
         raw = store.read_batch(name)
         header = _batch_header(raw)
@@ -637,7 +632,7 @@ def count_retained_bytes(store, head):
     artifacts_total = 0
     artifacts = getattr(store, "artifacts", None)
     if isinstance(artifacts, dict):
-        for sha256, data in artifacts.items():
+        for _sha256, data in artifacts.items():
             artifacts_total += len(data)
     heads = getattr(store, "heads", None)
     head_total = 0
@@ -1122,7 +1117,7 @@ class ReplayCursor:
             self._coalesce_ref_counts[ref] = \
                 self._coalesce_ref_counts.get(ref, 0) + 1
             rows.append(self._raw_steps[ref])
-        for first, second in zip(rows, rows[1:]):
+        for first, second in zip(rows, rows[1:], strict=False):
             if (first["server_until"] != second["server_from"]
                     or first["utc_until"] != second["utc_from"]
                     or first["offset_seconds"] != second["offset_seconds"]):
@@ -1211,7 +1206,7 @@ class ReplayCursor:
                 for row, seq, digest in zip(
                     accepted_coverage["rows"],
                     accepted_coverage["row_proof_records"],
-                    accepted_coverage["proof_chain_digests"])]
+                    accepted_coverage["proof_chain_digests"], strict=False)]
         # Rebuild constituents from the verified stream: for steps the
         # constituent is itself; for coalesces it is the referenced set.
         # The temporary fold below recomputes the view from the accepted
@@ -1396,7 +1391,7 @@ class ClockProducer:
         self.source = source
         self.http = http
         self.telegram_ops = 0
-        self.lineage_id = ("lineage-%d-%s"
+        self.lineage_id = ("lineage-%d-%s"  # noqa: UP031 - Preserve native wire identity preimage.
                            % (policy["generation"], policy_digest(policy)))
         self.lease = None
         self._lease_record_seq = None
@@ -1537,7 +1532,7 @@ class ClockProducer:
             previous_digest = self._lease_digest(self.lease)
         lease = {
             "binding": dict(self.binding),
-            "id": "az03-clock-lease-%d-%s" % (observed_utc, self.policy["id"]),
+            "id": "az03-clock-lease-%d-%s" % (observed_utc, self.policy["id"]),  # noqa: UP031 - Preserve native wire identity preimage.
             "policy_id": self.policy["id"],
             "historical_digest": self.policy["historical_digest"],
             "source_id": "cloudflare_trace+google_generate_204",
@@ -1557,12 +1552,12 @@ class ClockProducer:
             "pair_uptime_msc": pair_uptime,
             "offset_seconds": self.policy["offset_seconds"],
             "cloudflare_sample_digest": hashlib.sha256(
-                ("cloudflare_trace|%d|%d|%d"
+                ("cloudflare_trace|%d|%d|%d"  # noqa: UP031 - Preserve native wire identity preimage.
                  % (quotes_per_request[0][0]["server_msc"] // 1000,
                     requests[0]["date"],
                     requests[0]["end"] - requests[0]["start"])).encode()).hexdigest(),
             "google_sample_digest": hashlib.sha256(
-                ("google_generate_204|%d|%d|%d"
+                ("google_generate_204|%d|%d|%d"  # noqa: UP031 - Preserve native wire identity preimage.
                  % (quotes_per_request[1][0]["server_msc"] // 1000,
                     requests[1]["date"],
                     requests[1]["end"] - requests[1]["start"])).encode()).hexdigest(),
@@ -1577,7 +1572,7 @@ class ClockProducer:
         http_seqs = {}
         for index, (source_name, reply, (before, after)) in enumerate(
                 zip(("cloudflare_trace", "google_generate_204"),
-                    replies, quotes_per_request)):
+                    replies, quotes_per_request, strict=False)):
             for quote in (before, after):
                 payload = {"symbol": quote["symbol"],
                            "server_msc": quote["server_msc"],

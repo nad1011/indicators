@@ -9,21 +9,17 @@ attach, migration commit, or private-state handling occurs here.
 import hashlib
 
 import pytest
-
-from az03_native import clock_producer as cp
-from az03_native.service_contracts import MemoryProofStore
-
 from test_az03_native_clock_producer import (
     BASE_UTC,
     BINDING,
     OFFSET,
     _booted_producer,
-    _make_producer,
-    _pair_fixture,
     _poll_quotes,
     _quote,
     _renew_contiguous,
 )
+
+from az03_native import clock_producer as cp
 
 
 def test_fault_injection_no_publication_references_incomplete():

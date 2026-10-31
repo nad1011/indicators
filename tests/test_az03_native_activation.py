@@ -310,7 +310,16 @@ def test_native_activation_case_count_matches_suites_json():
     assert "AZAssert(" in body
     count = body.count("AZAssert(")
     suites = json.loads((ROOT / "mt5/Tests/AZ03/suites.json").read_text())
-    assert suites["controller"]["case_count"] == 289 + count, (
+    assert count == 40
+    maintenance = (ROOT / "mt5/Tests/AZ03/ClockMaintenanceCases.mqh").read_text()
+    runtime_cases = (
+        "operating_runtime_fresh_frame_gap_preserved",
+        "operating_runtime_fresh_pair_accepts",
+        "operating_runtime_fresh_pair_now_ok",
+    )
+    for case in runtime_cases:
+        assert maintenance.count(f'"{case}"') == 1
+    assert suites["controller"]["case_count"] == 289 + count + len(runtime_cases), (
         count,
         suites["controller"]["case_count"],
     )

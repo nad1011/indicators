@@ -2017,7 +2017,9 @@ def proof_path_capacity(absolute_home: str) -> bool:
     if not PureWindowsPath(absolute_home).is_absolute():
         return False
     units = len(absolute_home.encode("utf-16-le")) // 2
-    return all(units + suffix <= 259 for suffix in (83, 86, 20))
+    # Build6230 FileMove truncated canonical259-unit artifact destinations.
+    # Preserve complete hash names and refuse before native publication.
+    return all(units + suffix <= 258 for suffix in (83, 86, 20))
 
 
 def encode_proof_batch(records, *, previous_name: str, previous_sha: str):
@@ -3176,7 +3178,9 @@ def validate_operating_coverage_shape(coverage: dict, evidence: dict) -> tuple[b
     return (not reasons, reasons)
 
 
-def certify_operating_coverage(coverage: dict, evidence: dict, *, store=None, lineages=None) -> tuple[bool, list[str]]:
+def certify_operating_coverage(
+    coverage: dict, evidence: dict, *, store=None, lineages=None
+) -> tuple[bool, list[str]]:
     """ROUND14 Task 5 truthful certification.
 
     Requires an actual bound proof store and the exact retained head
@@ -3191,7 +3195,9 @@ def certify_operating_coverage(coverage: dict, evidence: dict, *, store=None, li
     those gates stay independent. Returns ``(accepted, reasons)``.
     """
     if store is None or lineages is None:
-        return False, ["operating coverage certification requires a bound proof store and retained lineages"]
+        return False, [
+            "operating coverage certification requires a bound proof store and retained lineages"
+        ]
     shape_ok, reasons = validate_operating_coverage_shape(coverage, evidence)
     if not shape_ok:
         return False, reasons

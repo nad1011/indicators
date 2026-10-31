@@ -65,11 +65,13 @@ def test_batch_locator_fixed_length_and_actual_wrapped_hash(sequence):
 def test_direct_proof_path_utf16_budget():
     budget = getattr(c, 'proof_path_capacity', None)
     assert callable(budget), 'missing pure absolute UTF16 proof path guard'
-    assert budget('C:/' + 'a' * 169 + '/')
-    assert not budget('C:/' + 'a' * 170 + '/')
+    # Actual build6230 FileMove truncates a canonical 259-unit destination.
+    # The full longest destination (including its 86-unit suffix) may be258.
+    assert budget('C:/' + 'a' * 168 + '/')
+    assert not budget('C:/' + 'a' * 169 + '/')
     # A supplementary Unicode character takes two Windows UTF16 units.
-    assert budget('C:/' + 'a' * 167 + '\U0001f600' + '/')
-    assert not budget('C:/' + 'a' * 168 + '\U0001f600' + '/')
+    assert budget('C:/' + 'a' * 166 + '\U0001f600' + '/')
+    assert not budget('C:/' + 'a' * 167 + '\U0001f600' + '/')
     assert not budget('relative/')
 
 

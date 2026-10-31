@@ -17,6 +17,19 @@ Tasks2–5của repair plan; máy Windows giữ native runtime/provisioning/oper
 Chưa code-complete, chưa release-ready; Live/Telegram vẫn tắt. Các số ROUND11
 dưới đây là mốc lịch sử, không chứng nhận source ROUND14.
 
+**Checkpoint ROUND15 / phạm vi mới (2026-10-31):** Bắt đầu từ
+`docs/handoffs/2026-10-28-az03-native/CONTINUE-HERE-ROUND16.md` và ledger
+`continuation/round15-windows-validation.md` trong cùng thư mục handoff.
+Theo yêu cầu mới của người dùng, máy Windows chỉ review và chạy kiểm thử
+Windows/MT5; máy kia phụ trách toàn bộ sửa lỗi/implementation tiếp theo.
+Native integration49kiểm tra còn5lỗi; controller332kiểm tra còn7lỗi trên
+source đã chạy. Đã xác định lỗi tên artifact bị cắt tại biên đường dẫn và
+digest coalesce dựng lại sau commit; chưa áp dụng các sửa lỗi này ở native.
+Ceremony/export, replay có giới hạn, restart và các gate release vẫn mở.
+Trạng thái `CODE_INCOMPLETE_NATIVE_INTEGRATION_PENDING`; Live/Telegram tắt.
+Các sửa đổi trước lúc đổi phạm vi được giữ nguyên và liệt kê trong handoff;
+Python path258/native path259 hiện là WIP, chưa phải hợp đồng đã hoàn tất.
+
 **Spec:**
 - `docs/superpowers/specs/2026-10-24-az03-mql5-ea-design.md` — kiến trúc, migration, parity, release.
 - `docs/superpowers/specs/2026-10-30-az03-observe-provisioning-design.md` — risk và historical clock maintenance đã triển khai.

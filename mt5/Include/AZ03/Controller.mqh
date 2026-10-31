@@ -683,10 +683,10 @@ public:
                // previous service snapshot is discarded, never reused.
                bool operating_blocked=false; string operating_reason="";
                bool pending_adoption=false; AZOperatingClockCheckpoint pending_checkpoint;
-               AZClockCoverage adopted_verified;
+               AZClockCoverage adopted_verified; AZClockProcessMarker marker;
                if(AZServiceHasOperating(staged))
                {
-                  AZClockProcessMarker marker; AZError op_error;
+                  AZError op_error;
                   if(!m_operating_present) { operating_blocked=true; operating_reason="operating_checkpoint_absent"; }
                   else if(!AZReadClockProcessMarker(m_owner.Directory(),marker,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
                   else if(!m_clock_runtime.Accept(staged,marker,op_error)) { operating_blocked=true; operating_reason=op_error.code; }

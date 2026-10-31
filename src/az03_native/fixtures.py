@@ -337,6 +337,11 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             suite == "broker_sessions"
         ):
             return {"accepted": False}
+        for clock_suite in ("clock_provisioning", "clock_producer", "clock_integration"):
+            if (f"#define AZ03_{clock_suite.upper()}_SUITE" in header.splitlines()) != (
+                suite == clock_suite
+            ):
+                return {"accepted": False}
         tester_lane = suite == "execution_tester"
         if ("#define AZ03_EXECUTION_TESTER" in header.splitlines()) != tester_lane:
             return {"accepted": False}

@@ -14,18 +14,18 @@ tests/test_az03_native_operating_certification.py
 import copy
 import hashlib
 
-from az03_native import clock_producer as cp
-from az03_native.service_contracts import (
-    certify_operating_coverage,
-    validate_operating_coverage_shape,
-)
-
 from test_az03_native_clock_producer import (
     BASE_UTC,
     BINDING,
     OFFSET,
     _booted_producer,
     _poll_quotes,
+)
+
+from az03_native import clock_producer as cp
+from az03_native.service_contracts import (
+    certify_operating_coverage,
+    validate_operating_coverage_shape,
 )
 
 

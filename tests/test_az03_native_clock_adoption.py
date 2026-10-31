@@ -14,6 +14,14 @@ tests/test_az03_native_clock_adoption.py
 import copy
 
 import pytest
+from test_az03_native_clock_producer import (
+    BASE_UTC,
+    BINDING,
+    OFFSET,
+    _booted_producer,
+    _poll_quotes,
+    _quote,
+)
 
 from az03_native import clock_producer as cp
 from az03_native.clock_adoption import (
@@ -28,15 +36,6 @@ from az03_native.clock_adoption import (
     stage_candidate,
 )
 from az03_native.service_contracts import ClockRuntime, bar_ready
-
-from test_az03_native_clock_producer import (
-    BASE_UTC,
-    BINDING,
-    OFFSET,
-    _booted_producer,
-    _poll_quotes,
-    _quote,
-)
 
 MARKER = {"binding": dict(BINDING), "service_instance": "svc-1",
           "started_uptime_msc": 0}

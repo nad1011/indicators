@@ -319,8 +319,8 @@ bool AZClockPairRequestFromReply(const string source,const AZHttpReply &reply,co
    out.http.request_start_uptime_msc=reply.start_msc; out.http.request_end_uptime_msc=reply.end_msc;
    out.http.before=before; out.http.after=after;
    // Exact raw body digest (empty 204 body hashes as SHA256(empty)).
-   uchar body_digest[]; if(!AZBinaryDigest(reply.raw_body,body_digest)) return AZFail(error,"operating_encode","HTTP body digest failed");
-   out.http.response_body_sha256=AZDigestHex(body_digest);
+   string body_digest; if(!AZBinaryDigest(reply.raw_body,body_digest)) return AZFail(error,"operating_encode","HTTP body digest failed");
+   out.http.response_body_sha256=body_digest;
    request=out; return true;
 }
 #endif

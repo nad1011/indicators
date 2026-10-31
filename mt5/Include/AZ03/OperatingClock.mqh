@@ -1232,9 +1232,9 @@ private:
    long m_active_lease_seq; AZClockLease m_active_lease; bool m_has_active_lease;
    string m_cov_historical; long m_cov_generation;
    // Walk/pending state for Advance (one batch per call).
-   AZClockProofRecord m_walk_records[]; long m_walk_batch_counts[]; string m_walk_batch_names[]; string m_walk_batch_shas[];
+   AZClockProofRecord m_walk_records[]; int m_walk_batch_counts[]; string m_walk_batch_names[]; string m_walk_batch_shas[];
    string m_walk_frontier_name,m_walk_frontier_sha;
-   AZClockProofRecord m_pending_records[]; long m_pending_batch_starts[]; int m_pending_next_batch; bool m_pending_anchored;
+   AZClockProofRecord m_pending_records[]; int m_pending_batch_starts[]; int m_pending_next_batch; bool m_pending_anchored;
    void SetError(const string code) { m_status=AZ_CLOCK_REPLAY_ERROR; m_error_code=code; }
    void CacheQuote(const long seq,const AZClockQuoteProof &q,const string lineage)
    {

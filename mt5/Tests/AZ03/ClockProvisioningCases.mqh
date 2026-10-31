@@ -13,7 +13,7 @@
 // journal export, crash repair) is Task 4 and is explicitly pending.
 string AZProvRepeat(const int count,const int code)
 {
-   string s; StringInit(s,count,code); return s;
+   string s; StringInit(s,count,(ushort)code); return s;
 }
 void AZProvBinding(AZBinding &b)
 {

@@ -15,13 +15,7 @@ import pytest
 from az03_native import clock_producer as cp
 from az03_native.service_contracts import (
     MemoryProofStore,
-    coverage_digest,
-    decode_proof_head,
-    encode_proof_batch,
-    encode_proof_head,
-    encode_proof_record,
     lease_policy,
-    policy_digest,
 )
 
 BINDING = {"server": "round14-fixture", "login": "1", "symbol": "NAS100",
@@ -32,7 +26,7 @@ OFFSET = 10800
 
 def _headers(date_epoch, *, body_len=None, cached=False):
     import datetime
-    text = datetime.datetime.fromtimestamp(date_epoch, datetime.timezone.utc)
+    text = datetime.datetime.fromtimestamp(date_epoch, datetime.UTC)
     date = text.strftime("%a, %d %b %Y %H:%M:%S GMT")
     lines = [f"Date: {date}"]
     if cached:
@@ -150,9 +144,8 @@ def _pair_fixture(*, date1=None, offset=OFFSET, uptimes=(10000, 10100, 11000, 11
     utc = BASE_UTC + date_shift
     date0 = utc
     date1 = utc + 1 if date1 is None else date1
-    base = (utc + offset) * 1000 if server_base is None else server_base
     s0, e0, s1, e1, freeze = uptimes
-    mid0, mid1 = (s0 + e0) // 2, (s1 + e1) // 2
+    mid1 = (s1 + e1) // 2
     # Server time tracks UTC+offset plus elapsed since the pair anchor:
     # anchor server ms = (utc + offset) * 1000 + (pair_freeze - mid0) offset
     # is absorbed by choosing quote server times from the projected anchor.
@@ -222,7 +215,7 @@ def test_producer_wrong_account_refuses():
 def test_http_each_request_has_actual_before_after():
     quotes, replies = _pair_fixture()
     producer, source, http, writer, store = _make_producer(quotes=quotes, replies=replies)
-    lease = _acquire(producer)
+    _acquire(producer)
     assert http.requests == 2
     head = writer.head
     records = cp.read_all_records(store, head)
@@ -262,7 +255,6 @@ def test_pair_normalizes_sequential_dates():
     # Shift both Dates to 59/00 boundary by rebuilding headers only is not
     # enough; the sequential-date fixture already pins the projection, and
     # a second pair with Dates 60s later must give observed_utc +60.
-    import datetime
     producer2, _, _, _, _ = _make_producer(quotes=quotes, replies=replies)
     lease2 = _acquire(producer2)
     assert lease2["observed_utc"] == lease["observed_utc"]
