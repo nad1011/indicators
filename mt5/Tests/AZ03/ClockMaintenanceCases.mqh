@@ -184,12 +184,26 @@ void AZOperatingClockCases()
    AZClockLease live_lease=AZOperatingTestLease(runtime.ConsumerInstance(),runtime.ChallengeNonce(),map_digest);
    long utc_msc=0;
    AZAssert(runtime.Now(live_lease,AZOperatingTestQuote(1700000000),utc_msc,error) && utc_msc==1699989200000,"operating_runtime_now_anchor");
+   // ROUND14 Task 4 fix (failure 1): the quote must ADVANCE with
+   // uptime. At +3000 ms the advancing quote (server 1700000003)
+   // agrees with derived UTC exactly, so Now succeeds for the right
+   // reason; the frozen quote below still refuses under the unchanged
+   // 2000 ms agreement rule.
    runtime.SetUptimeForTest(503000);
-   AZAssert(runtime.Now(live_lease,AZOperatingTestQuote(1700000000),utc_msc,error) && utc_msc==1699989203000,"operating_runtime_now_3000_allowed");
+   AZAssert(runtime.Now(live_lease,AZOperatingTestQuote(1700000003),utc_msc,error) && utc_msc==1699989203000,"operating_runtime_now_3000_allowed");
+   AZAssert(!runtime.Now(live_lease,AZOperatingTestQuote(1700000000),utc_msc,error) && error.code=="operating_quote_stale","operating_runtime_frozen_quote_3000_refused");
    runtime.SetUptimeForTest(506001);
-   AZAssert(!runtime.Now(live_lease,AZOperatingTestQuote(1700000000),utc_msc,error) && error.code=="operating_runtime_stale_check","operating_runtime_now_3001_blocked");
+   AZAssert(!runtime.Now(live_lease,AZOperatingTestQuote(1700000003),utc_msc,error) && error.code=="operating_runtime_stale_check","operating_runtime_now_3001_blocked");
+   // ROUND14 Task 4 fix (failure 2): a fresh frame from the OLD pair
+   // cannot clear the already observed 3001 ms gap. Accept may install
+   // the fresh frame, but Now still refuses with stale_check and the
+   // gap stays uncovered; only a fresh pair restores Now.
    AZServiceSnapshot fresh_frame=frame; fresh_frame.produced_uptime_msc=506001;
-   AZAssert(runtime.Accept(fresh_frame,marker,error) && runtime.Now(live_lease,AZOperatingTestQuote(1700000000),utc_msc,error),"operating_runtime_fresh_frame_refreshes");
+   AZAssert(runtime.Accept(fresh_frame,marker,error) && !runtime.Now(live_lease,AZOperatingTestQuote(1700000003),utc_msc,error) && error.code=="operating_runtime_stale_check","operating_runtime_fresh_frame_gap_preserved");
+   AZServiceSnapshot fresh_pair_frame=frame; fresh_pair_frame.produced_uptime_msc=506001; fresh_pair_frame.pair_uptime_msc=506001;
+   AZClockLease fresh_pair_lease=live_lease; fresh_pair_lease.pair_uptime_msc=506001; fresh_pair_lease.observed_utc=1699989206; fresh_pair_lease.observed_server=1700000006; fresh_pair_lease.expires_utc=1699989806; fresh_pair_lease.expires_server=1700000606;
+   AZAssert(runtime.Accept(fresh_pair_frame,marker,error),"operating_runtime_fresh_pair_accepts");
+   AZAssert(runtime.Now(fresh_pair_lease,AZOperatingTestQuote(1700000006),utc_msc,error) && utc_msc==1699989206000,"operating_runtime_fresh_pair_now_ok");
    AZServiceSnapshot stale_frame=frame; stale_frame.produced_uptime_msc=500000;
    runtime.SetUptimeForTest(506001);
    AZAssert(!runtime.Accept(stale_frame,marker,error),"operating_runtime_frozen_frame_refused");
@@ -374,7 +388,9 @@ void AZOperatingClockCases()
    AZState candidate; AZOperatingClockCheckpoint staged;
    bool staged_ok=AZClockRecoveryStageWithCheckpoint(original_state,checkpoint,proposal,recovery_store,recovery_runtime,candidate,staged,error);
    AZAssert(staged_ok && ArraySize(candidate.controls.configuration.clock.rows)==3 && ArraySize(staged.lineages)==2 && staged.lineages[1].policy.generation==2 && staged.accepted_service_sequence==7 && staged.last_server==1700000000,"operating_recovery_stage_candidate");
-   AZAssert(staged_ok && StringLen(staged.lineage_root)==64 && staged.lineages[1].id=="lineage-2","operating_recovery_stage_lineage");
+   // ROUND14 Task 4: recovery lineage ids are digest-qualified.
+   string expected_lineage_2=""; AZClockLineageId(new_policy,expected_lineage_2,error);
+   AZAssert(staged_ok && StringLen(staged.lineage_root)==64 && staged.lineages[1].id==expected_lineage_2,"operating_recovery_stage_lineage");
    AZClockLineage conflict_old; conflict_old.id="lineage-1"; conflict_old.historical_digest=map_digest; conflict_old.historical=map; conflict_old.policy=confirmed_policy;
    conflict_old.coverage.binding=b; conflict_old.coverage.historical_digest=map_digest; conflict_old.coverage.policy_generation=1; conflict_old.coverage.sequence=1;
    ArrayResize(conflict_old.coverage.rows,1); conflict_old.coverage.rows[0].server_from=1700003600; conflict_old.coverage.rows[0].server_until=1700007200; conflict_old.coverage.rows[0].utc_from=1699996400; conflict_old.coverage.rows[0].utc_until=1700000000; conflict_old.coverage.rows[0].offset_seconds=7200; conflict_old.coverage.rows[0].provenance="broker"; conflict_old.coverage.rows[0].version="v1";
@@ -552,7 +568,8 @@ void AZOperatingFixCases()
    first_proposal.candidate_lease=AZOperatingTestLease("ea-1","n-1",recovery_map_digest); first_proposal.candidate_lease.policy_id="policy-1"; first_proposal.candidate_lease.policy_generation=1;
    first_proposal.proof_head=fix_empty_head;
    AZState first_candidate; AZOperatingClockCheckpoint first_staged;
-   AZAssert(AZClockRecoveryStageWithCheckpoint(preserved_state,first_checkpoint,first_proposal,fix_store,fix_runtime,first_candidate,first_staged,error) && ArraySize(first_staged.lineages)==1 && first_staged.lineages[0].id=="lineage-1","operating_fix_first_recovery_single_lineage");
+   string expected_lineage_1=""; AZClockLineageId(first_policy,expected_lineage_1,error);
+   AZAssert(AZClockRecoveryStageWithCheckpoint(preserved_state,first_checkpoint,first_proposal,fix_store,fix_runtime,first_candidate,first_staged,error) && ArraySize(first_staged.lineages)==1 && first_staged.lineages[0].id==expected_lineage_1,"operating_fix_first_recovery_single_lineage");
 }
 void AZControllerClockExtensionCases()
 {

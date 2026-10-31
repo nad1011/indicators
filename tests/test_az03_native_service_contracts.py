@@ -1018,12 +1018,17 @@ def test_fix_certify_requires_every_row_covered():
                  "row_proof_records": [2, 3],
                  "proof_chain_digests": ["a" * 64]}
     assert certify_operating_coverage(coverage3, evidence)[0] is False
-    # Genuinely full coverage still passes.
+    # ROUND14 Task 5: even genuinely full coverage no longer passes on
+    # a summary head alone -- certification requires a bound store and
+    # retained lineages. The real-store pass lives in
+    # test_az03_native_operating_certification.py.
     coverage4 = {"rows": [{"server_from": 1700000000, "server_until": 1700000001},
                           {"server_from": 1700000001, "server_until": 1700000002}],
                  "row_proof_records": [2, 3],
                  "proof_chain_digests": ["a" * 64, "b" * 64]}
-    assert certify_operating_coverage(coverage4, evidence)[0] is True
+    assert certify_operating_coverage(coverage4, evidence)[0] is False
+    assert certify_operating_coverage(coverage4, evidence, store=None,
+                                      lineages=None)[0] is False
 
 
 def test_fix_preserved_digest_covers_contents_not_counts():
@@ -1095,7 +1100,10 @@ def test_fix_first_recovery_lineage_count_matches_native():
     # _fix_original builds the new policy at generation+1 = 1 for gen-0.
     candidate = recovery_stage(original, proposal, MemoryProofStore(), runtime=None)
     assert len(candidate["checkpoint"]["lineages"]) == 1
-    assert candidate["checkpoint"]["lineages"][0]["id"] == "lineage-1"
+    # ROUND14 Task 4: recovery lineages carry the digest-qualified id.
+    from az03_native.service_contracts import policy_digest
+    assert candidate["checkpoint"]["lineages"][0]["id"] == (
+        f"lineage-1-{policy_digest(proposal['policy'])}")
     # A gen-1 checkpoint with operating content still freezes the old lineage.
     original2, proposal2 = _fix_original(hist, new_hist, checkpoint_policy_gen=1,
                                          coverage_rows=[_oc_row(1700000000)],
@@ -1279,3 +1287,322 @@ def test_fix_replay_coalesce_prior_digest_validated():
 
 def info_step(info):
     return info["step_seq"]
+
+
+# --- ROUND14 Task A / C1b: candidate/export/transition sidecar codecs ONLY ---
+# These tests pin codec bytes and shape refusal. They grant no authority:
+# no journal read, no Stage/Confirm, no readiness. Ceremony behavior is
+# Task 4 and is NOT tested here (see the C1b report's pending list).
+
+def _c1b_map():
+    # NOTE: envelope utc is PRESENT here on purpose. The Python mirror's
+    # _enc_optional_text omits the text field when absent, while the
+    # native AZStateCodeAZOptionalText always encodes it, so an absent
+    # optional is not cross-language byte-identical (see the C1b report).
+    # C1b fixtures therefore use a present value so the native/Python
+    # vectors below are exactly comparable. The divergence itself is
+    # pre-existing and is NOT changed by C1b.
+    result = _oc_map([_oc_row(1699996400), _oc_row(1700000000)])
+    result["envelope"] = dict(result["envelope"],
+                              utc=(True, "2026-01-01T00:00:00+00:00"))
+    return result
+
+
+def _c1b_policy(hist_digest, confirmed=False):
+    from az03_native.service_contracts import lease_policy
+    return lease_policy(binding=_OC_BINDING, policy_id="pol-1", config_id="cfg-1",
+                        config_version="1", build_hash="a" * 64,
+                        reference_hash="b" * 64, historical_digest=hist_digest,
+                        generation=1, offset_seconds=10800, confirmed=confirmed)
+
+
+def _c1b_challenge():
+    return {"binding": dict(_OC_BINDING), "owner_generation": 7,
+            "consumer_instance": "ea-1", "nonce": "nonce-1",
+            "issued_uptime_msc": 500000}
+
+
+def _c1b_request():
+    from az03_native.service_contracts import clock_map_digest
+    hist = _c1b_map()
+    return {"binding": dict(_OC_BINDING), "request_id": "req-1",
+            "action": "clock_lease_policy", "challenge": _c1b_challenge(),
+            "staged_journal_sequence": 42, "staged_owner_generation": 7,
+            "expires_uptime_msc": 560000, "staged_state_digest": "c" * 64,
+            "historical": hist, "policy": _c1b_policy(clock_map_digest(hist))}
+
+
+def _c1b_candidate_frame():
+    from az03_native.service_contracts import service_snapshot_v2_fields
+    hist = _c1b_map()
+    snapshot = {"binding": dict(_OC_BINDING), "id": "svc-snap-1", "sequence": 1,
+                "produced_server": 1700000000, "expires_server": 1700043200,
+                "clock_status": "candidate", "calendar_status": "ready",
+                "clock": hist,
+                "calendar": {"binding": dict(_OC_BINDING), "id": "cal-1",
+                             "source_id": "ff", "from_utc": 1699989200,
+                             "until_utc": 1700594000, "events": []},
+                "clock_proof_id": "proof-1",
+                "clock_source_id": "cloudflare_trace+google_generate_204",
+                "clock_source_version": "az03-clock-lease-v1",
+                "config_id": "cfg-1", "config_version": "1",
+                "clock_observed_server": 1700000000,
+                "clock_expires_server": 1700000600}
+    lease = _oc_lease(hist=hist)
+    return service_snapshot_v2_fields(snapshot, lease=lease, coverage=None,
+                                      proof_head=None, service_instance="svc-1",
+                                      consumer_instance="ea-1",
+                                      challenge_nonce="nonce-1",
+                                      produced_uptime_msc=500100,
+                                      pair_uptime_msc=500000)
+
+
+def _c1b_text(value):
+    import struct
+    raw = value.encode("utf-8")
+    return struct.pack("<i", len(raw)) + raw
+
+
+def test_c1b_candidate_request_manual_bytes_and_roundtrip():
+    import hashlib
+    import struct
+
+    from az03_native.service_contracts import (
+        _enc_clock_map,
+        _enc_lease_policy,
+        candidate_request_digest,
+        decode_candidate_request,
+        decode_candidate_request_file,
+        encode_candidate_request,
+        encode_candidate_request_file,
+    )
+    req = _c1b_request()
+    binding = b"".join(_c1b_text(v) for v in
+                       (_OC_BINDING["server"], _OC_BINDING["login"],
+                        _OC_BINDING["symbol"], _OC_BINDING["magic"]))
+    manual = (binding + _c1b_text("req-1") + _c1b_text("clock_lease_policy")
+              + binding + struct.pack("<q", 7) + _c1b_text("ea-1")
+              + _c1b_text("nonce-1") + struct.pack("<q", 500000)
+              + struct.pack("<q", 42) + struct.pack("<q", 7)
+              + struct.pack("<q", 560000) + _c1b_text("c" * 64)
+              + _enc_clock_map(req["historical"])
+              + _enc_lease_policy(req["policy"]))
+    assert encode_candidate_request(req) == manual
+    assert candidate_request_digest(req) == hashlib.sha256(manual).hexdigest()
+    assert decode_candidate_request(manual) == req
+    wrapped = encode_candidate_request_file(req)
+    assert decode_candidate_request_file(wrapped) == req
+    assert len(wrapped) <= 1048576
+
+
+def test_c1b_candidate_request_refusals():
+    import pytest
+
+    from az03_native.service_contracts import (
+        decode_candidate_request,
+        decode_candidate_request_file,
+        encode_candidate_request,
+        encode_candidate_request_file,
+    )
+    req = _c1b_request()
+    good = encode_candidate_request(req)
+    with pytest.raises(ValueError):
+        encode_candidate_request({**req, "action": "clock_live"})
+    with pytest.raises(ValueError):
+        encode_candidate_request({**req, "request_id": ""})
+    with pytest.raises(ValueError):
+        encode_candidate_request({**req, "staged_owner_generation": 8})
+    with pytest.raises(ValueError):
+        encode_candidate_request({**req, "expires_uptime_msc": 0})
+    with pytest.raises(ValueError):
+        encode_candidate_request({**req, "policy": _c1b_policy("0" * 64,
+                                                               confirmed=True)})
+    with pytest.raises(ValueError):
+        encode_candidate_request({**req, "challenge": {**_c1b_challenge(),
+                                                       "binding": {**_OC_BINDING,
+                                                                     "server": "other"}}})
+    with pytest.raises(ValueError):
+        encode_candidate_request({**req, "extra": 1})
+    with pytest.raises(ValueError):
+        decode_candidate_request(good[:-1])
+    with pytest.raises(ValueError):
+        decode_candidate_request(good + b"\x00")
+    wrapped = encode_candidate_request_file(req)
+    with pytest.raises(ValueError):
+        decode_candidate_request_file(wrapped[:-1])
+    with pytest.raises(ValueError):
+        decode_candidate_request_file(wrapped + b"\x00")
+    # Prototype / foreign wrapper bytes never decode as a candidate request.
+    from az03_native.service_contracts import _wrap_committed
+    prototype = _wrap_committed("az03-clock-proof-batch-v1", good)
+    with pytest.raises(ValueError):
+        decode_candidate_request_file(prototype)
+    wrong_format = _wrap_committed("az03-clock-candidate-result-v1", good)
+    with pytest.raises(ValueError):
+        decode_candidate_request_file(wrong_format)
+
+
+def test_c1b_candidate_result_roundtrip_and_refusals():
+    import pytest
+
+    from az03_native.service_contracts import (
+        decode_candidate_result,
+        decode_candidate_result_file,
+        decode_service_bin_v2,
+        encode_candidate_result,
+        encode_candidate_result_file,
+    )
+    req = _c1b_request()
+    from az03_native.service_contracts import candidate_request_digest
+    result = {"binding": dict(_OC_BINDING), "request_id": "req-1",
+              "request_digest": candidate_request_digest(req),
+              "frame": _c1b_candidate_frame()}
+    payload = encode_candidate_result(result)
+    assert decode_candidate_result(payload) == result
+    wrapped = encode_candidate_result_file(result)
+    assert decode_candidate_result_file(wrapped) == result
+    # No reader treats a candidate result file as service.bin.
+    with pytest.raises(ValueError):
+        decode_service_bin_v2(wrapped)
+    frame = result["frame"]
+    with pytest.raises(ValueError):
+        encode_candidate_result({**result, "frame": {**frame, "clock_status": "ready"}})
+    with pytest.raises(ValueError):
+        encode_candidate_result({**result, "frame": {**frame, "sequence": 2}})
+    bad_coverage = dict(frame["coverage"],
+                        rows=[_oc_row(1699996400)],
+                        row_proof_records=[1],
+                        proof_chain_digests=["d" * 64])
+    with pytest.raises(ValueError):
+        encode_candidate_result({**result, "frame": {**frame, "coverage": bad_coverage}})
+    with pytest.raises(ValueError):
+        encode_candidate_result({**result, "request_digest": "D" * 64})
+    with pytest.raises(ValueError):
+        decode_candidate_result(payload[:-1])
+    with pytest.raises(ValueError):
+        decode_candidate_result(payload + b"\x00")
+
+
+def test_c1b_policy_authority_roundtrip_and_refusals():
+    import pytest
+
+    from az03_native.service_contracts import (
+        clock_map_digest,
+        decode_policy_authority,
+        decode_policy_authority_file,
+        encode_policy_authority,
+        encode_policy_authority_file,
+        policy_digest,
+    )
+    hist = _c1b_map()
+    confirmed = _c1b_policy(clock_map_digest(hist), confirmed=True)
+    authority = {"binding": dict(_OC_BINDING), "authorization_sequence": 42,
+                 "authorization_owner_generation": 7,
+                 "authorization_record_digest": "e" * 64,
+                 "policy_digest": policy_digest(confirmed)}
+    payload = encode_policy_authority(authority)
+    assert decode_policy_authority(payload) == authority
+    wrapped = encode_policy_authority_file(authority)
+    assert decode_policy_authority_file(wrapped) == authority
+    # The authority descriptor alone does not prove the policy: a digest
+    # that matches no confirmed policy still decodes as shape only, and
+    # the Task 4 caller-context check (not this codec) must refuse it.
+    assert decode_policy_authority_file(wrapped)["policy_digest"] == policy_digest(confirmed)
+    with pytest.raises(ValueError):
+        encode_policy_authority({**authority, "authorization_sequence": 0})
+    with pytest.raises(ValueError):
+        encode_policy_authority({**authority, "policy_digest": "F" * 64})
+    with pytest.raises(ValueError):
+        encode_policy_authority({**authority, "authorization_record_digest": "short"})
+    with pytest.raises(ValueError):
+        decode_policy_authority(payload[:-1])
+    with pytest.raises(ValueError):
+        decode_policy_authority(payload + b"\x00")
+    with pytest.raises(ValueError):
+        decode_policy_authority_file(wrapped[:-1])
+
+
+def test_c1b_transition_descriptor_roundtrip_and_refusals():
+    import hashlib
+
+    import pytest
+
+    from az03_native.service_contracts import (
+        clock_map_digest,
+        decode_transition_descriptor,
+        encode_transition_descriptor,
+        lease_digest,
+        policy_digest,
+        transition_descriptor_digest,
+        transition_lineage_id,
+    )
+    hist = _c1b_map()
+    policy = _c1b_policy(clock_map_digest(hist))
+    lease = _oc_lease(hist=hist)
+    head = {"binding": dict(_OC_BINDING), "first_sequence": 1, "last_sequence": 1,
+            "last_digest": "f" * 64, "last_batch_name": "v2-" + "f" * 64 + ".bin",
+            "last_batch_sha256": "f" * 64, "retained_record_count": 1,
+            "retained_byte_count": 100, "manifest_digest": "0" * 64}
+    proposal = {"historical": hist, "policy": policy,
+                "candidate_lease": lease, "proof_head": head}
+    transition = {"binding": dict(_OC_BINDING), "old_lineage_root": "lineage-0",
+                  "new_lineage_root": "lineage-1-" + policy_digest(policy),
+                  "old_historical_digest": "a" * 64,
+                  "new_historical_digest": clock_map_digest(hist),
+                  "old_policy_generation": 0, "new_policy_generation": 1,
+                  "old_proof_sequence": 1, "old_proof_digest": "f" * 64,
+                  "new_policy_digest": policy_digest(policy),
+                  "candidate_lease_digest": lease_digest(lease),
+                  "preserved_state_digest": "c" * 64,
+                  "consumed_mapping_digest": "d" * 64}
+    descriptor = {"binding": dict(_OC_BINDING),
+                  "request_digest": "b" * 64,
+                  "old_authorization_sequence": 41,
+                  "old_authorization_record_digest": "e" * 64,
+                  "proposal": proposal, "transition": transition}
+    payload = encode_transition_descriptor(descriptor)
+    assert decode_transition_descriptor(payload) == descriptor
+    assert transition_descriptor_digest(descriptor) == hashlib.sha256(payload).hexdigest()
+    assert transition_lineage_id(descriptor) == (
+        "transition-" + hashlib.sha256(payload).hexdigest())
+    # The descriptor is raw content-addressed bytes: it carries no wrapper,
+    # so a wrapped form never decodes as a descriptor.
+    from az03_native.service_contracts import _wrap_committed
+    with pytest.raises(ValueError):
+        decode_transition_descriptor(_wrap_committed(
+            "az03-clock-policy-authority-v1", payload))
+    with pytest.raises(ValueError):
+        encode_transition_descriptor(
+            {**descriptor, "transition": {**transition,
+                                          "new_policy_digest": "0" * 64}})
+    with pytest.raises(ValueError):
+        encode_transition_descriptor(
+            {**descriptor, "transition": {**transition,
+                                          "candidate_lease_digest": "0" * 64}})
+    with pytest.raises(ValueError):
+        encode_transition_descriptor(
+            {**descriptor, "request_digest": "not-hex"})
+    with pytest.raises(ValueError):
+        encode_transition_descriptor(
+            {**descriptor, "old_authorization_sequence": 0})
+    with pytest.raises(ValueError):
+        decode_transition_descriptor(payload[:-1])
+    with pytest.raises(ValueError):
+        decode_transition_descriptor(payload + b"\x00")
+
+
+def test_c1b_confirmed_policy_payload_bytes_unchanged():
+    from az03_native.service_contracts import (
+        _enc_lease_policy,
+        clock_map_digest,
+        policy_digest,
+    )
+    hist = _c1b_map()
+    confirmed = _c1b_policy(clock_map_digest(hist), confirmed=True)
+    payload = _enc_lease_policy(confirmed)
+    # Regression pin for the frozen clock-policy-v1 payload: the C1b
+    # codecs must not alter these bytes. The pin is recomputed from the
+    # pre-existing lease-policy encoder, not from any C1b function.
+    import hashlib
+    assert policy_digest(confirmed) == hashlib.sha256(payload).hexdigest()
+    assert payload[-4:] == b"\x01\x00\x00\x00"  # confirmed=true, final field

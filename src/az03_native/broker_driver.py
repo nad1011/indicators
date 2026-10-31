@@ -183,12 +183,14 @@ def gate_driver(state, account, service, *, build_hash, reference_hash):
         return _fail("broker_driver_owner")
 
 
-def operating_service_accepted(service):
-    """Task 2 Task C evidence gate, driver-shaped.
+def operating_service_accepted(service, *, store=None, lineages=None):
+    """Task 2 Task C evidence gate, driver-shaped (ROUND14 Task 5).
 
     A driver service frame certifies operating coverage only when it
     carries lease-v1 evidence and a proof head covering every coverage
-    proof reference. A historical v1 frame -- the shape
+    proof reference AND the bound store/lineages replay to that exact
+    coverage. Without store/lineages it fails closed: a summary head
+    never certifies. A historical v1 frame -- the shape
     :func:`gate_driver` accepts for the historical path -- is refused
     here: the old source version cannot certify new coverage.
     """
@@ -199,7 +201,8 @@ def operating_service_accepted(service):
         "source_version": service.get("clock_source_version"),
         "proof_head": service.get("proof_head"),
     }
-    accepted, _reasons = certify_operating_coverage(coverage, evidence)
+    accepted, _reasons = certify_operating_coverage(
+        coverage, evidence, store=store, lineages=lineages)
     return accepted
 
 

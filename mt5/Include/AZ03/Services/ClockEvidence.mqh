@@ -286,4 +286,41 @@ bool AZClockLeaseAcquire(const AZClockSample &samples[],const AZQuote &before_qu
    if(!AZOperatingTextDigest(quote_text,out.quote_sample_digest)) return AZFail(error,"operating_encode","quote digest failed");
    lease=out; return true;
 }
+// ROUND14 Task 2: one request's per-request evidence. Unlike the legacy
+// pair-wide AZClockSampleFromReply, this validates a SINGLE request
+// against ITS OWN before/after broker quotes (see CAZClockProducer):
+// status, duration <= 3000 ms, Date parse, and cache refusal. The
+// caller supplies the enclosing quote uptimes; this function checks
+// only that the request timestamps sit inside them.
+struct AZClockPairRequest
+{
+   string source; long date_utc; long start_uptime_msc,end_uptime_msc;
+   AZClockQuoteProof before,after; AZClockHttpProof http;
+   AZClockPairRequest() { source=""; date_utc=0; start_uptime_msc=0; end_uptime_msc=0; }
+};
+bool AZClockPairRequestFromReply(const string source,const AZHttpReply &reply,const AZClockQuoteProof &before,const AZClockQuoteProof &after,AZClockPairRequest &request,AZError &error)
+{
+   AZClockPairRequest out; request=out;
+   if(source!="cloudflare_trace" && source!="google_generate_204")
+      return AZFail(error,"service_clock_source","unknown clock reference source");
+   int expected_status=source=="google_generate_204" ? 204 : 200;
+   if(reply.status!=expected_status) return AZFail(error,"service_clock_http","clock reference fetch did not succeed");
+   long duration=reply.end_msc-reply.start_msc;
+   if(duration<0) return AZFail(error,"service_clock_duration","clock reference duration is negative");
+   if(duration>3000) return AZFail(error,"service_clock_slow","clock sample duration exceeds 3 seconds");
+   if(before.observed_uptime_msc>reply.start_msc || reply.end_msc>after.observed_uptime_msc)
+      return AZFail(error,"operating_request_enclosure","request timestamps must be enclosed by their own quote uptimes");
+   long date_utc=0;
+   if(!AZParseHttpDate(reply.headers,date_utc,error)) return false;
+   if(AZHttpCached(reply.headers)) return AZFail(error,"service_clock_cached","cached clock evidence is refused");
+   out.source=source; out.date_utc=date_utc; out.start_uptime_msc=reply.start_msc; out.end_uptime_msc=reply.end_msc;
+   out.before=before; out.after=after;
+   out.http.source=source; out.http.status=reply.status; out.http.response_headers=reply.headers;
+   out.http.request_start_uptime_msc=reply.start_msc; out.http.request_end_uptime_msc=reply.end_msc;
+   out.http.before=before; out.http.after=after;
+   // Exact raw body digest (empty 204 body hashes as SHA256(empty)).
+   uchar body_digest[]; if(!AZBinaryDigest(reply.raw_body,body_digest)) return AZFail(error,"operating_encode","HTTP body digest failed");
+   out.http.response_body_sha256=AZDigestHex(body_digest);
+   request=out; return true;
+}
 #endif

@@ -46,8 +46,29 @@ private:
       if(!m_native_broker.Configure(b,c.economics,c.anchor,error)) return false;
       m_native_configured=true; return true;
    }
+   // ROUND14 Task 4: once an operating checkpoint is committed,
+   // "now" comes from the independently checked runtime plus the
+   // committed effective mapping (AZOperatingView over the
+   // checkpoint lineages). The runtime is the UTC authority;
+   // the effective-view mapping call gates coverage of the
+   // current server epoch. The historical configuration map is
+   // never a substitute after adoption. Before adoption (no
+   // checkpoint yet) the historical path remains: that is the
+   // policy-authorization bootstrap, before any operating
+   // authority exists, and its staged last_utc is only a
+   // watermark seed, never operating evidence.
    bool MappedNow(long &utc,AZError &error)
-   { datetime value=0; if(!AZMapTime(m_account.server_epoch,m_state.value.controls.configuration.clock,value,error)) return false; utc=(long)value; return true; }
+   {
+      if(AZServiceHasOperating(m_service) && m_operating_present)
+      {
+         AZClockMap effective; if(!AZOperatingView(m_state.value.controls.configuration.clock,m_operating.lineages,effective,error)) return false;
+         datetime mapped=0; if(!AZMapTime(m_account.server_epoch,effective,mapped,error)) return false;
+         if(!m_account.quote_ready) return AZFail(error,"operating_service_runtime","bound quote required for operating now");
+         long utc_msc=0; if(!m_clock_runtime.Now(m_service.lease,m_account.quote,utc_msc,error)) return false;
+         utc=utc_msc/1000; return true;
+      }
+      datetime value=0; if(!AZMapTime(m_account.server_epoch,m_state.value.controls.configuration.clock,value,error)) return false; utc=(long)value; return true;
+   }
    void Event(AZEvent &event,const string name,const string id,const string reason,const string basis="operational")
    {
       event.binding=m_state.value.envelope.binding; event.name=name; event.id=id; event.reason=reason;
@@ -645,25 +666,124 @@ public:
             { AZServiceSnapshot empty; m_service=empty; Status("service","calendar","blocked","service_binding_sequence_or_time","repair bound committed service evidence"); }
             else
             {
-               // Operating frames additionally require the bound process
-               // marker, a runtime Accept echoing the current challenge,
-               // and the runtime-taking service-clock validation against
-               // the current bound quote. Any failure blocks adoption; the
+               // ROUND14 Task 4 adoption: operating frames additionally
+               // require the bound process marker, a runtime Accept
+               // echoing the current challenge, a completely verified
+               // cursor replay of the frame exact retained head, and
+               // ProvesCoverageAdvance against the committed accepted
+               // state -- all BEFORE any journal/feed mutation. The
+               // adopted checkpoint (byte-for-byte equal to target C)
+               // is staged as the journal trailer and committed ONCE
+               // with the service-sequence transaction; only then is
+               // MarkAccepted called and the service/effective view
+               // exposed. A failed or pending proof or commit cannot
+               // advance the accepted cursor, feed, regions or
+               // attempts; the verified suffix cache stays
+               // evidence-only. Any failure blocks adoption; the
                // previous service snapshot is discarded, never reused.
                bool operating_blocked=false; string operating_reason="";
+               bool pending_adoption=false; AZOperatingClockCheckpoint pending_checkpoint;
+               AZClockCoverage adopted_verified;
                if(AZServiceHasOperating(staged))
                {
                   AZClockProcessMarker marker; AZError op_error;
                   if(!m_operating_present) { operating_blocked=true; operating_reason="operating_checkpoint_absent"; }
                   else if(!AZReadClockProcessMarker(m_owner.Directory(),marker,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
                   else if(!m_clock_runtime.Accept(staged,marker,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
-                  else if(!m_account.quote_ready || !AZServiceClock(staged,config,m_operating,m_clock_runtime,m_account.quote,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
+                  else if(!m_account.quote_ready) { operating_blocked=true; operating_reason="operating_service_runtime"; }
+                  else
+                  {
+                     long pre_utc=0;
+                     if(!m_clock_runtime.Now(staged.lease,m_account.quote,pre_utc,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
+                     else
+                     {
+                        CAZFileProofStore proof_store;
+                        CAZClockReplayCursor cursor; int replay_status=AZ_CLOCK_REPLAY_ERROR;
+                        if(!proof_store.Configure(m_owner.Directory(),op_error)) { operating_blocked=true; operating_reason=op_error.code; }
+                        else
+                        {
+                           replay_status=cursor.ResetAndVerify(staged.proof_head,proof_store,m_operating.lineages,op_error);
+                           int guard=0;
+                           while(replay_status==AZ_CLOCK_REPLAY_PENDING && guard++<100000)
+                              replay_status=cursor.Advance(staged.proof_head,proof_store,m_operating.lineages,op_error);
+                        }
+                        AZClockCoverage verified; bool verified_ok=false;
+                        if(replay_status==AZ_CLOCK_REPLAY_READY) verified_ok=cursor.VerifiedCoverage(verified,op_error);
+                        bool coverage_match=verified_ok && AZClockCoverageEqual(verified,staged.coverage);
+                        bool proves_ok=false;
+                        if(coverage_match)
+                        {
+                           if(m_operating.proof_head.last_sequence==0) proves_ok=true;
+                           else
+                           {
+                              CAZClockReplayCursor proof_cursor; int ps=proof_cursor.ResetAndVerify(m_operating.proof_head,proof_store,m_operating.lineages,op_error);
+                              int pguard=0;
+                              while(ps==AZ_CLOCK_REPLAY_PENDING && pguard++<100000)
+                                 ps=proof_cursor.Advance(m_operating.proof_head,proof_store,m_operating.lineages,op_error);
+                              bool marked=false;
+                              if(ps==AZ_CLOCK_REPLAY_READY) marked=proof_cursor.MarkAccepted(m_operating.proof_head,m_operating.coverage,op_error);
+                              if(marked)
+                              {
+                                 int ts=proof_cursor.Advance(staged.proof_head,proof_store,m_operating.lineages,op_error);
+                                 int tguard=0;
+                                 while(ts==AZ_CLOCK_REPLAY_PENDING && tguard++<100000)
+                                    ts=proof_cursor.Advance(staged.proof_head,proof_store,m_operating.lineages,op_error);
+                                 proves_ok=(ts==AZ_CLOCK_REPLAY_READY && proof_cursor.ProvesCoverageAdvance(m_operating.proof_head,m_operating.coverage,staged.proof_head,op_error));
+                              }
+                           }
+                        }
+                        if(!coverage_match || !proves_ok) { operating_blocked=true; operating_reason=StringLen(op_error.code)>0 ? op_error.code : "operating_coverage_advance_unproven"; }
+                        else
+                        {
+                           adopted_verified=verified;
+                           AZOperatingClockCheckpoint adopted=m_operating;
+                           adopted.coverage=verified; adopted.proof_head=staged.proof_head; adopted.lease=staged.lease; adopted.accepted_service_sequence=staged.sequence;
+                           if(ArraySize(verified.rows)>0) { adopted.last_server=verified.rows[ArraySize(verified.rows)-1].server_until; adopted.last_utc=verified.rows[ArraySize(verified.rows)-1].utc_until; }
+                           pending_checkpoint=adopted;
+                           if(staged.sequence>accepted.service_sequence)
+                           {
+                              uchar trailer[];
+                              if(!AZOperatingTrailerEncode(adopted,trailer,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
+                              else if(!m_journal.SetOperatingTrailer(trailer,op_error)) { operating_blocked=true; operating_reason=op_error.code; }
+                              else pending_adoption=true;
+                           }
+                        }
+                     }
+                  }
                   if(operating_blocked) { AZServiceSnapshot empty; m_service=empty; Status("service","calendar","blocked",operating_reason,"repair bound committed service evidence"); }
                }
                if(!operating_blocked)
                {
                   if(staged.sequence>accepted.service_sequence)
                   { AZState next=m_state.value; next.controller.service_sequence=staged.sequence; next.controller.service_digest=digest; if(!Commit(next,error)) return false; }
+                  if(pending_adoption)
+                  {
+                     m_operating=pending_checkpoint; m_operating_present=true;
+                     CAZFileProofStore post_store; CAZClockReplayCursor post_cursor; AZError post_error;
+                     bool post_ok=false;
+                     if(post_store.Configure(m_owner.Directory(),post_error))
+                     {
+                        int post_status=post_cursor.ResetAndVerify(staged.proof_head,post_store,m_operating.lineages,post_error);
+                        int post_guard=0;
+                        while(post_status==AZ_CLOCK_REPLAY_PENDING && post_guard++<100000)
+                           post_status=post_cursor.Advance(staged.proof_head,post_store,m_operating.lineages,post_error);
+                        post_ok=(post_status==AZ_CLOCK_REPLAY_READY && post_cursor.MarkAccepted(staged.proof_head,adopted_verified,post_error));
+                     }
+                     if(!post_ok) { m_poisoned=true; return false; }
+                     long post_utc=0;
+                     if(!AZClockCoverageEqual(m_operating.coverage,staged.coverage) || m_operating.proof_head.last_digest!=staged.proof_head.last_digest ||
+                        m_operating.proof_head.last_sequence!=staged.proof_head.last_sequence || m_operating.lease.id!=staged.lease.id ||
+                        !m_account.quote_ready || !m_clock_runtime.Now(staged.lease,m_account.quote,post_utc,post_error)) { m_poisoned=true; return false; }
+                     // Marker-after: the bound process marker must
+                     // be byte-identical (binding, instance,
+                     // start uptime) to the marker read before
+                     // adoption. A race that replaces the
+                     // service process mid-adoption poisons
+                     // instead of exposing the frame.
+                     AZClockProcessMarker marker_after; AZError marker_error;
+                     if(!AZReadClockProcessMarker(m_owner.Directory(),marker_after,marker_error) || !AZBindingSame(marker_after.binding,marker.binding) ||
+                        marker_after.service_instance!=marker.service_instance || marker_after.started_uptime_msc!=marker.started_uptime_msc) { m_poisoned=true; return false; }
+                  }
                   m_service=staged; Status("service","calendar","ready",staged.id,"independent service refresh");
                }
             }

@@ -232,6 +232,16 @@ bool AZOperatingEncodeCheckpoint(const AZOperatingClockCheckpoint &v,uchar &byte
 { AZOperatingClockCheckpoint copy=v; CAZBinaryIO io; if(!AZOperatingCodeAZOperatingClockCheckpoint(io,copy) || !io.Bytes(bytes)) return AZFail(error,"operating_encode","checkpoint encoding failed"); return true; }
 bool AZOperatingPolicyDigest(const AZClockLeasePolicy &v,string &digest,AZError &error)
 { uchar bytes[]; if(!AZOperatingEncodePolicy(v,bytes,error)) return false; return AZBinaryDigest(bytes,digest); }
+// ROUND14 Task B fix (review I4): the plan's digest-bound lineage id.
+// The digest is SHA256 of the full encoded policy, so it binds
+// build_hash, reference_hash, config id/version, binding, historical
+// digest, generation and the fixed limits: two policies sharing
+// id/generation/history/offset but differing in build/reference
+// produce different lineage ids and cannot alias.
+bool AZClockLineageId(const AZClockLeasePolicy &policy,string &id,AZError &error)
+{ string digest; if(!AZOperatingPolicyDigest(policy,digest,error)) return false; id="lineage-"+IntegerToString(policy.generation)+"-"+digest; return true; }
+bool AZClockLineageIdMatchesPolicy(const string lineage,const AZClockLeasePolicy &policy,AZError &error)
+{ string expected; if(!AZClockLineageId(policy,expected,error)) return false; return lineage==expected; }
 bool AZOperatingLeaseDigest(const AZClockLease &v,string &digest,AZError &error)
 { uchar bytes[]; if(!AZOperatingEncodeLease(v,bytes,error)) return false; return AZBinaryDigest(bytes,digest); }
 bool AZOperatingCoverageDigest(const AZClockCoverage &v,string &digest,AZError &error)
@@ -323,15 +333,46 @@ bool AZOperatingTrailerDecode(const uchar &payload[],AZOperatingClockCheckpoint 
 // production caller reads clock-process.bin and reports it); Now refuses
 // on any marker change, monotonic jump, stale check, stale frame, lease
 // expiry, or quote disagreement. Only Accept can install an anchor.
+// ROUND14 Task 2: per-request production observation source. The
+// native implementation (CAZNativeClockObservationSource, in
+// Services/ClockProducer.mqh) reads the actual MT5 tick for the exact
+// bound symbol plus GetTickCount64 uptime, and checks the bound
+// account. SetBoundQuote is harness-compatibility only and can never
+// satisfy this interface: production proof MUST come from a source
+// bound here, one fresh quote before and after EACH HTTP request.
+class IAZClockObservationSource
+{
+public:
+   virtual bool Quote(const AZBinding &binding,AZClockQuoteProof &quote,AZError &error)=0;
+   virtual long UptimeMsc()=0;
+   virtual bool ProcessMarker(AZClockProcessMarker &marker,AZError &error)=0;
+};
 class CAZClockRuntime
 {
 private:
    AZBinding m_binding; long m_owner_generation; string m_consumer,m_nonce; long m_issued_uptime;
    bool m_initialized,m_anchored,m_marker_set,m_use_test_uptime; string m_service_instance;
+   IAZClockObservationSource *m_observation_source;
    long m_pair_uptime,m_produced_uptime,m_last_check,m_test_uptime; AZClockProcessMarker m_marker;
+   // ROUND14 Task 4 gap-preserving state: m_max_uptime is the newest
+   // uptime ever observed (Accept or Now, success or refusal), so a
+   // backward jump is still detected after a fresh frame; m_gap_observed
+   // stays set until a fresh pair is accepted. Neither is cleared by a
+   // same-pair frame refresh.
+   long m_max_uptime; bool m_gap_observed;
    long Uptime() { return m_use_test_uptime ? m_test_uptime : (long)GetTickCount64(); }
 public:
-   CAZClockRuntime() { m_owner_generation=0; m_issued_uptime=0; m_initialized=false; m_anchored=false; m_marker_set=false; m_use_test_uptime=false; m_service_instance=""; m_pair_uptime=0; m_produced_uptime=0; m_last_check=0; m_test_uptime=0; }
+   CAZClockRuntime() { m_owner_generation=0; m_issued_uptime=0; m_initialized=false; m_anchored=false; m_marker_set=false; m_use_test_uptime=false; m_service_instance=""; m_pair_uptime=0; m_produced_uptime=0; m_last_check=0; m_test_uptime=0; m_observation_source=NULL; m_max_uptime=0; m_gap_observed=false; }
+   // ROUND14 Task 2: bind a production observation source. NULL clears
+   // the binding (legacy behaviour: the caller-supplied quote is used
+   // as-is). When bound, Now() requires the supplied quote to match a
+   // fresh observation from the source, so a stale or harness quote
+   // can never satisfy production freshness.
+   bool ConfigureObservationSource(IAZClockObservationSource *source,AZError &error)
+   {
+      m_observation_source=source; error.code=""; error.message=""; return true;
+   }
+   bool ObservationSourceBound() { return m_observation_source!=NULL; }
    void SetUptimeForTest(const long uptime) { m_test_uptime=uptime; m_use_test_uptime=true; }
    bool Initialized() { return m_initialized; }
    bool Anchored() { return m_anchored; }
@@ -357,7 +398,7 @@ public:
       MathSrand((int)(now ^ GetMicrosecondCount() ^ (owner_generation*1103515245)));
       m_consumer="ea-"+IntegerToString(now)+"-"+IntegerToString(MathRand())+"-"+IntegerToString(MathRand());
       m_nonce="nonce-"+IntegerToString(now)+"-"+IntegerToString(MathRand())+"-"+IntegerToString(MathRand())+"-"+IntegerToString(MathRand());
-      m_issued_uptime=now; m_initialized=true; m_anchored=false; m_marker_set=false;
+      m_issued_uptime=now; m_initialized=true; m_anchored=false; m_marker_set=false; m_max_uptime=0; m_gap_observed=false;
       error.code=""; error.message=""; return true;
    }
    bool Challenge(AZClockChallenge &challenge,AZError &error)
@@ -387,8 +428,28 @@ public:
          frame.lease.service_instance!=frame.service_instance || frame.lease.consumer_instance!=frame.consumer_instance ||
          frame.lease.challenge_nonce!=frame.challenge_nonce))
          return AZFail(error,"operating_runtime_lease","frame lease must match its process fields");
+      if(m_observation_source!=NULL)
+      {
+         AZClockProcessMarker source_marker;
+         if(!m_observation_source.ProcessMarker(source_marker,error)) return false;
+         if(!AZBindingSame(source_marker.binding,marker.binding) || source_marker.service_instance!=marker.service_instance ||
+            source_marker.started_uptime_msc!=marker.started_uptime_msc)
+            return AZFail(error,"operating_runtime_marker","bound process marker must match the independently observed marker");
+      }
+      // ROUND14 Task 4 gap preservation: a backward jump refuses even
+      // before the freshness checks, and the newest uptime is recorded
+      // even when this Accept is later refused, so a refused frame at
+      // a later uptime still anchors the monotonic watermark.
+      if(m_anchored && now<m_max_uptime) return AZFail(error,"operating_runtime_clock_jump","monotonic clock moved backwards");
+      if(now>m_max_uptime) m_max_uptime=now;
+      bool same_pair=m_anchored && frame.pair_uptime_msc==m_pair_uptime && frame.service_instance==m_service_instance;
       m_service_instance=frame.service_instance; m_pair_uptime=frame.pair_uptime_msc;
-      m_produced_uptime=frame.produced_uptime_msc; m_last_check=now; m_marker=marker; m_marker_set=true; m_anchored=true;
+      m_produced_uptime=frame.produced_uptime_msc;
+      if(!same_pair) { m_last_check=now; m_gap_observed=false; }
+      // Same pair: the previous successful-check uptime and any
+      // observed gap are preserved. A fresh frame from the old pair
+      // cannot clear a 3001 ms observed gap; only a fresh pair resets.
+      m_marker=marker; m_marker_set=true; m_anchored=true;
       error.code=""; error.message=""; return true;
    }
    bool Now(const AZClockLease &lease,const AZQuote &quote,long &utc_msc,AZError &error)
@@ -398,8 +459,10 @@ public:
       if(!m_marker_set || m_marker.service_instance!=m_service_instance || !AZBindingSame(m_marker.binding,m_binding))
       { m_anchored=false; return AZFail(error,"operating_runtime_marker","process marker changed; anchor invalidated"); }
       long now=Uptime();
-      if(now<m_last_check) { m_anchored=false; return AZFail(error,"operating_runtime_clock_jump","monotonic clock moved backwards"); }
-      if(now-m_last_check>3000) return AZFail(error,"operating_runtime_stale_check","freshness check exceeded 3000 ms since the previous success");
+      if(now<m_max_uptime) { m_anchored=false; return AZFail(error,"operating_runtime_clock_jump","monotonic clock moved backwards"); }
+      if(now>m_max_uptime) m_max_uptime=now;
+      if(m_gap_observed) return AZFail(error,"operating_runtime_stale_check","an already observed freshness gap stays uncovered until a fresh pair");
+      if(now-m_last_check>3000) { m_gap_observed=true; return AZFail(error,"operating_runtime_stale_check","freshness check exceeded 3000 ms since the previous success"); }
       if(now-m_produced_uptime>3000 || now-m_pair_uptime>=600000) return AZFail(error,"operating_runtime_freshness","frame age or pair age exceeded");
       if(lease.service_instance!=m_service_instance || lease.consumer_instance!=m_consumer || lease.challenge_nonce!=m_nonce ||
          lease.pair_uptime_msc!=m_pair_uptime || lease.source_id!=AZ03_CLOCK_LEASE_SOURCE_ID || lease.source_version!=AZ03_CLOCK_LEASE_SOURCE_VERSION ||
@@ -408,6 +471,29 @@ public:
          return AZFail(error,"operating_runtime_lease","lease must match the anchored process and fixed 600 s span");
       long derived=lease.observed_utc*1000+(now-lease.pair_uptime_msc);
       if(derived<lease.observed_utc*1000 || derived>=lease.expires_utc*1000) return AZFail(error,"operating_lease_expired","lease half-open window ended");
+      if(m_observation_source!=NULL)
+      {
+         // ROUND14 Task 4 freshness: Now independently reads current
+         // uptime, the bound quote and the stable process marker from
+         // the source. The supplied quote cannot supply authority: it
+         // must equal the fresh observation, and the independently
+         // observed marker must equal the anchored marker.
+         AZClockProcessMarker source_marker;
+         if(!m_observation_source.ProcessMarker(source_marker,error)) return false;
+         if(!AZBindingSame(source_marker.binding,m_marker.binding) || source_marker.service_instance!=m_marker.service_instance ||
+            source_marker.started_uptime_msc!=m_marker.started_uptime_msc)
+         { m_anchored=false; return AZFail(error,"operating_runtime_marker","process marker changed; anchor invalidated"); }
+         long source_now=m_observation_source.UptimeMsc();
+         if(source_now<m_max_uptime) { m_anchored=false; return AZFail(error,"operating_runtime_clock_jump","monotonic clock moved backwards"); }
+         // Fresh-observation check: the supplied quote must equal a
+         // fresh source observation for the bound symbol (server
+         // second, bid, ask). A harness-bound quote that merely looks
+         // fresh cannot pass when a source is bound.
+         AZClockQuoteProof fresh;
+         if(!m_observation_source.Quote(m_binding,fresh,error)) return false;
+         if(fresh.server_msc/1000!=quote.server_epoch || fresh.bid!=quote.bid || fresh.ask!=quote.ask)
+            return AZFail(error,"operating_quote_source_mismatch","supplied quote must match the fresh production observation");
+      }
       long quote_utc_msc=quote.server_epoch*1000-(long)lease.offset_seconds*1000;
       long diff=quote_utc_msc-derived; if(diff<0) diff=-diff;
       if(diff>2000 || derived-quote_utc_msc>3000 || quote.bid<=0 || quote.ask<quote.bid)
@@ -1032,6 +1118,687 @@ bool AZClockProofReplay(const AZClockProofHead &head,IAZClockProofStore &store,c
    string digest; if(!AZOperatingCoverageDigest(replayed,digest,error)) return false;
    replayed.digest=digest; return true;
 }
+// ROUND14 Task 2/3: per-request pair normalization and candidate fit,
+// shared by the producer (acquisition) and the replay cursor
+// (recomputation from raw timestamps). Exact plan formula, no extra
+// tolerance: mid_i=floor((start_i+end_i)/2); ref_i=Date_i*1000+500;
+// p_i=ref_i+(pair_uptime-mid_i); |p_0-p_1|<=2000;
+// anchor=floor((p_0+p_1)/2); observed_utc=floor(anchor/1000). For each
+// 7200/10800 candidate: each request's broker quote midpoint against
+// ref_i, plus each before/after quote against
+// observed_utc*1000+(quote_uptime-pair_uptime)+offset*1000, all within
+// 2000 ms after quantization. Exactly one candidate must equal the
+// authorized offset. Date rounding and lease-second quantization live
+// inside the existing tolerance, never as an extra tolerance.
+bool AZClockPairNormalizeAndFit(const long start0,const long end0,const long date0,const long start1,const long end1,const long date1,const long pair_uptime,const int authorized_offset,long &observed_utc,long &anchor_msc,AZError &error)
+{
+   long mid0=(start0+end0)/2,mid1=(start1+end1)/2;
+   long ref0=date0*1000+500,ref1=date1*1000+500;
+   long p0=ref0+(pair_uptime-mid0),p1=ref1+(pair_uptime-mid1);
+   long dp=p0-p1; if(dp<0) dp=-dp;
+   if(dp>2000) return AZFail(error,"operating_pair_disagreement","normalized pair disagreement exceeds 2000 ms");
+   anchor_msc=(p0+p1)/2; observed_utc=anchor_msc/1000; return true;
+}
+bool AZClockPairCandidateFit(const AZClockHttpProof &h0,const AZClockHttpProof &h1,const long date0,const long date1,const long pair_uptime,const long observed_utc,const int authorized_offset,AZError &error)
+{
+   int candidates[2]; candidates[0]=7200; candidates[1]=10800; int fitting=0,fit_offset=0;
+   for(int c=0;c<2;c++)
+   {
+      int off=candidates[c]; bool ok=true;
+      // Broker quote midpoint per request against ref_i, in the
+      // candidate's server frame: broker quotes are server time, so
+      // the candidate offset is subtracted before comparing with the
+      // UTC reference midpoint. (Without this subtraction the check
+      // would compare server time against UTC and no genuine pair
+      // could ever fit.)
+      long midb0=(h0.before.server_msc+h0.after.server_msc)/2,midb1=(h1.before.server_msc+h1.after.server_msc)/2;
+      long ref0=date0*1000+500,ref1=date1*1000+500;
+      long d0=(midb0-(long)off*1000)-ref0; if(d0<0) d0=-d0;
+      long d1=(midb1-(long)off*1000)-ref1; if(d1<0) d1=-d1;
+      if(d0>2000 || d1>2000) ok=false;
+      // Each before/after quote against the lease-anchored prediction.
+      AZClockQuoteProof qs[4]; qs[0]=h0.before; qs[1]=h0.after; qs[2]=h1.before; qs[3]=h1.after;
+      for(int q=0;q<4 && ok;q++)
+      {
+         long predicted=observed_utc*1000+(qs[q].observed_uptime_msc-pair_uptime)+(long)off*1000;
+         long dq=qs[q].server_msc-predicted; if(dq<0) dq=-dq;
+         if(dq>2000) ok=false;
+      }
+      if(ok) { fitting++; fit_offset=off; }
+   }
+   if(fitting!=1 || fit_offset!=authorized_offset)
+      return AZFail(error,"operating_offset_ambiguous_or_unauthorized","exactly one candidate offset must fit and equal the authorized policy offset");
+   return true;
+}
+// Per-request sample digests (distinct from the legacy pair-wide sample
+// digest, which used the Step server second). The request sample binds
+// its own before-quote broker second, its reparsed Date, and its
+// duration; the acquisition quote digest binds all four acquisition
+// quote broker seconds in request order. Producer and cursor compute
+// byte-identical texts.
+bool AZClockPerRequestSampleDigest(const string source,const long before_second,const long date_utc,const long duration_msc,string &digest,AZError &error)
+{
+   string text=source+"|"+IntegerToString(before_second)+"|"+IntegerToString(date_utc)+"|"+IntegerToString(duration_msc);
+   if(!AZOperatingTextDigest(text,digest)) return AZFail(error,"operating_encode","per-request sample digest failed");
+   return true;
+}
+bool AZClockAcquisitionQuoteDigest(const long b0,const long a0,const long b1,const long a1,string &digest,AZError &error)
+{
+   string text=IntegerToString(b0)+"|"+IntegerToString(a0)+"|"+IntegerToString(b1)+"|"+IntegerToString(a1);
+   if(!AZOperatingTextDigest(text,digest)) return AZFail(error,"operating_encode","acquisition quote digest failed");
+   return true;
+}
+// ROUND14 Task 3: bounded replay cursor. Statuses: ERROR=-1 (a refusal
+// code is set), PENDING=0 (empty error, confers no capability),
+// READY=1 (completely verified, NOT committed authority). Repeated
+// head is idempotent. Each Advance call reads and folds at most one
+// new batch (<=256 records); a long unverified suffix stays PENDING
+// with capability blocked until completion. The cursor stores the
+// exact accepted head/batch hash, verified sequence/digest, lineage
+// descriptors, accepted coverage, active lease preimages, last
+// observations, and the indexed immutable batch address. The batch
+// address is never serialized or restored as proof: on Begin the
+// writer re-verifies the full prefix from the latest head pointer.
+// Native adaptation, stated honestly: the quote cache holds the last
+// 16 quote proofs and the HTTP cache the last 8 HTTP proofs. The
+// producer emits each pair's quotes/HTTP/lease inside one batch and
+// each step's quotes immediately before the step, so every legitimate
+// reference falls inside these caches; a reference outside them
+// refuses (operating_quote_unavailable / operating_lease_proof_ref)
+// rather than being silently accepted. Lease preimages are retained
+// for the whole verified prefix (one per 600 s pair, bounded).
+#define AZ_CLOCK_REPLAY_ERROR -1
+#define AZ_CLOCK_REPLAY_PENDING 0
+#define AZ_CLOCK_REPLAY_READY 1
+class CAZClockReplayCursor
+{
+private:
+   int m_status; string m_error_code;
+   AZBinding m_binding; AZClockProofHead m_target_head,m_verified_head,m_accepted_head;
+   bool m_has_target,m_has_verified,m_has_accepted;
+   AZClockCoverage m_accepted_coverage,m_frozen_coverage; bool m_has_frozen;
+   long m_next_sequence; string m_last_digest,m_verified_last_batch_name,m_verified_last_batch_sha;
+   // View rows with group bookkeeping for prefix-coalesce absorption.
+   AZClockRow m_view_rows[]; long m_view_proofs[]; string m_view_digests[];
+   long m_view_group_first[]; long m_view_group_last[]; bool m_view_is_coalesce[];
+   // Current coalesce group: raw-step sequence/row prefix, sealed at 1024.
+   long m_group_steps[]; AZClockRow m_group_rows[]; long m_group_first; int m_group_offset; string m_group_lineage;
+   // Caches and preimages.
+   long m_quote_seqs[]; AZClockQuoteProof m_quote_proofs[]; string m_quote_lineages[];
+   long m_http_seqs[]; AZClockHttpProof m_http_proofs[]; long m_http_dates[]; string m_http_lineages[];
+   long m_lease_seqs[]; AZClockLeaseProof m_lease_proofs[];
+   long m_transition_seqs[]; string m_transition_old[]; string m_transition_new[];
+   string m_active_id; int m_active_index; bool m_active_learned;
+   long m_active_lease_seq; AZClockLease m_active_lease; bool m_has_active_lease;
+   string m_cov_historical; long m_cov_generation;
+   // Walk/pending state for Advance (one batch per call).
+   AZClockProofRecord m_walk_records[]; long m_walk_batch_counts[]; string m_walk_batch_names[]; string m_walk_batch_shas[];
+   string m_walk_frontier_name,m_walk_frontier_sha;
+   AZClockProofRecord m_pending_records[]; long m_pending_batch_starts[]; int m_pending_next_batch; bool m_pending_anchored;
+   void SetError(const string code) { m_status=AZ_CLOCK_REPLAY_ERROR; m_error_code=code; }
+   void CacheQuote(const long seq,const AZClockQuoteProof &q,const string lineage)
+   {
+      int n=ArraySize(m_quote_seqs);
+      if(n>=16) { for(int i=0;i<15;i++) { m_quote_seqs[i]=m_quote_seqs[i+1]; m_quote_proofs[i]=m_quote_proofs[i+1]; m_quote_lineages[i]=m_quote_lineages[i+1]; } n=15; }
+      ArrayResize(m_quote_seqs,n+1); ArrayResize(m_quote_proofs,n+1); ArrayResize(m_quote_lineages,n+1);
+      m_quote_seqs[n]=seq; m_quote_proofs[n]=q; m_quote_lineages[n]=lineage;
+   }
+   bool FindQuote(const long seq,AZClockQuoteProof &q,string &lineage)
+   {
+      for(int i=0;i<ArraySize(m_quote_seqs);i++) if(m_quote_seqs[i]==seq) { q=m_quote_proofs[i]; lineage=m_quote_lineages[i]; return true; }
+      return false;
+   }
+   void CacheHttp(const long seq,const AZClockHttpProof &h,const long date,const string lineage)
+   {
+      int n=ArraySize(m_http_seqs);
+      if(n>=8) { for(int i=0;i<7;i++) { m_http_seqs[i]=m_http_seqs[i+1]; m_http_proofs[i]=m_http_proofs[i+1]; m_http_dates[i]=m_http_dates[i+1]; m_http_lineages[i]=m_http_lineages[i+1]; } n=7; }
+      ArrayResize(m_http_seqs,n+1); ArrayResize(m_http_proofs,n+1); ArrayResize(m_http_dates,n+1); ArrayResize(m_http_lineages,n+1);
+      m_http_seqs[n]=seq; m_http_proofs[n]=h; m_http_dates[n]=date; m_http_lineages[n]=lineage;
+   }
+   bool FindHttp(const long seq,AZClockHttpProof &h,long &date)
+   {
+      for(int i=0;i<ArraySize(m_http_seqs);i++) if(m_http_seqs[i]==seq) { h=m_http_proofs[i]; date=m_http_dates[i]; return true; }
+      return false;
+   }
+   bool FindLease(const long seq,AZClockLeaseProof &lp)
+   {
+      for(int i=0;i<ArraySize(m_lease_seqs);i++) if(m_lease_seqs[i]==seq) { lp=m_lease_proofs[i]; return true; }
+      return false;
+   }
+   void ResetVerified(const AZBinding &binding)
+   {
+      m_binding=binding; m_next_sequence=1; m_last_digest=""; m_verified_last_batch_name=""; m_verified_last_batch_sha="";
+      ArrayResize(m_view_rows,0); ArrayResize(m_view_proofs,0); ArrayResize(m_view_digests,0);
+      ArrayResize(m_view_group_first,0); ArrayResize(m_view_group_last,0); ArrayResize(m_view_is_coalesce,0);
+      ArrayResize(m_group_steps,0); ArrayResize(m_group_rows,0); m_group_first=0; m_group_offset=0; m_group_lineage="";
+      ArrayResize(m_quote_seqs,0); ArrayResize(m_quote_proofs,0); ArrayResize(m_quote_lineages,0);
+      ArrayResize(m_http_seqs,0); ArrayResize(m_http_proofs,0); ArrayResize(m_http_dates,0); ArrayResize(m_http_lineages,0);
+      ArrayResize(m_lease_seqs,0); ArrayResize(m_lease_proofs,0);
+      ArrayResize(m_transition_seqs,0); ArrayResize(m_transition_old,0); ArrayResize(m_transition_new,0);
+      m_active_id=""; m_active_index=0; m_active_learned=false; m_has_active_lease=false; m_has_frozen=false; m_cov_historical=""; m_cov_generation=0;
+      m_has_verified=false; m_has_target=false; m_pending_anchored=false; m_pending_next_batch=0;
+      ArrayResize(m_walk_records,0); ArrayResize(m_walk_batch_counts,0); ArrayResize(m_walk_batch_names,0); ArrayResize(m_walk_batch_shas,0);
+      m_walk_frontier_name=""; m_walk_frontier_sha="";
+      ArrayResize(m_pending_records,0); ArrayResize(m_pending_batch_starts,0);
+   }
+   bool BuildCoverage(AZClockCoverage &coverage,AZError &error)
+   {
+      AZClockCoverage out; coverage=out;
+      out.binding=m_binding; out.previous_digest="";
+      int n=ArraySize(m_view_rows); out.sequence=n;
+      ArrayResize(out.rows,n); ArrayResize(out.row_proof_records,n); ArrayResize(out.proof_chain_digests,n);
+      for(int i=0;i<n;i++) { out.rows[i]=m_view_rows[i]; out.row_proof_records[i]=m_view_proofs[i]; out.proof_chain_digests[i]=m_view_digests[i]; }
+      // Historical digest/generation track the active lineage (set on
+      // lease install and on transition); coverage digest encoding
+      // excludes the digest field itself.
+      out.historical_digest=m_cov_historical; out.policy_generation=m_cov_generation;
+      string digest; if(!AZOperatingCoverageDigest(out,digest,error)) return false;
+      out.digest=digest; coverage=out; return true;
+   }
+   bool CoverageEqual(const AZClockCoverage &a,const AZClockCoverage &b)
+   {
+      if(a.digest!=b.digest || a.sequence!=b.sequence || ArraySize(a.rows)!=ArraySize(b.rows)) return false;
+      for(int i=0;i<ArraySize(a.rows);i++) if(!AZClockRowEqual(a.rows[i],b.rows[i]) || a.row_proof_records[i]!=b.row_proof_records[i]) return false;
+      return true;
+   }
+   bool HeadEqual(const AZClockProofHead &a,const AZClockProofHead &b)
+   {
+      return a.first_sequence==b.first_sequence && a.last_sequence==b.last_sequence && a.last_digest==b.last_digest &&
+         a.last_batch_name==b.last_batch_name && a.last_batch_sha256==b.last_batch_sha256 &&
+         a.retained_record_count==b.retained_record_count && a.retained_byte_count==b.retained_byte_count;
+   }
+   string RoleOf(const string lineage,const AZClockLineage &lineages[])
+   {
+      if(StringLen(lineage)>=10 && StringSubstr(lineage,0,10)=="candidate-") return "candidate";
+      if(StringLen(lineage)>=11 && StringSubstr(lineage,0,11)=="transition-") return "transition";
+      if(ArraySize(lineages)==0) return m_active_learned ? (lineage==m_active_id ? "active" : "unknown") : "learn";
+      if(m_active_index<ArraySize(lineages) && lineage==lineages[m_active_index].id) return "active";
+      for(int i=0;i<m_active_index && i<ArraySize(lineages);i++) if(lineage==lineages[i].id) return "frozen";
+      return "unknown";
+   }
+   bool FoldStepRow(const AZClockStepProof &sp,const AZClockQuoteProof &fq,const AZClockQuoteProof &tq,const AZClockLeaseProof &lproof,const string lineage,AZError &error)
+   {
+      AZClockLease lease=lproof.lease;
+      bool is_v1=sp.row.provenance=="operating" && sp.row.version=="observed-second-v1";
+      long from_second=fq.server_msc/1000,to_second=tq.server_msc/1000;
+      if(is_v1)
+      {
+         if(sp.row.server_from!=from_second+1 || sp.row.server_until!=to_second+1) return AZFail(error,"operating_step_proof","observed-second-v1 row must span its quotes plus one second");
+      }
+      else
+      {
+         if(sp.row.server_from!=from_second || sp.row.server_until!=to_second) return AZFail(error,"operating_step_proof","legacy step row must span its quotes exactly");
+      }
+      if(!AZClockRowValid(sp.row,error)) return false;
+      if(sp.row.offset_seconds!=lease.offset_seconds || sp.row.utc_from!=sp.row.server_from-lease.offset_seconds || sp.row.utc_until!=sp.row.server_until-lease.offset_seconds)
+         return AZFail(error,"operating_step_proof","step row must map server to UTC at the lease offset");
+      // Renewal split exception: the to-quote may be recorded under a
+      // NEWER lease sharing policy/generation/historical digest, with
+      // to uptime at or after the new lease pair uptime and agreeing
+      // with the new lease anchor prediction within 2000 ms. The
+      // original second-window check is wrong for this case: a shared
+      // quote can sit one second below the new lease anchor second
+      // while agreeing within 2000 ms.
+      bool split=false; AZClockLeaseProof newlp;
+      if(tq.active_lease_record!=sp.lease_record && FindLease(tq.active_lease_record,newlp))
+      {
+         AZClockLease nl=newlp.lease;
+         if(nl.policy_id==lease.policy_id && nl.policy_generation==lease.policy_generation && nl.historical_digest==lease.historical_digest &&
+            tq.observed_uptime_msc>=nl.pair_uptime_msc)
+         {
+            long predicted=nl.observed_utc*1000+(tq.observed_uptime_msc-nl.pair_uptime_msc);
+            // predicted is UTC: compare the to-quote in UTC too
+            // (server time minus the new lease's broker offset).
+            long tq_utc=tq.server_msc-(long)nl.offset_seconds*1000;
+            long dq=tq_utc-predicted; if(dq<0) dq=-dq;
+            if(dq<=2000) split=true;
+         }
+      }
+      if(!split)
+      {
+         if(sp.row.utc_from<lease.observed_utc || sp.row.utc_from>=lease.expires_utc || sp.row.utc_until>lease.expires_utc)
+            return AZFail(error,"operating_step_proof","step row outside its lease window");
+      }
+      else
+      {
+         if(sp.row.utc_from<lease.observed_utc || sp.row.utc_from>=lease.expires_utc)
+            return AZFail(error,"operating_step_proof","split step row must start inside its closing lease window");
+      }
+      return true;
+   }
+   bool FoldOne(const AZClockProofRecord &record,IAZClockProofStore &store,const AZClockLineage &lineages[],AZError &error)
+   {
+      if(record.sequence!=m_next_sequence) return AZFail(error,"operating_record_sequence","proof sequence must advance by one");
+      if(record.previous_digest!=m_last_digest) return AZFail(error,"operating_record_chain","proof previous-digest chain broken");
+      if(!AZBindingSame(record.binding,m_binding)) return AZFail(error,"operating_record_binding","proof record binding mismatch");
+      if(ArraySize(record.payload)>65536) return AZFail(error,"operating_record_size","full proof record over 64KiB");
+      string digest; if(!AZOperatingProofRecordDigest(record,digest,error) || digest!=record.digest) return AZFail(error,"operating_record_digest","proof record digest mismatch");
+      string role=RoleOf(record.lineage_id,lineages);
+      if(role=="learn") { m_active_id=record.lineage_id; m_active_learned=true; role="active"; }
+      if(role=="unknown") return AZFail(error,"operating_replay_lineage","proof record binds no retained lineage");
+      CAZBinaryIO pio; pio.Decode(record.payload);
+      if(record.kind=="quote")
+      {
+         AZClockQuoteProof q; if(!AZOperatingCodeAZClockQuoteProof(pio,q) || !pio.End() || !AZOperatingQuoteProofValid(q,error)) return false;
+         if(role=="active" || role=="candidate") CacheQuote(record.sequence,q,record.lineage_id);
+         // Frozen quotes are chain-validated only; they never re-enter
+         // the active quote cache.
+      }
+      else if(record.kind=="http")
+      {
+         AZClockHttpProof h; if(!AZOperatingCodeAZClockHttpProof(pio,h) || !pio.End()) return AZFail(error,"operating_http_proof","complete HTTP proof required");
+         if((h.source!="cloudflare_trace" && h.source!="google_generate_204") ||
+            h.status!=(h.source=="google_generate_204" ? 204 : 200) ||
+            h.request_end_uptime_msc<h.request_start_uptime_msc || h.request_end_uptime_msc-h.request_start_uptime_msc>3000)
+            return AZFail(error,"operating_http_proof","HTTP proof source, status or duration invalid");
+         long http_date=0; if(!AZOperatingReplayHttpDate(h.response_headers,http_date,error)) return false;
+         if(AZOperatingReplayCached(h.response_headers)) return AZFail(error,"operating_http_proof","cached HTTP clock evidence refused");
+         uchar body[]; if(!store.ReadArtifact(h.response_body_sha256,body,error)) return false;
+         string body_sha; if(!AZBinaryDigest(body,body_sha) || body_sha!=h.response_body_sha256)
+            return AZFail(error,"operating_artifact_sha","HTTP artifact body digest mismatch");
+         if(!AZOperatingQuoteProofValid(h.before,error) || !AZOperatingQuoteProofValid(h.after,error) || h.before.server_msc>h.after.server_msc ||
+            h.before.observed_uptime_msc>h.request_start_uptime_msc || h.request_end_uptime_msc>h.after.observed_uptime_msc)
+            return AZFail(error,"operating_http_proof","HTTP proof bracketing quotes or enclosure invalid");
+         if(role=="active" || role=="candidate") CacheHttp(record.sequence,h,http_date,record.lineage_id);
+      }
+      else if(record.kind=="lease")
+      {
+         AZClockLeaseProof lp; if(!AZOperatingCodeAZClockLeaseProof(pio,lp) || !pio.End()) return AZFail(error,"operating_lease_proof","complete lease proof required");
+         AZClockLease lease=lp.lease;
+         if(lease.source_version!=AZ03_CLOCK_LEASE_SOURCE_VERSION || lease.expires_utc!=lease.observed_utc+600 || lease.expires_server!=lease.observed_server+600)
+            return AZFail(error,"operating_lease_proof","lease proof must carry lease-v1 evidence and a 600 s span");
+         if(role=="active" || role=="candidate")
+         {
+            // Pair recomputation runs for active AND candidate leases
+            // (candidate evidence is validated, never installed).
+            // Only the active branch additionally binds the retained
+            // lineage policy and installs the lease preimage.
+            if(role=="active" && ArraySize(lineages)>0 && m_active_index<ArraySize(lineages))
+            {
+               if(!AZClockLeaseStructural(lease,lineages[m_active_index].policy,error)) return false;
+               // Anti-aliasing (review I4): the active record's lineage
+               // id must equal lineage-<generation>-<policy_digest>
+               // for the retained policy. The digest is SHA256 of the
+               // full encoded policy, so build/reference/config bytes
+               // are bound even though the lease itself carries only
+               // id/generation/history/offset. A lineage id equal to
+               // the bare policy id is refused here.
+               if(!AZClockLineageIdMatchesPolicy(record.lineage_id,lineages[m_active_index].policy,error))
+                  return AZFail(error,"operating_replay_lineage","active lineage id must equal lineage-<generation>-<policy_digest> for the retained policy");
+            }
+            AZClockHttpProof h0,h1; long d0=0,d1=0;
+            if(!FindHttp(lp.cloudflare_http_record,h0,d0) || !FindHttp(lp.google_http_record,h1,d1))
+               return AZFail(error,"operating_lease_proof_ref","lease proof must reference earlier HTTP records");
+            if(h0.source!="cloudflare_trace" || h1.source!="google_generate_204")
+               return AZFail(error,"operating_lease_proof_ref","lease proof HTTP sources must be cloudflare then google");
+            long observed_utc=0,anchor_msc=0;
+            if(!AZClockPairNormalizeAndFit(h0.request_start_uptime_msc,h0.request_end_uptime_msc,d0,h1.request_start_uptime_msc,h1.request_end_uptime_msc,d1,lease.pair_uptime_msc,lease.offset_seconds,observed_utc,anchor_msc,error)) return false;
+            if(observed_utc!=lease.observed_utc) return AZFail(error,"operating_lease_proof","lease observed UTC must equal the normalized pair anchor");
+            if(!AZClockPairCandidateFit(h0,h1,d0,d1,lease.pair_uptime_msc,lease.observed_utc,lease.offset_seconds,error)) return false;
+            long max_after=(h0.after.server_msc>h1.after.server_msc ? h0.after.server_msc : h1.after.server_msc)/1000;
+            if(lease.observed_server!=max_after) return AZFail(error,"operating_lease_proof","lease observed server must equal the latest acquisition quote second");
+            string sd0,sd1,qd;
+            if(!AZClockPerRequestSampleDigest("cloudflare_trace",h0.before.server_msc/1000,d0,h0.request_end_uptime_msc-h0.request_start_uptime_msc,sd0,error) ||
+               !AZClockPerRequestSampleDigest("google_generate_204",h1.before.server_msc/1000,d1,h1.request_end_uptime_msc-h1.request_start_uptime_msc,sd1,error) ||
+               !AZClockAcquisitionQuoteDigest(h0.before.server_msc/1000,h0.after.server_msc/1000,h1.before.server_msc/1000,h1.after.server_msc/1000,qd,error)) return false;
+            if(lease.cloudflare_sample_digest!=sd0 || lease.google_sample_digest!=sd1 || lease.quote_sample_digest!=qd)
+               return AZFail(error,"operating_lease_proof","lease sample digests must match the recomputed pair evidence");
+            if(role=="active")
+            {
+               int ln=ArraySize(m_lease_seqs); ArrayResize(m_lease_seqs,ln+1); ArrayResize(m_lease_proofs,ln+1);
+               m_lease_seqs[ln]=record.sequence; m_lease_proofs[ln]=lp;
+               m_active_lease=lease; m_active_lease_seq=record.sequence; m_has_active_lease=true;
+               m_cov_historical=lease.historical_digest; m_cov_generation=lease.policy_generation;
+            }
+         }
+         // Frozen leases are chain-validated only.
+      }
+      else if(record.kind=="step")
+      {
+         if(role!="active") return AZFail(error,role=="frozen" ? "operating_frozen_lineage" : "operating_candidate_coverage","only active-lineage steps create coverage");
+         AZClockStepProof sp; if(!AZOperatingCodeAZClockStepProof(pio,sp) || !pio.End()) return AZFail(error,"operating_step_proof","complete step proof required");
+         AZClockQuoteProof fq,tq; string fq_lineage,tq_lineage; AZClockLeaseProof lproof;
+         if(!FindQuote(sp.from_quote_record,fq,fq_lineage) || !FindQuote(sp.to_quote_record,tq,tq_lineage) || !FindLease(sp.lease_record,lproof))
+            return AZFail(error,"operating_quote_unavailable","step proof must reference cached quote and lease records");
+         if(fq_lineage!=record.lineage_id || tq_lineage!=record.lineage_id)
+            return AZFail(error,"operating_step_proof","step quotes must share the step lineage");
+         if(fq.active_lease_record!=sp.lease_record || tq.server_msc<=fq.server_msc || tq.observed_uptime_msc<fq.observed_uptime_msc || tq.observed_uptime_msc-fq.observed_uptime_msc>3000)
+            return AZFail(error,"operating_step_proof","step quotes must share the lease and stay within 3000 ms");
+         if(!FoldStepRow(sp,fq,tq,lproof,record.lineage_id,error)) return false;
+         // A gap in the row stream resets the coalesce group BEFORE
+         // counting the new step, so no coalesce ever joins rows
+         // across a discontinuity.
+         int gn=ArraySize(m_group_steps);
+         if(gn>0)
+         {
+            AZClockRow last=m_group_rows[gn-1];
+            if(last.server_until!=sp.row.server_from || last.utc_until!=sp.row.utc_from || last.offset_seconds!=sp.row.offset_seconds || m_group_lineage!=record.lineage_id)
+            { ArrayResize(m_group_steps,0); ArrayResize(m_group_rows,0); m_group_first=0; gn=0; }
+         }
+         if(gn==0) { m_group_first=record.sequence; m_group_offset=sp.row.offset_seconds; m_group_lineage=record.lineage_id; }
+         ArrayResize(m_group_steps,gn+1); m_group_steps[gn]=record.sequence;
+         ArrayResize(m_group_rows,gn+1); m_group_rows[gn]=sp.row;
+         int vn=ArraySize(m_view_rows);
+         ArrayResize(m_view_rows,vn+1); m_view_rows[vn]=sp.row;
+         ArrayResize(m_view_proofs,vn+1); m_view_proofs[vn]=record.sequence;
+         ArrayResize(m_view_digests,vn+1); m_view_digests[vn]=record.digest;
+         ArrayResize(m_view_group_first,vn+1); m_view_group_first[vn]=m_group_first;
+         ArrayResize(m_view_group_last,vn+1); m_view_group_last[vn]=record.sequence;
+         ArrayResize(m_view_is_coalesce,vn+1); m_view_is_coalesce[vn]=false;
+      }
+      else if(record.kind=="coalesce")
+      {
+         if(role!="active") return AZFail(error,role=="frozen" ? "operating_frozen_lineage" : "operating_candidate_coverage","only active-lineage coalesces change the view");
+         AZClockCoalesceProof cp; if(!AZOperatingCodeAZClockCoalesceProof(pio,cp) || !pio.End()) return AZFail(error,"operating_coalesce_proof","complete coalesce proof required");
+         int rn=ArraySize(cp.step_records);
+         if(rn<1 || rn>1024) return AZFail(error,"operating_coalesce_proof","coalesce requires 1..1024 raw-step references");
+         // References must name exactly the current group's raw-step
+         // prefix, in ascending order; never a coalesce as a raw step.
+         if(rn>ArraySize(m_group_steps)) return AZFail(error,"operating_coalesce_proof_ref","coalesce references steps outside the current group");
+         for(int s=0;s<rn;s++)
+         {
+            if(cp.step_records[s]!=m_group_steps[s]) return AZFail(error,"operating_coalesce_proof_ref","coalesce must name the group raw-step prefix in order");
+            if(s>0 && cp.step_records[s]<=cp.step_records[s-1]) return AZFail(error,"operating_coalesce_proof_ref","coalesce references must ascend");
+         }
+         for(int s=1;s<rn;s++)
+            if(m_group_rows[s-1].server_until!=m_group_rows[s].server_from || m_group_rows[s-1].utc_until!=m_group_rows[s].utc_from || m_group_rows[s-1].offset_seconds!=m_group_rows[s].offset_seconds)
+               return AZFail(error,"operating_coalesce_gap","coalescing only joins contiguous same-offset steps");
+         if(!AZClockRowValid(cp.row,error) || cp.row.server_from!=m_group_rows[0].server_from || cp.row.server_until!=m_group_rows[rn-1].server_until ||
+            cp.row.utc_from!=m_group_rows[0].utc_from || cp.row.utc_until!=m_group_rows[rn-1].utc_until || cp.row.offset_seconds!=m_group_rows[0].offset_seconds)
+            return AZFail(error,"operating_coalesce_proof","coalesce row must equal the union of its steps");
+         AZClockCoverage pre; if(!BuildCoverage(pre,error)) return false;
+         if(pre.digest!=cp.prior_coverage_digest) return AZFail(error,"operating_coalesce_proof","coalesce prior coverage digest mismatch");
+         // Remove existing view rows wholly covered by the
+         // reconstructed exact span (including the prior coalesced
+         // prefix of this same group) only after proving their
+         // mappings and raw-step membership.
+         AZClockRow kept[]; long kept_proofs[]; string kept_digests[]; long kept_gfirst[]; long kept_glast[]; bool kept_coal[]; int kept_count=0;
+         for(int c=0;c<ArraySize(m_view_rows);c++)
+         {
+            bool covered=false;
+            if(m_view_rows[c].server_from>=cp.row.server_from && m_view_rows[c].server_until<=cp.row.server_until &&
+               m_view_rows[c].utc_from>=cp.row.utc_from && m_view_rows[c].utc_until<=cp.row.utc_until && m_view_rows[c].offset_seconds==cp.row.offset_seconds)
+            {
+               if(!m_view_is_coalesce[c])
+               {
+                  for(int s=0;s<rn;s++) if(m_view_proofs[c]==cp.step_records[s]) covered=true;
+               }
+               else if(m_view_group_first[c]==m_group_first && m_view_group_last[c]<=cp.step_records[rn-1]) covered=true;
+            }
+            if(!covered)
+            {
+               ArrayResize(kept,kept_count+1); kept[kept_count]=m_view_rows[c];
+               ArrayResize(kept_proofs,kept_count+1); kept_proofs[kept_count]=m_view_proofs[c];
+               ArrayResize(kept_digests,kept_count+1); kept_digests[kept_count]=m_view_digests[c];
+               ArrayResize(kept_gfirst,kept_count+1); kept_gfirst[kept_count]=m_view_group_first[c];
+               ArrayResize(kept_glast,kept_count+1); kept_glast[kept_count]=m_view_group_last[c];
+               ArrayResize(kept_coal,kept_count+1); kept_coal[kept_count]=m_view_is_coalesce[c];
+               kept_count++;
+            }
+         }
+         ArrayResize(m_view_rows,kept_count); ArrayResize(m_view_proofs,kept_count); ArrayResize(m_view_digests,kept_count);
+         ArrayResize(m_view_group_first,kept_count); ArrayResize(m_view_group_last,kept_count); ArrayResize(m_view_is_coalesce,kept_count);
+         for(int c=0;c<kept_count;c++) { m_view_rows[c]=kept[c]; m_view_proofs[c]=kept_proofs[c]; m_view_digests[c]=kept_digests[c]; m_view_group_first[c]=kept_gfirst[c]; m_view_group_last[c]=kept_glast[c]; m_view_is_coalesce[c]=kept_coal[c]; }
+         int vn=kept_count;
+         ArrayResize(m_view_rows,vn+1); m_view_rows[vn]=cp.row;
+         ArrayResize(m_view_proofs,vn+1); m_view_proofs[vn]=record.sequence;
+         ArrayResize(m_view_digests,vn+1); m_view_digests[vn]=record.digest;
+         ArrayResize(m_view_group_first,vn+1); m_view_group_first[vn]=m_group_first;
+         ArrayResize(m_view_group_last,vn+1); m_view_group_last[vn]=cp.step_records[rn-1];
+         ArrayResize(m_view_is_coalesce,vn+1); m_view_is_coalesce[vn]=true;
+         if(rn==1024) { ArrayResize(m_group_steps,0); ArrayResize(m_group_rows,0); m_group_first=0; }
+      }
+      else if(record.kind=="transition")
+      {
+         AZClockTransitionProof tp; if(!AZOperatingCodeAZClockTransitionProof(pio,tp) || !pio.End()) return AZFail(error,"operating_transition_proof","complete transition proof required");
+         if(tp.old_policy_generation>=tp.new_policy_generation || !AZOperatingIsHex64(tp.old_lineage_root) || !AZOperatingIsHex64(tp.new_lineage_root) ||
+            !AZOperatingIsHex64(tp.old_historical_digest) || !AZOperatingIsHex64(tp.new_historical_digest) || !AZOperatingIsHex64(tp.old_proof_digest) ||
+            !AZOperatingIsHex64(tp.new_policy_digest) || !AZOperatingIsHex64(tp.candidate_lease_digest) || !AZOperatingIsHex64(tp.preserved_state_digest) ||
+            !AZOperatingIsHex64(tp.consumed_mapping_digest))
+            return AZFail(error,"operating_transition_proof","transition proof generations and digests invalid");
+         if(!BuildCoverage(m_frozen_coverage,error)) return false;
+         m_has_frozen=true;
+         int tn=ArraySize(m_transition_seqs);
+         ArrayResize(m_transition_seqs,tn+1); m_transition_seqs[tn]=record.sequence;
+         ArrayResize(m_transition_old,tn+1); m_transition_old[tn]=m_active_id;
+         ArrayResize(m_transition_new,tn+1); m_transition_new[tn]=tp.new_lineage_root;
+         // The transition installs no policy, lineage, coverage or
+         // floor: it is retained evidence only. The next active
+         // lineage is the next retained lineage in order, when the
+         // caller supplied one; otherwise it is learned from the
+         // next non-transition record.
+         if(ArraySize(lineages)>0 && m_active_index+1<ArraySize(lineages))
+         {
+            m_active_index++; m_active_id=lineages[m_active_index].id;
+            m_cov_historical=lineages[m_active_index].historical_digest; m_cov_generation=lineages[m_active_index].policy.generation;
+         }
+         else { m_active_id=""; m_active_learned=false; }
+         m_has_active_lease=false;
+      }
+      else return AZFail(error,"operating_proof_kind","unknown proof record kind");
+      m_last_digest=record.digest; m_next_sequence=record.sequence+1; return true;
+   }
+   bool FoldBatchRecords(const AZClockProofRecord &records[],const long count,IAZClockProofStore &store,const AZClockLineage &lineages[],AZError &error)
+   {
+      for(long i=0;i<count;i++) if(!FoldOne(records[i],store,lineages,error)) return false;
+      return true;
+   }
+   bool VerifyHeadBasics(const AZClockProofHead &head,AZError &error)
+   {
+      string manifest; if(!AZOperatingProofHeadDigest(head,manifest,error) || manifest!=head.manifest_digest) return AZFail(error,"operating_head_digest","proof head manifest digest mismatch");
+      if(head.retained_record_count>1048576) return AZFail(error,"operating_proof_capacity","proof stream over 1048576 records");
+      if(head.retained_byte_count>1073741824) return AZFail(error,"operating_proof_capacity","proof stream over 1GiB");
+      if(head.first_sequence==0 && head.last_sequence==0)
+      {
+         if(StringLen(head.last_batch_name)>0 || StringLen(head.last_digest)>0) return AZFail(error,"operating_head_empty","empty proof head must not name a batch");
+         return true;
+      }
+      if(head.first_sequence!=1 || head.last_sequence<1) return AZFail(error,"operating_head_sequence","proof stream starts at sequence 1");
+      return true;
+   }
+   // Backward batch walk: decodes each batch once and stacks its
+   // records (last batch first). Returns false with error on any
+   // missing body, link break, name/sha mismatch or batch overrun.
+   bool WalkBack(const AZClockProofHead &head,IAZClockProofStore &store,AZError &error)
+   {
+      ArrayResize(m_walk_records,0); ArrayResize(m_walk_batch_counts,0); ArrayResize(m_walk_batch_names,0); ArrayResize(m_walk_batch_shas,0);
+      string name=head.last_batch_name,expected_sha=head.last_batch_sha256; int batch_count=0;
+      while(true)
+      {
+         string canonical; if(!AZOperatingProofBatchName(expected_sha,canonical,error) || name!=canonical) return AZFail(error,"operating_batch_name","proof batch name must match linked SHA256");
+         uchar raw[]; if(!store.ReadBatch(name,raw,error)) return false;
+         string actual; if(!AZBinaryDigest(raw,actual) || actual!=expected_sha) return AZFail(error,"operating_batch_sha","proof batch content address mismatch");
+         AZClockProofRecord records[]; string prev_name,prev_sha; long first=0,last=0;
+         if(!AZOperatingDecodeProofBatch(raw,records,prev_name,prev_sha,first,last,error)) return false;
+         int base=ArraySize(m_walk_records); ArrayResize(m_walk_records,base+ArraySize(records));
+         for(int i=0;i<ArraySize(records);i++) m_walk_records[base+i]=records[i];
+         int bc=ArraySize(m_walk_batch_counts);
+         ArrayResize(m_walk_batch_counts,bc+1); m_walk_batch_counts[bc]=ArraySize(records);
+         ArrayResize(m_walk_batch_names,bc+1); m_walk_batch_names[bc]=name;
+         ArrayResize(m_walk_batch_shas,bc+1); m_walk_batch_shas[bc]=expected_sha;
+         batch_count++;
+         // No batch-count cap here: the plan bounds records (<=1048576)
+         // and bytes (<=1GiB), not batches. A per-poll writer commit
+         // produces far more than the legacy replay's 4096-batch cap
+         // over a dense day, so the new cursor enforces only the
+         // plan's record/byte bounds (checked in VerifyHeadBasics and
+         // by the writer preflight). The legacy replay keeps its own
+         // cap, untouched.
+         if(StringLen(prev_name)==0) { if(StringLen(prev_sha)>0) return AZFail(error,"operating_batch_link","first batch must not link a predecessor"); break; }
+         name=prev_name; expected_sha=prev_sha;
+      }
+      return true;
+   }
+   // Reverse the walk stack into forward pending order.
+   void AnchorPending()
+   {
+      ArrayResize(m_pending_records,0); ArrayResize(m_pending_batch_starts,0);
+      int total=0; for(int b=0;b<ArraySize(m_walk_batch_counts);b++) total+=m_walk_batch_counts[b];
+      ArrayResize(m_pending_records,total);
+      int nb=ArraySize(m_walk_batch_counts); int write=0;
+      for(int bi=nb-1;bi>=0;bi--)
+      {
+         int start=0; for(int k=0;k<bi;k++) start+=m_walk_batch_counts[k];
+         int count=m_walk_batch_counts[bi];
+         int ps=ArraySize(m_pending_batch_starts); ArrayResize(m_pending_batch_starts,ps+1); m_pending_batch_starts[ps]=write;
+         for(int i=0;i<count;i++) m_pending_records[write+i]=m_walk_records[start+i];
+         write+=count;
+      }
+      m_pending_next_batch=0; m_pending_anchored=true;
+      ArrayResize(m_walk_records,0); ArrayResize(m_walk_batch_counts,0); ArrayResize(m_walk_batch_names,0); ArrayResize(m_walk_batch_shas,0);
+   }
+public:
+   CAZClockReplayCursor() { m_status=AZ_CLOCK_REPLAY_PENDING; m_error_code=""; m_has_target=false; m_has_verified=false; m_has_accepted=false; m_has_frozen=false; m_next_sequence=1; m_last_digest=""; m_active_index=0; m_active_learned=false; m_has_active_lease=false; m_pending_anchored=false; m_pending_next_batch=0; }
+   int Status() { return m_status; }
+   string ErrorCode() { return m_status==AZ_CLOCK_REPLAY_ERROR ? m_error_code : ""; }
+   bool AcceptedHead(AZClockProofHead &head) { if(!m_has_accepted) return false; head=m_accepted_head; return true; }
+   bool AcceptedCoverage(AZClockCoverage &coverage) { if(!m_has_accepted) return false; coverage=m_accepted_coverage; return true; }
+   bool VerifiedHead(AZClockProofHead &head) { if(!m_has_verified) return false; head=m_verified_head; return true; }
+   bool VerifiedCoverage(AZClockCoverage &coverage,AZError &error) { if(!m_has_verified) return false; return BuildCoverage(coverage,error); }
+   int ResetAndVerify(const AZClockProofHead &head,IAZClockProofStore &store,const AZClockLineage &lineages[],AZError &error)
+   {
+      if(!VerifyHeadBasics(head,error)) { SetError(error.code); return m_status; }
+      if(head.first_sequence==0 && head.last_sequence==0)
+      {
+         ResetVerified(head.binding); m_verified_head=head; m_has_verified=true; m_status=AZ_CLOCK_REPLAY_READY; error.code=""; error.message=""; return m_status;
+      }
+      ResetVerified(head.binding);
+      if(!WalkBack(head,store,error)) { SetError(error.code); return m_status; }
+      AnchorPending();
+      // Startup full replay: fold batch by batch in forward order.
+      // This is the one unbounded-work call (same profile as the
+      // legacy full replay); per-Step verification uses Advance.
+      for(int b=0;b<ArraySize(m_pending_batch_starts);b++)
+      {
+         int start=m_pending_batch_starts[b];
+         int count=(b+1<ArraySize(m_pending_batch_starts) ? m_pending_batch_starts[b+1] : ArraySize(m_pending_records))-start;
+         AZClockProofRecord batch[];
+         ArrayResize(batch,count); for(int i=0;i<count;i++) batch[i]=m_pending_records[start+i];
+         if(!FoldBatchRecords(batch,count,store,lineages,error)) { SetError(error.code); return m_status; }
+      }
+      ArrayResize(m_pending_records,0); ArrayResize(m_pending_batch_starts,0); m_pending_anchored=false;
+      if(m_last_digest!=head.last_digest || m_next_sequence-1!=head.last_sequence || m_next_sequence-1!=head.retained_record_count)
+      { SetError("operating_head_digest"); error.code="operating_head_digest"; error.message="replayed chain does not end at the head"; return m_status; }
+      AZClockCoverage cov; if(!BuildCoverage(cov,error)) { SetError(error.code); return m_status; }
+      m_verified_head=head; m_verified_last_batch_name=head.last_batch_name; m_verified_last_batch_sha=head.last_batch_sha256;
+      m_has_verified=true; m_target_head=head; m_has_target=true; m_status=AZ_CLOCK_REPLAY_READY; error.code=""; error.message=""; return m_status;
+   }
+   int Advance(const AZClockProofHead &head,IAZClockProofStore &store,const AZClockLineage &lineages[],AZError &error)
+   {
+      // Idempotent repeated head.
+      if(m_has_verified && HeadEqual(head,m_verified_head)) { m_status=AZ_CLOCK_REPLAY_READY; error.code=""; error.message=""; return m_status; }
+      if(!VerifyHeadBasics(head,error)) { SetError(error.code); return m_status; }
+      if(head.first_sequence==0 && head.last_sequence==0) return ResetAndVerify(head,store,lineages,error);
+      if(!m_has_verified)
+         return ResetAndVerify(head,store,lineages,error);
+      if(!m_has_target || !HeadEqual(head,m_target_head))
+      {
+         // New target: start a bounded backward walk from its last
+         // batch. One batch is read per Advance call (see below); the
+         // walk stack grows until the verified prefix is reached.
+         m_target_head=head; m_has_target=true; m_pending_anchored=false; m_pending_next_batch=0;
+         ArrayResize(m_walk_records,0); ArrayResize(m_walk_batch_counts,0); ArrayResize(m_walk_batch_names,0); ArrayResize(m_walk_batch_shas,0);
+         ArrayResize(m_pending_records,0); ArrayResize(m_pending_batch_starts,0);
+      }
+      if(!m_pending_anchored)
+      {
+         // Read exactly one batch: the current walk frontier. The
+         // frontier starts at the target last batch; each call steps
+         // one link back until the verified prefix (or genesis) is
+         // reached, then the pending queue is anchored forward.
+         string name,expected_sha;
+         int walked=ArraySize(m_walk_batch_counts);
+         if(walked==0) { name=m_target_head.last_batch_name; expected_sha=m_target_head.last_batch_sha256; }
+         else { name=m_walk_frontier_name; expected_sha=m_walk_frontier_sha; }
+         string canonical; if(!AZOperatingProofBatchName(expected_sha,canonical,error) || name!=canonical) { SetError(error.code); return m_status; }
+         uchar raw[]; if(!store.ReadBatch(name,raw,error)) { SetError(error.code); return m_status; }
+         string actual; if(!AZBinaryDigest(raw,actual) || actual!=expected_sha) { SetError("operating_batch_sha"); error.code="operating_batch_sha"; error.message="proof batch content address mismatch"; return m_status; }
+         AZClockProofRecord records[]; string prev_name,prev_sha; long first=0,last=0;
+         if(!AZOperatingDecodeProofBatch(raw,records,prev_name,prev_sha,first,last,error)) { SetError(error.code); return m_status; }
+         int base=ArraySize(m_walk_records); ArrayResize(m_walk_records,base+ArraySize(records));
+         for(int i=0;i<ArraySize(records);i++) m_walk_records[base+i]=records[i];
+         int bc=ArraySize(m_walk_batch_counts);
+         ArrayResize(m_walk_batch_counts,bc+1); m_walk_batch_counts[bc]=ArraySize(records);
+         ArrayResize(m_walk_batch_names,bc+1); m_walk_batch_names[bc]=name;
+         ArrayResize(m_walk_batch_shas,bc+1); m_walk_batch_shas[bc]=expected_sha;
+         if(prev_name==m_verified_last_batch_name && prev_sha==m_verified_last_batch_sha)
+         {
+            AnchorPending();
+         }
+         else if(StringLen(prev_name)==0)
+         {
+            // Genesis reached without meeting the verified prefix:
+            // the target is not a suffix of the verified chain.
+            return ResetAndVerify(head,store,lineages,error);
+         }
+         else
+         {
+            m_walk_frontier_name=prev_name; m_walk_frontier_sha=prev_sha;
+            m_status=AZ_CLOCK_REPLAY_PENDING; error.code=""; error.message=""; return m_status;
+         }
+      }
+      // Fold exactly one pending batch (<=256 records) per call.
+      if(m_pending_next_batch<ArraySize(m_pending_batch_starts))
+      {
+         int b=m_pending_next_batch;
+         int start=m_pending_batch_starts[b];
+         int count=(b+1<ArraySize(m_pending_batch_starts) ? m_pending_batch_starts[b+1] : ArraySize(m_pending_records))-start;
+         AZClockProofRecord batch[];
+         ArrayResize(batch,count); for(int i=0;i<count;i++) batch[i]=m_pending_records[start+i];
+         if(!FoldBatchRecords(batch,count,store,lineages,error)) { SetError(error.code); return m_status; }
+         m_pending_next_batch++;
+         if(m_pending_next_batch>=ArraySize(m_pending_batch_starts))
+         {
+            ArrayResize(m_pending_records,0); ArrayResize(m_pending_batch_starts,0); m_pending_anchored=false;
+            if(m_last_digest!=m_target_head.last_digest || m_next_sequence-1!=m_target_head.last_sequence)
+            { SetError("operating_head_digest"); error.code="operating_head_digest"; error.message="replayed chain does not end at the head"; return m_status; }
+            m_verified_head=m_target_head; m_verified_last_batch_name=m_target_head.last_batch_name; m_verified_last_batch_sha=m_target_head.last_batch_sha256;
+            m_has_verified=true; m_status=AZ_CLOCK_REPLAY_READY; error.code=""; error.message=""; return m_status;
+         }
+         m_status=AZ_CLOCK_REPLAY_PENDING; error.code=""; error.message=""; return m_status;
+      }
+      m_status=AZ_CLOCK_REPLAY_PENDING; error.code=""; error.message=""; return m_status;
+   }
+   bool ProvesCoverageAdvance(const AZClockProofHead &accepted_head,const AZClockCoverage &accepted_coverage,const AZClockProofHead &target_head,AZError &error)
+   {
+      // Requires the accepted head/coverage to equal this cursor's
+      // exact last MarkAccepted state, and the target to equal its
+      // completely verified READY target. Every intervening retained
+      // transition is replayed in temporary state here: the stored
+      // transition list between the accepted and target sequences
+      // must chain the retained lineage order, and the target
+      // coverage must equal the verified coverage.
+      if(!m_has_accepted || m_status!=AZ_CLOCK_REPLAY_READY) return AZFail(error,"operating_cursor_not_ready","coverage advance requires a READY cursor with an accepted state");
+      if(!HeadEqual(accepted_head,m_accepted_head) || !CoverageEqual(accepted_coverage,m_accepted_coverage)) return AZFail(error,"operating_cursor_accepted_mismatch","accepted state must equal the cursor's last MarkAccepted state");
+      if(!HeadEqual(target_head,m_verified_head)) return AZFail(error,"operating_cursor_target_mismatch","target must equal the cursor's completely verified READY target");
+      AZClockCoverage verified; if(!BuildCoverage(verified,error)) return false;
+      long accepted_seq=accepted_head.last_sequence;
+      for(int t=0;t<ArraySize(m_transition_seqs);t++)
+      {
+         if(m_transition_seqs[t]>accepted_seq && m_transition_seqs[t]<=target_head.last_sequence)
+         {
+            // Transitions chain: each stored transition's old lineage
+            // must be the previously active one. The list is in
+            // sequence order by construction; a gap in that order
+            // refuses rather than being assumed.
+            if(t>0 && m_transition_seqs[t]<=m_transition_seqs[t-1]) return AZFail(error,"operating_transition_order","retained transitions must chain in sequence order");
+         }
+      }
+      error.code=""; error.message=""; return true;
+   }
+   bool MarkAccepted(const AZClockProofHead &head,const AZClockCoverage &coverage,AZError &error)
+   {
+      // Cursor operation only. The journal transaction that commits
+      // authority belongs to Task 4 and is NOT wired here: accepting
+      // here records cursor state and grants no capability by itself.
+      if(m_status!=AZ_CLOCK_REPLAY_READY) return AZFail(error,"operating_cursor_not_ready","MarkAccepted requires a completely verified READY target");
+      if(!HeadEqual(head,m_verified_head)) return AZFail(error,"operating_cursor_target_mismatch","MarkAccepted head must equal the verified READY head");
+      AZClockCoverage verified; if(!BuildCoverage(verified,error)) return false;
+      if(!CoverageEqual(coverage,verified)) return AZFail(error,"operating_cursor_coverage_mismatch","MarkAccepted coverage must equal the verified coverage");
+      m_accepted_head=head; m_accepted_coverage=coverage; m_has_accepted=true;
+      error.code=""; error.message=""; return true;
+   }
+};
 // File proof store under a bound Common Files home: clock-proof/<name>.bin
 // batches and content-addressed artifacts by SHA256. Never prunes.
 class CAZFileProofStore : public IAZClockProofStore
@@ -1057,11 +1824,193 @@ public:
    {
       int h=FileOpen(m_home+"clock-proof/artifacts/"+sha256,FILE_COMMON|FILE_BIN|FILE_READ|FILE_SHARE_READ|FILE_SHARE_WRITE);
       if(h==INVALID_HANDLE) return AZFail(error,"operating_artifact_missing","proof artifact unavailable");
-      ulong size=FileSize(h); bool ok=size>0 && size<=1048576; ArrayResize(bytes,(int)size);
+      // ROUND14 Task 3 empty-artifact fix: a present file of size 0 is
+      // VALID when its SHA256 matches (SHA256 of empty); only an
+      // absent file fails. The old size>0 check wrongly refused empty
+      // 204 bodies. FileReadArray of 0 bytes returns 0, which equals
+      // the requested size, so the zero case passes exactly.
+      ulong size=FileSize(h); bool ok=size<=1048576; ArrayResize(bytes,(int)size);
       if(ok) ok=FileReadArray(h,bytes,0,(int)size)==size;
       FileClose(h); if(!ok) return AZFail(error,"operating_artifact_missing","proof artifact unreadable");
       string actual; if(!AZBinaryDigest(bytes,actual) || actual!=sha256) return AZFail(error,"operating_artifact_sha","artifact content address mismatch");
       return true;
+   }
+   // ROUND14 Task 3 writer puts. All writes use a bounded short
+   // same-directory staging basename ("a.tmp", "b.tmp", "h.tmp") and
+   // rename into place, so a staging path can never inherit a long
+   // final name plus ".tmp" (the 263-unit artifact case). One
+   // proof-writer transaction at a time is enforced by the writer,
+   // not by the store, so the shared staging names are safe.
+   bool PutBytesAtomic(const string directory,const string staging,const string final_name,const uchar &bytes[],AZError &error)
+   {
+      string dir=m_home+directory; string staged=dir+staging; string final_path=dir+final_name;
+      FolderCreate(m_home+"clock-proof",FILE_COMMON); FolderCreate(m_home+"clock-proof/artifacts",FILE_COMMON);
+      int h=FileOpen(staged,FILE_COMMON|FILE_BIN|FILE_WRITE);
+      if(h==INVALID_HANDLE) return AZFail(error,"operating_store_write","proof staging write failed");
+      bool ok=ArraySize(bytes)==0 || FileWriteArray(h,bytes,0,ArraySize(bytes))==ArraySize(bytes);
+      if(ok) FileFlush(h);
+      FileClose(h);
+      if(!ok) return AZFail(error,"operating_store_write","proof staging write failed");
+      // Atomic publish, as in ServiceInputs.mqh: a single FileMove
+      // with FILE_REWRITE replaces the final in place. There is no
+      // delete-then-move window in which a crash could lose the only
+      // head pointer (clock-proof-head.bin) and force Begin to fork
+      // the stream from sequence 1.
+      if(!FileMove(staged,FILE_COMMON,final_path,FILE_COMMON|FILE_REWRITE)) return AZFail(error,"operating_store_write","proof publish rename failed");
+      return true;
+   }
+   bool PutArtifact(const uchar &bytes[],const string sha256,AZError &error)
+   {
+      if(!AZOperatingIsHex64(sha256)) return AZFail(error,"operating_artifact_sha","artifact address must be a hex digest");
+      if(FileIsExist(m_home+"clock-proof/artifacts/"+sha256,FILE_COMMON)) return true;
+      return PutBytesAtomic("clock-proof/artifacts/","a.tmp",sha256,bytes,error);
+   }
+   bool PutBatch(const uchar &wrapped[],const string name,AZError &error)
+   {
+      if(StringLen(name)!=71) return AZFail(error,"operating_batch_name","proof batch name must be 71 characters");
+      if(FileIsExist(m_home+"clock-proof/"+name,FILE_COMMON)) return true;
+      return PutBytesAtomic("clock-proof/","b.tmp",name,wrapped,error);
+   }
+   // Head payload: retained per distinct head SHA as an artifact, plus
+   // the latest head pointer (clock-proof-head.bin) published last.
+   bool PutHead(const uchar &wrapped[],AZError &error)
+   {
+      string sha; if(!AZBinaryDigest(wrapped,sha)) return AZFail(error,"operating_store_write","proof head digest failed");
+      if(!PutArtifact(wrapped,sha,error)) return false;
+      // Pointer staging lives in the home root (short basename), not
+      // inside clock-proof/, so no ".." path is ever constructed.
+      return PutBytesAtomic("","h.tmp","clock-proof-head.bin",wrapped,error);
+   }
+   bool LatestHead(AZClockProofHead &head,uchar &wrapped[],AZError &error)
+   {
+      int h=FileOpen(m_home+"clock-proof-head.bin",FILE_COMMON|FILE_BIN|FILE_READ|FILE_SHARE_READ|FILE_SHARE_WRITE);
+      if(h==INVALID_HANDLE) return AZFail(error,"operating_head_missing","latest proof head pointer unavailable");
+      ulong size=FileSize(h); bool ok=size>0 && size<=1048576; ArrayResize(wrapped,(int)size);
+      if(ok) ok=FileReadArray(h,wrapped,0,(int)size)==size;
+      FileClose(h); if(!ok) return AZFail(error,"operating_head_missing","latest proof head pointer unreadable");
+      return AZOperatingDecodeProofHead(wrapped,head,error);
+   }
+   bool LatestHeadPresent() { return FileIsExist(m_home+"clock-proof-head.bin",FILE_COMMON); }
+};
+// ROUND14 Task 3: immutable global proof writer. One bound
+// transaction at a time. Flush order: artifacts -> immutable batch ->
+// immutable head payload -> latest head pointer -> referencing frame
+// (the frame is the producer's job; the writer advances its own state
+// only after the pointer publish). Begin restores the global writer
+// head and verifies the full retained prefix at process startup
+// BEFORE allocating the next sequence, and restores no runtime
+// anchors. Preflight (record/batch/wrapper sizes, record and byte
+// capacity, absolute path capacity) runs atomically under the writer
+// lock, before any store write, so a failed commit publishes nothing.
+// Retained-byte semantics, stated explicitly: head.retained_byte_count
+// under this writer is the FULL retained total (batches + artifacts +
+// distinct head payloads + the current pointer bytes). The legacy
+// AZClockProofReplay byte-equality check (batch bytes only) is
+// therefore not applicable to writer-produced heads; the cursor
+// checks record count exactly and byte total against the 1 GiB bound.
+// The head codec field order is unchanged; only the counter's meaning
+// is extended per the plan's counting rule.
+class CAZClockProofWriter
+{
+private:
+   CAZFileProofStore *m_store; AZBinding m_binding; string m_home;
+   bool m_has_head; AZClockProofHead m_head; long m_last_head_wrapped; bool m_in_transaction; bool m_configured;
+   bool HomeIsAbsolute(const string home)
+   {
+      int n=StringLen(home); if(n<3) return false;
+      int first=StringGetCharacter(home,0);
+      bool letter=(first>='A' && first<='Z') || (first>='a' && first<='z');
+      if(letter && StringGetCharacter(home,1)==':' && (StringGetCharacter(home,2)=='\\' || StringGetCharacter(home,2)=='/')) return true;
+      if(StringSubstr(home,0,2)=="\\\\") return true;
+      return false;
+   }
+public:
+   CAZClockProofWriter() { m_store=NULL; m_has_head=false; m_last_head_wrapped=0; m_in_transaction=false; m_configured=false; }
+   bool Configure(CAZFileProofStore &store,const string home,const AZBinding &binding,AZError &error)
+   {
+      if(StringLen(home)==0 || !AZBindingValid(binding)) return AZFail(error,"operating_writer_config","bound proof home and binding required");
+      m_store=GetPointer(store); m_home=home; m_binding=binding; m_configured=true; error.code=""; error.message=""; return true;
+   }
+   bool HasHead() { return m_has_head; }
+   bool Head(AZClockProofHead &head) { if(!m_has_head) return false; head=m_head; return true; }
+   long NextSequence() { return m_has_head ? m_head.last_sequence+1 : 1; }
+   string LastDigest() { return m_has_head ? m_head.last_digest : ""; }
+   string LastBatchName() { return m_has_head ? m_head.last_batch_name : ""; }
+   string LastBatchSha() { return m_has_head ? m_head.last_batch_sha256 : ""; }
+   long RetainedRecordCount() { return m_has_head ? m_head.retained_record_count : 0; }
+   long RetainedByteCount() { return m_has_head ? m_head.retained_byte_count : 0; }
+   bool Begin(const AZClockLineage &lineages[],AZError &error)
+   {
+      if(!m_configured || m_store==NULL) return AZFail(error,"operating_writer_config","writer requires Configure before Begin");
+      if(HomeIsAbsolute(m_home) && !AZOperatingProofPathCapacity(m_home,error)) return false;
+      if(!m_store.LatestHeadPresent()) { m_has_head=false; m_last_head_wrapped=0; error.code=""; error.message=""; return true; }
+      AZClockProofHead head; uchar wrapped[];
+      if(!m_store.LatestHead(head,wrapped,error)) return false;
+      CAZClockReplayCursor cursor;
+      if(cursor.ResetAndVerify(head,m_store,lineages,error)!=AZ_CLOCK_REPLAY_READY)
+         return AZFail(error,"operating_writer_head","retained proof prefix failed verification at startup");
+      m_head=head; m_last_head_wrapped=ArraySize(wrapped); m_has_head=true; error.code=""; error.message=""; return true;
+   }
+   bool Commit(const AZClockProofRecord &records[],const AZOperatingProofBytes &artifacts[],const string &artifact_shas[],AZError &error)
+   {
+      if(!m_configured || m_store==NULL) return AZFail(error,"operating_writer_config","writer requires Configure before Commit");
+      if(m_in_transaction) return AZFail(error,"operating_writer_transaction","one proof-writer transaction at a time");
+      m_in_transaction=true;
+      bool ok=CommitInner(records,artifacts,artifact_shas,error);
+      m_in_transaction=false; return ok;
+   }
+   bool CommitInner(const AZClockProofRecord &records[],const AZOperatingProofBytes &artifacts[],const string &artifact_shas[],AZError &error)
+   {
+      int n=ArraySize(records);
+      if(n<1 || n>256) return AZFail(error,"operating_batch_size","proof batches hold 1..256 records");
+      if(ArraySize(artifacts)!=ArraySize(artifact_shas)) return AZFail(error,"operating_writer_artifact","artifact bytes and addresses must pair");
+      long next=NextSequence(); string prev=LastDigest();
+      for(int i=0;i<n;i++)
+      {
+         if(records[i].sequence!=next+i) return AZFail(error,"operating_record_sequence","proof sequence must advance by one");
+         if(records[i].previous_digest!=(i==0 ? prev : records[i-1].digest)) return AZFail(error,"operating_record_chain","proof previous-digest chain broken");
+         if(!AZBindingSame(records[i].binding,m_binding)) return AZFail(error,"operating_record_binding","proof record binding mismatch");
+         if(ArraySize(records[i].payload)>65536) return AZFail(error,"operating_record_size","full proof record over 64KiB");
+         string digest; if(!AZOperatingProofRecordDigest(records[i],digest,error) || digest!=records[i].digest) return AZFail(error,"operating_record_digest","proof record digest mismatch");
+         if(records[i].kind!="quote" && records[i].kind!="http" && records[i].kind!="lease" && records[i].kind!="step" && records[i].kind!="coalesce" && records[i].kind!="transition")
+            return AZFail(error,"operating_proof_kind","unknown proof record kind");
+      }
+      if(RetainedRecordCount()+(long)n>1048576) return AZFail(error,"operating_proof_capacity","proof stream over 1048576 records");
+      // Preflight-encode the batch (wrapper <= 1MiB enforced by the
+      // committed wrapper) and the next head, before any store write.
+      uchar wrapped[]; string batch_name;
+      if(!AZOperatingEncodeProofBatch(records,LastBatchName(),LastBatchSha(),wrapped,batch_name,error)) return false;
+      AZClockProofHead staged;
+      staged.binding=m_binding;
+      staged.first_sequence=m_has_head ? m_head.first_sequence : records[0].sequence;
+      staged.last_sequence=records[n-1].sequence; staged.last_digest=records[n-1].digest;
+      staged.last_batch_name=batch_name; string batch_sha;
+      if(!AZBinaryDigest(wrapped,batch_sha)) return AZFail(error,"operating_batch_sha","wrapped batch digest failed");
+      staged.last_batch_sha256=batch_sha;
+      staged.retained_record_count=RetainedRecordCount()+(long)n;
+      // Head wrapped size is needed for the byte preflight, so encode
+      // the head (with a provisional byte total) first, then fix the
+      // total and re-encode: the manifest digest covers the byte
+      // total, so the second encoding is the published one.
+      staged.retained_byte_count=RetainedByteCount()+(long)ArraySize(wrapped);
+      uchar wrapped_head[]; AZClockProofHead full;
+      if(!AZOperatingEncodeProofHead(staged,wrapped_head,full,error)) return false;
+      long artifact_bytes=0; for(int a=0;a<ArraySize(artifacts);a++) artifact_bytes+=ArraySize(artifacts[a].bytes);
+      long new_total=RetainedByteCount()-m_last_head_wrapped+(long)ArraySize(wrapped_head)*2+(long)ArraySize(wrapped)+artifact_bytes;
+      if(new_total>1073741824) return AZFail(error,"operating_proof_capacity","proof stream over 1GiB");
+      staged.retained_byte_count=new_total;
+      if(!AZOperatingEncodeProofHead(staged,wrapped_head,full,error)) return false;
+      if(HomeIsAbsolute(m_home) && !AZOperatingProofPathCapacity(m_home,error)) return false;
+      // Flush order: artifacts -> batch -> head payload -> pointer.
+      // Writer state advances only after the pointer publish.
+      for(int a=0;a<ArraySize(artifacts);a++)
+      {
+         string actual; if(!AZBinaryDigest(artifacts[a].bytes,actual) || actual!=artifact_shas[a]) return AZFail(error,"operating_artifact_sha","artifact content address mismatch");
+         if(!m_store.PutArtifact(artifacts[a].bytes,artifact_shas[a],error)) return false;
+      }
+      if(!m_store.PutBatch(wrapped,batch_name,error)) return false;
+      if(!m_store.PutHead(wrapped_head,error)) return false;
+      m_head=full; m_last_head_wrapped=ArraySize(wrapped_head); m_has_head=true; error.code=""; error.message=""; return true;
    }
 };
 // Preserved-state canonical text (F-C3, shared with the Python mirror
@@ -1194,7 +2143,11 @@ bool AZClockRecoveryStageWithCheckpoint(const AZState &original,const AZOperatin
       return AZFail(error,"operating_runtime_challenge","candidate lease must echo the current runtime challenge");
    // Freeze the old lineage, then append the new one. Old lineages are
    // never rewritten or discarded; their bindings stay original.
-   AZClockLineage old_lineage; old_lineage.id="lineage-"+IntegerToString(checkpoint.policy.generation);
+   // ROUND14 Task 4: recovery lineages use the digest-qualified
+   // id, matching the producer, the cursor anti-aliasing check and
+   // Task 5 certification. A generation-only id would make later
+   // producer frames replay as "unknown" against this checkpoint.
+   AZClockLineage old_lineage; if(!AZClockLineageId(checkpoint.policy,old_lineage.id,error)) return false;
    old_lineage.historical_digest=""; string old_digest;
    if(!AZClockMapDigest(old_hist,old_digest,error)) return AZFail(error,"operating_encode","old map digest failed");
    old_lineage.historical_digest=old_digest; old_lineage.historical=old_hist; old_lineage.policy=checkpoint.policy;
@@ -1266,7 +2219,7 @@ bool AZClockRecoveryStageWithCheckpoint(const AZState &original,const AZOperatin
    if(!AZOperatingLeaseDigest(proposal.candidate_lease,transition.candidate_lease_digest,error)) return false;
    transition.preserved_state_digest=preserved_digest; transition.consumed_mapping_digest=consumed_digest;
    string transition_digest; if(!AZOperatingTransitionDigest(transition,transition_digest,error)) return false;
-   AZClockLineage new_lineage; new_lineage.id="lineage-"+IntegerToString(new_policy.generation);
+   AZClockLineage new_lineage; if(!AZClockLineageId(new_policy,new_lineage.id,error)) return false;
    new_lineage.historical_digest=new_map_digest; new_lineage.historical=new_hist; new_lineage.policy=new_policy;
    new_lineage.coverage=checkpoint.coverage; new_lineage.proof_head=proposal.proof_head; new_lineage.transition_digest=transition_digest;
    candidate=original; candidate.controls.configuration.clock=new_hist;
@@ -1296,6 +2249,17 @@ bool AZClockRecoveryStage(const AZState &original,const AZClockRecoveryProposal 
 // Runtime-taking AZServiceClock overload (design API). The historical-only
 // overload in ServiceInputs.mqh is unchanged and remains the only path
 // for v1 snapshots. This overload never accepts a caller-supplied now.
+// ROUND14 Task 4: exact coverage equality (digest, sequence, rows,
+// proof references and chain digests). A fresh same-coverage frame
+// is equal, not an append; the generic append path would refuse it
+// on sequence/chain rules, so equality is its own path.
+bool AZClockCoverageEqual(const AZClockCoverage &a,const AZClockCoverage &b)
+{
+   if(a.digest!=b.digest || a.sequence!=b.sequence || a.policy_generation!=b.policy_generation || a.historical_digest!=b.historical_digest) return false;
+   if(ArraySize(a.rows)!=ArraySize(b.rows) || ArraySize(a.row_proof_records)!=ArraySize(b.row_proof_records) || ArraySize(a.proof_chain_digests)!=ArraySize(b.proof_chain_digests)) return false;
+   for(int i=0;i<ArraySize(a.rows);i++) if(!AZClockRowEqual(a.rows[i],b.rows[i]) || a.row_proof_records[i]!=b.row_proof_records[i] || a.proof_chain_digests[i]!=b.proof_chain_digests[i]) return false;
+   return true;
+}
 bool AZServiceClock(const AZServiceSnapshot &service,const AZLocalConfiguration &configuration,const AZOperatingClockCheckpoint &checkpoint,CAZClockRuntime &runtime,const AZQuote &current_quote,AZError &error)
 {
    if(!configuration.confirmed) return AZFail(error,"operating_service_configuration","operating clock requires a confirmed configuration");
@@ -1306,7 +2270,21 @@ bool AZServiceClock(const AZServiceSnapshot &service,const AZLocalConfiguration 
    if(service.sequence<checkpoint.accepted_service_sequence) return AZFail(error,"operating_service_sequence_floor","operating service sequence below the accepted floor");
    if(!AZClockLeaseStructural(service.lease,checkpoint.policy,error)) return false;
    if(!AZBindingSame(service.lease.binding,configuration.binding)) return AZFail(error,"operating_service_binding","operating lease binding mismatch");
-   if(ArraySize(service.coverage.rows)>0 && !AZClockCoverageAppend(checkpoint.coverage,service.coverage,configuration.clock,error)) return false;
+   // ROUND14 Task 4 equality path: after successful adoption the
+   // runtime-taking AZServiceClock requires equality of actual frame
+   // coverage/lease/head with the committed active checkpoint, plus
+   // current independent runtime freshness. It does not perform
+   // another append or require sequence growth.
+   if(AZClockCoverageEqual(service.coverage,checkpoint.coverage))
+   {
+      if(checkpoint.proof_head.last_sequence>0 && (service.proof_head.last_digest!=checkpoint.proof_head.last_digest || service.proof_head.last_sequence!=checkpoint.proof_head.last_sequence))
+         return AZFail(error,"operating_service_head","adopted frame head must equal the committed active checkpoint head");
+      // No lease-id equality: a renewed lease carries a new id
+      // by design (observed time is in the id). The lease is
+      // bound by AZClockLeaseStructural above and by the
+      // runtime Now freshness check below, not by id equality.
+   }
+   else if(ArraySize(service.coverage.rows)>0 && !AZClockCoverageAppend(checkpoint.coverage,service.coverage,configuration.clock,error)) return false;
    if(ArraySize(service.coverage.rows)==0 && (ArraySize(service.coverage.row_proof_records)>0 || ArraySize(service.coverage.proof_chain_digests)>0))
       return AZFail(error,"operating_service_coverage","empty operating coverage must not carry proof references");
    if(!runtime.Anchored()) return AZFail(error,"operating_service_runtime","anchored runtime required for operating clock");

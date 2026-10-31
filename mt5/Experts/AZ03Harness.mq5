@@ -148,6 +148,9 @@ void OnStart()
 #include "ObserveCases.mqh"
 #include "BrokerSessionsCases.mqh"
 #include "BrokerSessionsDriverCases.mqh"
+#include "ClockProvisioningCases.mqh"
+#include "ClockProducerCases.mqh"
+#include "ClockIntegrationCases.mqh"
 int OnInit()
 {
    const string binding = "AZ03-Test/" + AZ03_RUN_NONCE + "/";
@@ -215,6 +218,15 @@ int OnInit()
 #endif
 #ifdef AZ03_OBSERVE_SUITE
    extra_cases=","+AZObserveCases();
+#endif
+#ifdef AZ03_CLOCK_PROVISIONING_SUITE
+   extra_cases=","+AZClockProvisioningCases();
+#endif
+#ifdef AZ03_CLOCK_PRODUCER_SUITE
+   extra_cases=","+AZClockProducerCases();
+#endif
+#ifdef AZ03_CLOCK_INTEGRATION_SUITE
+   extra_cases=","+AZClockIntegrationCases();
 #endif
 #ifdef AZ03_EXECUTION_TESTER
    if(AZExecutionTesterInit()) return INIT_SUCCEEDED;

@@ -1100,16 +1100,37 @@ class ClockRuntime:
     The monotonic source is injected for tests; production uses the host
     uptime counter. A lower counter, a changed process marker, or a stale
     frame/quote invalidates the anchor; only Accept can install a new one.
+
+    ROUND14 Task 4 gap-preserving behaviour (mirrors the native fix):
+    Accept preserves the previous successful-check uptime for the SAME
+    pair -- a fresh frame from the old pair cannot clear an already
+    observed 3001 ms check gap; the gap stays uncovered until a fresh
+    pair is accepted. A fresh pair resets the check clock. A separate
+    max-uptime watermark keeps clock-jump detection working even when
+    the last successful check is older than the newest frame. When an
+    observation source is bound (bind_observation_source), Now
+    independently re-reads the bound quote and the stable process
+    marker from that source; a supplied quote that does not match the
+    fresh observation cannot supply authority.
     """
 
     def __init__(self, monotonic=None):
         self._monotonic = monotonic or (lambda: time.monotonic_ns() // 1000000)
         self._challenge = None
         self._anchor = None
+        self._source = None
 
     @property
     def anchored(self) -> bool:
         return self._anchor is not None
+
+    def bind_observation_source(self, source) -> None:
+        """Bind an IAZClockObservationSource mirror (quote(binding),
+        uptime_msc(), process_marker()). None clears the binding."""
+        self._source = source
+
+    def observation_source_bound(self) -> bool:
+        return self._source is not None
 
     def init(self, binding, owner_generation: int) -> dict:
         if type(owner_generation) is not int or owner_generation < 0:
@@ -1152,9 +1173,37 @@ class ClockRuntime:
                     or lease.get("consumer_instance") != frame["consumer_instance"]
                     or lease.get("challenge_nonce") != frame["challenge_nonce"]):
                 raise ValueError("operating_runtime_lease")
+        if self._source is not None:
+            try:
+                source_marker = self._source.process_marker()
+            except Exception as exc:
+                raise ValueError("operating_runtime_marker") from exc
+            if (source_marker.get("service_instance") != marker.get("service_instance")
+                    or source_marker.get("started_uptime_msc")
+                    != marker.get("started_uptime_msc")
+                    or not binding_matches(source_marker.get("binding", {}),
+                                           marker.get("binding", {}))):
+                raise ValueError("operating_runtime_marker")
+        previous = self._anchor
+        if previous is not None and now < previous["max_uptime_msc"]:
+            raise ValueError("operating_runtime_clock_jump")
+        if (previous is not None
+                and previous["pair_uptime_msc"] == pair
+                and previous["service_instance"] == frame["service_instance"]):
+            # Same pair: preserve the previous successful-check uptime
+            # and any observed gap. A fresh frame cannot revive it.
+            last_check = previous["last_check_uptime_msc"]
+            gap = previous["gap_observed"]
+            max_uptime = max(previous["max_uptime_msc"], now)
+        else:
+            last_check = now
+            gap = False
+            max_uptime = now
         self._anchor = {"service_instance": frame["service_instance"],
                         "pair_uptime_msc": pair, "produced_uptime_msc": produced,
-                        "last_check_uptime_msc": now}
+                        "last_check_uptime_msc": last_check,
+                        "max_uptime_msc": max_uptime, "gap_observed": gap,
+                        "marker": dict(marker)}
         return True
 
     def now(self, lease: dict, quote: dict, marker: dict) -> int:
@@ -1167,10 +1216,13 @@ class ClockRuntime:
                                        self._challenge["binding"])):
             self._anchor = None
             raise ValueError("operating_runtime_marker")
-        if now < self._anchor["last_check_uptime_msc"]:
+        if now < self._anchor["max_uptime_msc"]:
             self._anchor = None
             raise ValueError("operating_runtime_clock_jump")
+        if self._anchor["gap_observed"]:
+            raise ValueError("operating_runtime_stale_check")
         if now - self._anchor["last_check_uptime_msc"] > MAX_OBSERVATION_GAP_MSC:
+            self._anchor["gap_observed"] = True
             raise ValueError("operating_runtime_stale_check")
         if (now - self._anchor["produced_uptime_msc"] > MAX_OBSERVATION_GAP_MSC
                 or now - self._anchor["pair_uptime_msc"] >= LEASE_MAX_SECONDS * 1000):
@@ -1193,6 +1245,32 @@ class ClockRuntime:
                 or lease["challenge_nonce"] != self._challenge["nonce"]
                 or lease["pair_uptime_msc"] != self._anchor["pair_uptime_msc"]):
             raise ValueError("operating_runtime_lease")
+        if self._source is not None:
+            try:
+                fresh = self._source.quote(self._challenge["binding"])
+                source_marker = self._source.process_marker()
+            except Exception as exc:
+                raise ValueError("operating_quote_source_mismatch") from exc
+            if (source_marker.get("service_instance")
+                    != self._anchor["marker"].get("service_instance")
+                    or source_marker.get("started_uptime_msc")
+                    != self._anchor["marker"].get("started_uptime_msc")):
+                self._anchor = None
+                raise ValueError("operating_runtime_marker")
+            if (type(quote) is dict
+                    and (fresh.get("server_msc", fresh.get("server_epoch", 0) * 1000) // 1000
+                         != quote.get("server_epoch")
+                         or fresh.get("bid") != quote.get("bid")
+                         or fresh.get("ask") != quote.get("ask"))):
+                raise ValueError("operating_quote_source_mismatch")
+            if hasattr(self._source, "uptime_msc"):
+                try:
+                    source_now = self._source.uptime_msc()
+                except Exception:
+                    source_now = None
+                if source_now is not None and source_now < self._anchor["max_uptime_msc"]:
+                    self._anchor = None
+                    raise ValueError("operating_runtime_clock_jump")
         derived = lease["observed_utc"] * 1000 + (now - lease["pair_uptime_msc"])
         if derived < lease["observed_utc"] * 1000 or derived >= lease["expires_utc"] * 1000:
             raise ValueError("operating_lease_expired")
@@ -1205,6 +1283,7 @@ class ClockRuntime:
                 or not quote.get("bid", 0) > 0 or not quote.get("ask", 0) >= quote["bid"]):
             raise ValueError("operating_quote_stale")
         self._anchor["last_check_uptime_msc"] = now
+        self._anchor["max_uptime_msc"] = max(self._anchor["max_uptime_msc"], now)
         return derived
 
 
@@ -1359,6 +1438,425 @@ def decode_service_bin_v2(data: bytes) -> dict:
                      "proof_head": _dec_proof_head(reader)})
     reader.end()
     return snapshot
+
+
+# --- ROUND14 Task A / C1b: candidate/export/transition sidecar codecs ---
+# Codec shape ONLY. Nothing here reads a journal, stages or confirms a
+# policy, grants readiness, or resolves authority: an authority
+# descriptor is a lookup shape, and a candidate result is evidence-local
+# (clock_status "candidate", evidence-local sequence 1, zero coverage).
+# Matching a result against a live request/challenge, checking that an
+# authority descriptor still names the latest committed checkpoint, and
+# the Task 4 ceremony behavior are caller-context work, not codec work.
+# clock-policy-v1 payload bytes are exactly _enc_lease_policy of a
+# confirmed policy and are unchanged by this section.
+
+CANDIDATE_REQUEST_WRAPPER = "az03-clock-candidate-request-v1"
+CANDIDATE_RESULT_WRAPPER = "az03-clock-candidate-result-v1"
+POLICY_AUTHORITY_WRAPPER = "az03-clock-policy-authority-v1"
+CANDIDATE_ACTIONS = ("clock_lease_policy", "clock_recovery")
+
+
+def _enc_challenge(challenge: dict) -> bytes:
+    return (_enc_binding(challenge["binding"])
+            + _b_long(challenge["owner_generation"])
+            + _b_text(challenge["consumer_instance"])
+            + _b_text(challenge["nonce"])
+            + _b_long(challenge["issued_uptime_msc"]))
+
+
+def _dec_challenge(reader: _Reader) -> dict:
+    return {"binding": _dec_binding(reader),
+            "owner_generation": reader.long(),
+            "consumer_instance": reader.text(), "nonce": reader.text(),
+            "issued_uptime_msc": reader.long()}
+
+
+def _enc_recovery_proposal(proposal: dict) -> bytes:
+    return (_enc_clock_map(proposal["historical"])
+            + _enc_lease_policy(proposal["policy"])
+            + _enc_lease(proposal["candidate_lease"])
+            + _enc_proof_head(proposal["proof_head"]))
+
+
+def _dec_recovery_proposal(reader: _Reader) -> dict:
+    return {"historical": _dec_clock_map(reader),
+            "policy": _dec_lease_policy(reader),
+            "candidate_lease": _dec_lease(reader),
+            "proof_head": _dec_proof_head(reader)}
+
+
+def _validate_binding_shape(binding: dict) -> None:
+    if (type(binding) is not dict
+            or set(binding) != {"server", "login", "symbol", "magic"}
+            or any(type(v) is not str or not v for v in binding.values())):
+        raise ValueError("operating_binding")
+
+
+def _validate_clock_map_shape(clock_map: dict) -> None:
+    _require_fields(clock_map, ("envelope", "id", "server_from", "server_until",
+                                "offset_seconds", "verified", "evidence_id",
+                                "map_version", "rows", "ny_rows"), "map")
+    envelope = clock_map["envelope"]
+    _require_fields(envelope, ("version", "kind", "time_basis", "binding",
+                               "utc"), "map_envelope")
+    _validate_binding_shape(envelope["binding"])
+    for row in clock_map["rows"]:
+        _require_fields(row, ("server_from", "server_until", "utc_from",
+                              "utc_until", "offset_seconds", "provenance",
+                              "version"), "map_row")
+    for row in clock_map["ny_rows"]:
+        _require_fields(row, ("utc_from", "utc_until", "offset_seconds",
+                              "provenance", "version"), "map_ny_row")
+
+
+def _validate_challenge_shape(challenge: dict) -> None:
+    _require_fields(challenge, ("binding", "owner_generation",
+                                "consumer_instance", "nonce",
+                                "issued_uptime_msc"), "challenge")
+    _validate_binding_shape(challenge["binding"])
+    if (type(challenge["owner_generation"]) is not int
+            or challenge["owner_generation"] < 0
+            or not challenge["consumer_instance"]
+            or not challenge["nonce"]
+            or type(challenge["issued_uptime_msc"]) is not int
+            or challenge["issued_uptime_msc"] < 0):
+        raise ValueError("operating_challenge")
+
+
+def _validate_candidate_request(request: dict) -> None:
+    _require_fields(request, ("binding", "request_id", "action", "challenge",
+                              "staged_journal_sequence",
+                              "staged_owner_generation", "expires_uptime_msc",
+                              "staged_state_digest", "historical",
+                              "policy"), "candidate_request")
+    _validate_binding_shape(request["binding"])
+    if type(request["request_id"]) is not str or not request["request_id"]:
+        raise ValueError("operating_candidate_request_id")
+    if request["action"] not in CANDIDATE_ACTIONS:
+        raise ValueError("operating_candidate_action")
+    _validate_challenge_shape(request["challenge"])
+    if request["challenge"]["binding"] != request["binding"]:
+        raise ValueError("operating_candidate_binding")
+    if (type(request["staged_journal_sequence"]) is not int
+            or request["staged_journal_sequence"] < 0
+            or type(request["staged_owner_generation"]) is not int
+            or request["staged_owner_generation"] < 0
+            or request["staged_owner_generation"]
+            != request["challenge"]["owner_generation"]
+            or type(request["expires_uptime_msc"]) is not int
+            or request["expires_uptime_msc"] <= 0
+            or type(request["staged_state_digest"]) is not str
+            or not request["staged_state_digest"]):
+        raise ValueError("operating_candidate_stage")
+    # Expiry is Stage uptime + 60000 ms; the codec holds no Stage uptime,
+    # so exact Stage-lifetime verification stays Task 4. The codec only
+    # refuses a non-positive expiry here.
+    _validate_clock_map_shape(request["historical"])
+    if request["historical"]["envelope"]["binding"] != request["binding"]:
+        raise ValueError("operating_candidate_binding")
+    validate_lease_policy(request["policy"])
+    if request["policy"]["confirmed"] is not False:
+        raise ValueError("operating_candidate_unconfirmed")
+    if request["policy"]["binding"] != request["binding"]:
+        raise ValueError("operating_candidate_binding")
+    if request["policy"]["historical_digest"] != clock_map_digest(request["historical"]):
+        raise ValueError("operating_candidate_history")
+
+
+def _enc_service_snapshot_v2(snapshot: dict) -> bytes:
+    return (_enc_service_snapshot_fields(snapshot)
+            + _b_text(snapshot["service_instance"])
+            + _b_text(snapshot["consumer_instance"])
+            + _b_text(snapshot["challenge_nonce"])
+            + _b_long(snapshot["produced_uptime_msc"])
+            + _b_long(snapshot["pair_uptime_msc"])
+            + _enc_lease(snapshot["lease"])
+            + _enc_coverage(snapshot["coverage"])
+            + _enc_proof_head(snapshot["proof_head"]))
+
+
+def _dec_service_snapshot_v2(reader: _Reader) -> dict:
+    snapshot = _dec_service_snapshot_fields(reader)
+    snapshot.update({"service_instance": reader.text(),
+                     "consumer_instance": reader.text(),
+                     "challenge_nonce": reader.text(),
+                     "produced_uptime_msc": reader.long(),
+                     "pair_uptime_msc": reader.long(),
+                     "lease": _dec_lease(reader),
+                     "coverage": _dec_coverage(reader),
+                     "proof_head": _dec_proof_head(reader)})
+    return snapshot
+
+
+def _validate_candidate_result(result: dict) -> None:
+    _require_fields(result, ("binding", "request_id", "request_digest",
+                             "frame"), "candidate_result")
+    _validate_binding_shape(result["binding"])
+    if type(result["request_id"]) is not str or not result["request_id"]:
+        raise ValueError("operating_candidate_request_id")
+    if not _is_hex64(result["request_digest"]):
+        raise ValueError("operating_candidate_digest")
+    frame = result["frame"]
+    _require_fields(frame, ("binding", "id", "sequence", "produced_server",
+                            "expires_server", "clock_status",
+                            "calendar_status", "clock", "calendar",
+                            "clock_proof_id", "clock_source_id",
+                            "clock_source_version", "config_id",
+                            "config_version", "clock_observed_server",
+                            "clock_expires_server", "service_instance",
+                            "consumer_instance", "challenge_nonce",
+                            "produced_uptime_msc", "pair_uptime_msc", "lease",
+                            "coverage", "proof_head"), "candidate_frame")
+    if frame["binding"] != result["binding"]:
+        raise ValueError("operating_candidate_binding")
+    if frame["clock_status"] != "candidate":
+        raise ValueError("operating_candidate_status")
+    if frame["sequence"] != 1:
+        raise ValueError("operating_candidate_sequence")
+    coverage = frame["coverage"]
+    _require_fields(coverage, ("binding", "historical_digest",
+                               "previous_digest", "digest",
+                               "policy_generation", "sequence", "rows",
+                               "row_proof_records",
+                               "proof_chain_digests"), "candidate_coverage")
+    if (coverage["rows"] or coverage["row_proof_records"]
+            or coverage["proof_chain_digests"]):
+        raise ValueError("operating_candidate_coverage")
+    _validate_clock_map_shape(frame["clock"])
+    if frame["clock"]["envelope"]["binding"] != result["binding"]:
+        raise ValueError("operating_candidate_binding")
+    if (not frame["service_instance"] or not frame["consumer_instance"]
+            or not frame["challenge_nonce"]
+            or type(frame["pair_uptime_msc"]) is not int
+            or frame["pair_uptime_msc"] <= 0
+            or frame["produced_uptime_msc"] < frame["pair_uptime_msc"]):
+        raise ValueError("operating_candidate_frame")
+    _require_fields(frame["lease"], ("binding", "id", "policy_id",
+                                     "historical_digest", "source_id",
+                                     "source_version", "previous_digest",
+                                     "service_instance", "consumer_instance",
+                                     "challenge_nonce", "policy_generation",
+                                     "sequence", "observed_server",
+                                     "observed_utc", "expires_server",
+                                     "expires_utc", "pair_uptime_msc",
+                                     "offset_seconds",
+                                     "cloudflare_sample_digest",
+                                     "google_sample_digest",
+                                     "quote_sample_digest"), "candidate_lease")
+    _require_fields(frame["proof_head"], ("binding", "first_sequence",
+                                          "last_sequence", "last_digest",
+                                          "last_batch_name",
+                                          "last_batch_sha256",
+                                          "retained_record_count",
+                                          "retained_byte_count",
+                                          "manifest_digest"), "candidate_head")
+
+
+def _validate_policy_authority(authority: dict) -> None:
+    _require_fields(authority, ("binding", "authorization_sequence",
+                                "authorization_owner_generation",
+                                "authorization_record_digest",
+                                "policy_digest"), "policy_authority")
+    _validate_binding_shape(authority["binding"])
+    if (type(authority["authorization_sequence"]) is not int
+            or authority["authorization_sequence"] <= 0
+            or type(authority["authorization_owner_generation"]) is not int
+            or authority["authorization_owner_generation"] < 0
+            or not _is_hex64(authority["authorization_record_digest"])
+            or not _is_hex64(authority["policy_digest"])):
+        raise ValueError("operating_policy_authority")
+
+
+def _validate_transition_descriptor(descriptor: dict) -> None:
+    _require_fields(descriptor, ("binding", "request_digest",
+                                 "old_authorization_sequence",
+                                 "old_authorization_record_digest",
+                                 "proposal", "transition"),
+                    "transition_descriptor")
+    _validate_binding_shape(descriptor["binding"])
+    if not _is_hex64(descriptor["request_digest"]):
+        raise ValueError("operating_transition_digest")
+    if (type(descriptor["old_authorization_sequence"]) is not int
+            or descriptor["old_authorization_sequence"] <= 0
+            or not _is_hex64(descriptor["old_authorization_record_digest"])):
+        raise ValueError("operating_transition_authority")
+    proposal = descriptor["proposal"]
+    _require_fields(proposal, ("historical", "policy", "candidate_lease",
+                               "proof_head"), "recovery_proposal")
+    _validate_clock_map_shape(proposal["historical"])
+    if proposal["historical"]["envelope"]["binding"] != descriptor["binding"]:
+        raise ValueError("operating_transition_binding")
+    validate_lease_policy(proposal["policy"])
+    if proposal["policy"]["confirmed"] is not False:
+        raise ValueError("operating_transition_unconfirmed")
+    if proposal["policy"]["binding"] != descriptor["binding"]:
+        raise ValueError("operating_transition_binding")
+    if proposal["policy"]["historical_digest"] != clock_map_digest(proposal["historical"]):
+        raise ValueError("operating_transition_history")
+    if proposal["candidate_lease"]["binding"] != descriptor["binding"]:
+        raise ValueError("operating_transition_binding")
+    if proposal["proof_head"]["binding"] != descriptor["binding"]:
+        raise ValueError("operating_transition_binding")
+    transition = descriptor["transition"]
+    _require_fields(transition, ("binding", "old_lineage_root",
+                                 "new_lineage_root", "old_historical_digest",
+                                 "new_historical_digest",
+                                 "old_policy_generation",
+                                 "new_policy_generation",
+                                 "old_proof_sequence", "old_proof_digest",
+                                 "new_policy_digest",
+                                 "candidate_lease_digest",
+                                 "preserved_state_digest",
+                                 "consumed_mapping_digest"),
+                    "transition_proof")
+    if transition["binding"] != descriptor["binding"]:
+        raise ValueError("operating_transition_binding")
+    if (not transition["old_lineage_root"]
+            or not transition["new_lineage_root"]
+            or not _is_hex64(transition["old_historical_digest"])
+            or not _is_hex64(transition["old_proof_digest"])
+            or not _is_hex64(transition["preserved_state_digest"])
+            or not _is_hex64(transition["consumed_mapping_digest"])
+            or transition["new_historical_digest"]
+            != clock_map_digest(proposal["historical"])
+            or transition["new_policy_digest"]
+            != policy_digest(proposal["policy"])
+            or transition["candidate_lease_digest"]
+            != lease_digest(proposal["candidate_lease"])):
+        raise ValueError("operating_transition_proof")
+
+
+def encode_candidate_request(request: dict) -> bytes:
+    _validate_candidate_request(request)
+    return (_enc_binding(request["binding"])
+            + _b_text(request["request_id"]) + _b_text(request["action"])
+            + _enc_challenge(request["challenge"])
+            + _b_long(request["staged_journal_sequence"])
+            + _b_long(request["staged_owner_generation"])
+            + _b_long(request["expires_uptime_msc"])
+            + _b_text(request["staged_state_digest"])
+            + _enc_clock_map(request["historical"])
+            + _enc_lease_policy(request["policy"]))
+
+
+def decode_candidate_request(data: bytes) -> dict:
+    reader = _Reader(data)
+    request = {"binding": _dec_binding(reader), "request_id": reader.text(),
+               "action": reader.text(), "challenge": _dec_challenge(reader),
+               "staged_journal_sequence": reader.long(),
+               "staged_owner_generation": reader.long(),
+               "expires_uptime_msc": reader.long(),
+               "staged_state_digest": reader.text(),
+               "historical": _dec_clock_map(reader),
+               "policy": _dec_lease_policy(reader)}
+    reader.end()
+    _validate_candidate_request(request)
+    return request
+
+
+def candidate_request_digest(request: dict) -> str:
+    return hashlib.sha256(encode_candidate_request(request)).hexdigest()
+
+
+def encode_candidate_request_file(request: dict) -> bytes:
+    return _wrap_committed(CANDIDATE_REQUEST_WRAPPER,
+                           encode_candidate_request(request))
+
+
+def decode_candidate_request_file(data: bytes) -> dict:
+    return decode_candidate_request(
+        _unwrap_committed(data, CANDIDATE_REQUEST_WRAPPER))
+
+
+def encode_candidate_result(result: dict) -> bytes:
+    _validate_candidate_result(result)
+    return (_enc_binding(result["binding"])
+            + _b_text(result["request_id"])
+            + _b_text(result["request_digest"])
+            + _enc_service_snapshot_v2(result["frame"]))
+
+
+def decode_candidate_result(data: bytes) -> dict:
+    reader = _Reader(data)
+    result = {"binding": _dec_binding(reader), "request_id": reader.text(),
+              "request_digest": reader.text(),
+              "frame": _dec_service_snapshot_v2(reader)}
+    reader.end()
+    _validate_candidate_result(result)
+    return result
+
+
+def encode_candidate_result_file(result: dict) -> bytes:
+    return _wrap_committed(CANDIDATE_RESULT_WRAPPER,
+                           encode_candidate_result(result))
+
+
+def decode_candidate_result_file(data: bytes) -> dict:
+    return decode_candidate_result(
+        _unwrap_committed(data, CANDIDATE_RESULT_WRAPPER))
+
+
+def encode_policy_authority(authority: dict) -> bytes:
+    _validate_policy_authority(authority)
+    return (_enc_binding(authority["binding"])
+            + _b_long(authority["authorization_sequence"])
+            + _b_long(authority["authorization_owner_generation"])
+            + _b_text(authority["authorization_record_digest"])
+            + _b_text(authority["policy_digest"]))
+
+
+def decode_policy_authority(data: bytes) -> dict:
+    reader = _Reader(data)
+    authority = {"binding": _dec_binding(reader),
+                 "authorization_sequence": reader.long(),
+                 "authorization_owner_generation": reader.long(),
+                 "authorization_record_digest": reader.text(),
+                 "policy_digest": reader.text()}
+    reader.end()
+    _validate_policy_authority(authority)
+    return authority
+
+
+def encode_policy_authority_file(authority: dict) -> bytes:
+    return _wrap_committed(POLICY_AUTHORITY_WRAPPER,
+                           encode_policy_authority(authority))
+
+
+def decode_policy_authority_file(data: bytes) -> dict:
+    return decode_policy_authority(
+        _unwrap_committed(data, POLICY_AUTHORITY_WRAPPER))
+
+
+def encode_transition_descriptor(descriptor: dict) -> bytes:
+    _validate_transition_descriptor(descriptor)
+    return (_enc_binding(descriptor["binding"])
+            + _b_text(descriptor["request_digest"])
+            + _b_long(descriptor["old_authorization_sequence"])
+            + _b_text(descriptor["old_authorization_record_digest"])
+            + _enc_recovery_proposal(descriptor["proposal"])
+            + _enc_transition_proof(descriptor["transition"]))
+
+
+def decode_transition_descriptor(data: bytes) -> dict:
+    reader = _Reader(data)
+    descriptor = {"binding": _dec_binding(reader),
+                  "request_digest": reader.text(),
+                  "old_authorization_sequence": reader.long(),
+                  "old_authorization_record_digest": reader.text(),
+                  "proposal": _dec_recovery_proposal(reader),
+                  "transition": _dec_transition_proof(reader)}
+    reader.end()
+    _validate_transition_descriptor(descriptor)
+    return descriptor
+
+
+def transition_descriptor_digest(descriptor: dict) -> str:
+    return hashlib.sha256(encode_transition_descriptor(descriptor)).hexdigest()
+
+
+def transition_lineage_id(descriptor: dict) -> str:
+    return "transition-" + transition_descriptor_digest(descriptor)
 
 
 # --- I2 proof records, batches, heads and replay ---
@@ -2402,7 +2900,10 @@ def recovery_stage(original: dict, proposal: dict, store, *, runtime=None) -> di
             if hashlib.sha256(_enc_proof_head_fields(proof_head)).hexdigest() \
                     != proof_head["manifest_digest"]:
                 raise ValueError("operating_head_digest")
-    old_lineage = {"id": f"lineage-{old_policy['generation']}",
+    # ROUND14 Task 4: digest-qualified lineage ids, matching the
+    # native AZClockLineageId contract, the cursor and certification.
+    old_lineage = {"id": (f"lineage-{old_policy['generation']}-"
+                          f"{policy_digest(old_policy)}"),
                    "historical_digest": clock_map_digest(old_hist),
                    "historical": copy.deepcopy(old_hist),
                    "policy": copy.deepcopy(old_policy),
@@ -2488,7 +2989,8 @@ def recovery_stage(original: dict, proposal: dict, store, *, runtime=None) -> di
                   "preserved_state_digest": preserved_digest,
                   "consumed_mapping_digest": consumed_digest}
     transition_digest = hashlib.sha256(_enc_transition_proof(transition)).hexdigest()
-    new_lineage = {"id": f"lineage-{new_policy['generation']}",
+    new_lineage = {"id": (f"lineage-{new_policy['generation']}-"
+                          f"{policy_digest(new_policy)}"),
                    "historical_digest": new_map_digest,
                    "historical": copy.deepcopy(new_hist),
                    "policy": copy.deepcopy(new_policy),
@@ -2570,57 +3072,167 @@ def service_clock_operating(service: dict, configuration: dict, checkpoint: dict
     return runtime.now(lease, quote, marker)
 
 
-def certify_operating_coverage(coverage: dict, evidence: dict):
-    """Shared Task 2 Task C gate: can this evidence certify operating coverage?
+def validate_operating_coverage_shape(coverage: dict, evidence: dict) -> tuple[bool, list[str]]:
+    """ROUND14 Task 5 shape validation ONLY.
 
-    Operating coverage is certified only by lease-v1 evidence carrying a
-    proof head. Historical ``az03-clock-v1`` evidence -- however valid
-    its own clock proof -- never certifies operating coverage, and a
-    coverage row may not reference a proof record beyond the head.
-    Returns ``(accepted, reasons)``; pure, no I/O.
+    Complete typed shape: mandatory hex64 chain digests, exact array
+    lengths, strictly increasing proof references, well-formed rows,
+    and a well-formed lease-v1 proof head. Shape validity is NOT
+    qualified evidence and never certifies coverage on its own; only
+    :func:`certify_operating_coverage` with a bound store and retained
+    lineages does that. Returns ``(valid, reasons)``.
     """
     reasons = []
-    if not isinstance(coverage, dict) or not isinstance(coverage.get("rows"), list) \
-            or not coverage["rows"]:
+    if not isinstance(coverage, dict):
+        return False, ["operating coverage must be an object"]
+    binding = coverage.get("binding")
+    if not isinstance(binding, dict) or not all(
+            isinstance(binding.get(field), str) and binding[field]
+            for field in ("server", "login", "symbol", "magic")):
+        reasons.append("operating coverage binding must carry server/login/symbol/magic")
+    if not _is_hex64(coverage.get("historical_digest", "")):
+        reasons.append("operating coverage historical_digest must be 64 lowercase hex")
+    previous = coverage.get("previous_digest")
+    if previous not in ("", None) and not _is_hex64(previous):
+        reasons.append("operating coverage previous_digest must be empty or 64 lowercase hex")
+    if not _is_hex64(coverage.get("digest", "")):
+        reasons.append("operating coverage digest must be 64 lowercase hex")
+    if type(coverage.get("policy_generation")) is not int \
+            or coverage["policy_generation"] < 1:
+        reasons.append("operating coverage policy_generation must be a positive integer")
+    if type(coverage.get("sequence")) is not int or coverage["sequence"] < 0:
+        reasons.append("operating coverage sequence must be a nonnegative integer")
+    rows = coverage.get("rows")
+    refs = coverage.get("row_proof_records")
+    digests = coverage.get("proof_chain_digests")
+    if not isinstance(rows, list) or not rows:
         reasons.append("operating coverage requires at least one row")
+    if not isinstance(refs, list) or not isinstance(digests, list) \
+            or (isinstance(rows, list) and (len(refs) != len(rows)
+                                            or len(digests) != len(rows))):
+        # F-C4: "covering every row" is a length rule, not a
+        # per-reference bound. A coverage with fewer references than
+        # rows certifies nothing about its uncovered rows.
+        reasons.append("operating coverage requires one proof record and one chain digest per row")
+    if isinstance(rows, list):
+        for row in rows:
+            if not isinstance(row, dict) \
+                    or any(type(row.get(field)) is not int
+                           for field in ("server_from", "server_until",
+                                         "utc_from", "utc_until",
+                                         "offset_seconds")) \
+                    or row.get("server_from", 0) >= row.get("server_until", 0) \
+                    or row.get("utc_from", 0) >= row.get("utc_until", 0) \
+                    or row.get("offset_seconds") not in (7200, 10800) \
+                    or not row.get("provenance") or not row.get("version"):
+                reasons.append("operating coverage row is malformed")
+                break
+            if row["server_until"] - row["offset_seconds"] != row["utc_until"] \
+                    or row["server_from"] - row["offset_seconds"] != row["utc_from"]:
+                reasons.append("operating coverage row offset disagrees with its UTC span")
+                break
+    if isinstance(refs, list):
+        if any(type(ref) is not int or ref < 1 for ref in refs):
+            reasons.append("operating coverage proof references must be positive integers")
+        elif refs != sorted(refs) or len(set(refs)) != len(refs):
+            reasons.append("operating coverage proof references must be strictly increasing")
+    if isinstance(digests, list):
+        if any(not _is_hex64(digest) for digest in digests):
+            reasons.append("operating coverage chain digests must be 64 lowercase hex")
     if not isinstance(evidence, dict):
         reasons.append("operating coverage requires evidence")
+        return False, reasons
+    if evidence.get("source_version") != CLOCK_LEASE_SOURCE_VERSION:
+        reasons.append("operating coverage requires az03-clock-lease-v1 evidence")
+    head = evidence.get("proof_head")
+    if not isinstance(head, dict):
+        reasons.append("operating coverage requires a proof head")
     else:
-        if evidence.get("source_version") != CLOCK_LEASE_SOURCE_VERSION:
-            reasons.append("operating coverage requires az03-clock-lease-v1 evidence")
-        head = evidence.get("proof_head")
-        if not isinstance(head, dict):
-            reasons.append("operating coverage requires a proof head")
-        else:
-            last = head.get("last_sequence")
-            if type(last) is not int or last < 1:
-                reasons.append("proof head last_sequence must be a positive integer")
-            digest = head.get("last_digest")
-            if not isinstance(digest, str) or not _is_hex64(digest):
-                reasons.append("proof head last_digest must be 64 lowercase hex")
-            refs = coverage.get("row_proof_records") if isinstance(coverage, dict) else None
-            # F-C4: "covering every row" is a length rule, not a
-            # per-reference bound. A coverage with fewer references
-            # than rows certifies nothing about its uncovered rows, so
-            # it refuses here, matching native AZClockCoverageAppend.
-            rows = coverage.get("rows") if isinstance(coverage, dict) else None
-            if not isinstance(refs, list) or not isinstance(rows, list) \
-                    or len(refs) != len(rows):
-                reasons.append("operating coverage requires one proof record per row")
-            elif isinstance(refs, list):
-                for ref in refs:
-                    if type(ref) is not int or ref < 1 \
-                            or (type(last) is int and ref > last):
-                        reasons.append("coverage proof reference exceeds proof head")
-                        break
-            digests = coverage.get("proof_chain_digests") if isinstance(coverage, dict) else None
-            if isinstance(digests, list):
-                if not isinstance(rows, list) or len(digests) != len(rows):
-                    reasons.append("operating coverage requires one chain digest per row")
-                else:
-                    for digest in digests:
-                        if not isinstance(digest, str) or not digest \
-                                or (len(digest) == 64 and not _is_hex64(digest)):
-                            reasons.append("operating coverage chain digest is invalid")
-                            break
+        if type(head.get("last_sequence")) is not int or head["last_sequence"] < 1:
+            reasons.append("proof head last_sequence must be a positive integer")
+        if not _is_hex64(head.get("last_digest", "")):
+            reasons.append("proof head last_digest must be 64 lowercase hex")
+        if type(head.get("first_sequence")) is not int or head["first_sequence"] != 1:
+            reasons.append("proof head first_sequence must be 1 for a nonempty stream")
+        if not isinstance(head.get("last_batch_name"), str) \
+                or not head["last_batch_name"]:
+            reasons.append("proof head last_batch_name is required")
+        if not _is_hex64(head.get("last_batch_sha256", "")):
+            reasons.append("proof head last_batch_sha256 must be 64 lowercase hex")
+        if type(head.get("retained_record_count")) is not int \
+                or head["retained_record_count"] < head.get("last_sequence", 0):
+            reasons.append("proof head retained_record_count is inconsistent")
+        if type(head.get("retained_byte_count")) is not int \
+                or head["retained_byte_count"] <= 0:
+            reasons.append("proof head retained_byte_count must be positive")
+        if not _is_hex64(head.get("manifest_digest", "")):
+            reasons.append("proof head manifest_digest must be 64 lowercase hex")
+        if isinstance(refs, list) and type(head.get("last_sequence")) is int \
+                and any(ref > head["last_sequence"] for ref in refs):
+            reasons.append("coverage proof reference exceeds proof head")
+        if isinstance(binding, dict) and isinstance(head.get("binding"), dict) \
+                and head["binding"] != binding:
+            reasons.append("proof head binding must equal coverage binding")
     return (not reasons, reasons)
+
+
+def certify_operating_coverage(coverage: dict, evidence: dict, *, store=None, lineages=None) -> tuple[bool, list[str]]:
+    """ROUND14 Task 5 truthful certification.
+
+    Requires an actual bound proof store and the exact retained head
+    from ``evidence``. Performs full replay over the retained stream
+    (never a caller summary), then compares the COMPLETE reconstructed
+    coverage -- rows, proof references, chain digests, digest, binding,
+    historical digest, generation and sequence -- against the claimed
+    coverage, and checks the authorized policy lineage. Missing
+    store/lineages returns failure, NEVER a summary-based pass.
+    Historical ``az03-clock-v1`` evidence never certifies operating
+    coverage, and clock proof never renews economics/release authority:
+    those gates stay independent. Returns ``(accepted, reasons)``.
+    """
+    if store is None or lineages is None:
+        return False, ["operating coverage certification requires a bound proof store and retained lineages"]
+    shape_ok, reasons = validate_operating_coverage_shape(coverage, evidence)
+    if not shape_ok:
+        return False, reasons
+    head = evidence["proof_head"]
+    try:
+        from az03_native.clock_producer import ReplayCursor, ReplayStatus
+        cursor = ReplayCursor()
+        status = cursor.reset_and_verify(head, store, lineages)
+        while status == ReplayStatus.PENDING:
+            status = cursor.advance(head, store, lineages)
+        if status != ReplayStatus.READY:
+            return False, [f"operating proof replay not ready: {cursor.error_code()}"]
+        replayed = cursor.ready_coverage()
+    except Exception as exc:  # fail closed on any replay/store failure
+        return False, [f"operating proof replay failed: {exc}"]
+    for field in ("rows", "row_proof_records", "proof_chain_digests",
+                  "digest", "binding", "historical_digest",
+                  "policy_generation", "sequence"):
+        if replayed.get(field) != coverage.get(field):
+            return False, [f"reconstructed coverage differs from claimed coverage in {field}"]
+    if coverage["digest"] != coverage_digest(coverage):
+        return False, ["claimed coverage digest does not match its contents"]
+    # Authorized policy lineage: at least one retained lineage must
+    # carry this coverage's history and generation, and when it carries
+    # a policy, its id must be the digest-bound form for that policy.
+    authorized = False
+    for lineage in lineages:
+        if not isinstance(lineage, dict):
+            continue
+        if lineage.get("historical_digest") != coverage["historical_digest"]:
+            continue
+        if lineage.get("generation") not in (None, coverage["policy_generation"]):
+            continue
+        policy = lineage.get("policy")
+        if isinstance(policy, dict):
+            expected_id = (f"lineage-{policy['generation']}-"
+                           f"{policy_digest(policy)}")
+            if lineage.get("id") != expected_id:
+                continue
+        authorized = True
+        break
+    if not authorized:
+        return False, ["operating coverage has no authorized policy lineage"]
+    return True, []

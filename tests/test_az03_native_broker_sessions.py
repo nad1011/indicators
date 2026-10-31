@@ -705,8 +705,11 @@ def test_session_operating_coverage_gate():
     assert accepted is False
     lease = {"source_version": "az03-clock-lease-v1",
              "proof_head": {"last_sequence": 4, "last_digest": "a" * 64}}
+    # ROUND14 Task 5: a summary lease-v1 head alone no longer passes;
+    # the real-store pass lives in
+    # test_az03_native_operating_certification.py.
     accepted, _reasons = bs.session_operating_coverage_accepted(coverage, lease)
-    assert accepted is True
+    assert accepted is False
 
 
 def test_session_covered_gap_overlaps_session_disqualifies():

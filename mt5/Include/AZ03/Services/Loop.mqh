@@ -7,6 +7,7 @@
 #include "DeliveryMode.mqh"
 #include "Calendar.mqh"
 #include "ClockEvidence.mqh"
+#include "ClockProducer.mqh"
 // S3 service loop — FROZEN wire contracts (see the S3 wire-contract freeze).
 // One Step() performs at most one bounded HTTP request: a clock sample, a
 // calendar fetch, or one delivery attempt. Requests are never retried
@@ -212,7 +213,22 @@ private:
    // Bound broker quote injection (SetBoundQuote): the latest quote the
    // service program observed. The clock pair's bracketing quotes are
    // the Step-level quotes at the first and second sample Steps.
+   // ROUND14 Task 2: SetBoundQuote is HARNESS-COMPATIBILITY ONLY. It
+   // can never satisfy per-request production proof: production proof
+   // comes from the bound IAZClockObservationSource below (one fresh
+   // SymbolInfoTick quote before and after EACH HTTP request). The
+   // legacy pair-wide path that uses these quotes is kept only for
+   // configurations without a bound observation source.
    AZQuote m_bound_quote; bool m_bound_quote_set;
+   // ROUND14 Task 2/3: per-request production observation and proof.
+   // NULL means the legacy pair-wide path is in use (harness and
+   // unprovisioned configurations). When bound (via the Configure
+   // overload), the clock action is owned by the producer and the
+   // every-Step continuity poll runs on non-clock Steps too.
+   IAZClockObservationSource *m_observation_source;
+   CAZNativeClockObservationSource m_native_source;
+   CAZClockProducer m_producer; bool m_producer_configured;
+   CAZFileProofStore m_proof_store; CAZClockProofWriter m_proof_writer;
    // Operator-provisioned operating policy (clock-policy.bin) and the
    // current-process operating acquisition. Assigned only on full
    // success (lease + coverage append + proof flush); any failure keeps
@@ -302,7 +318,12 @@ private:
       if(!AZClockRowValid(row,error)) return false;
       // Predicted sequences: quote, http, http, lease, quote, step.
       long base_seq=m_operating_next_sequence, lease_seq=base_seq+3, step_seq=base_seq+5;
-      string lineage_id="lineage-"+IntegerToString(policy.generation);
+      // ROUND14 Task 4: records must carry the digest-qualified
+      // lineage id (AZClockLineageId), or the cursor refuses them as
+      // unknown and the anti-aliasing check at OperatingClock 1426
+      // refuses the active lease record. The bare generation form
+      // never replays against a producer lineage.
+      string lineage_id=""; if(!AZClockLineageId(policy,lineage_id,error)) return false;
       AZClockQuoteProof before_proof,after_proof;
       before_proof.symbol=m_binding.symbol; before_proof.server_msc=m_pair_before_quote.server_epoch*1000; before_proof.observed_uptime_msc=m_pair_before_uptime; before_proof.active_lease_record=lease_seq; before_proof.bid=m_pair_before_quote.bid; before_proof.ask=m_pair_before_quote.ask;
       after_proof.symbol=m_binding.symbol; after_proof.server_msc=m_bound_quote.server_epoch*1000; after_proof.observed_uptime_msc=pair_uptime; after_proof.active_lease_record=lease_seq; after_proof.bid=m_bound_quote.bid; after_proof.ask=m_bound_quote.ask;
@@ -614,7 +635,7 @@ private:
       return true;
    }
 public:
-   CAZServiceLoop() { m_cloudflare=NULL; m_google=NULL; m_calendar_http=NULL; m_credentials=NULL; m_outbox=NULL; m_telegram=NULL; m_delivery_mode=AZ_DELIVERY_DISABLED; m_home=""; m_map_loaded=false; m_map_digest=""; m_evidence_map_digest=""; m_collecting=false; m_stop=false; m_clock_resolved=false; m_calendar_resolved=false; m_calendar_fetch_status=""; m_next_calendar=0; m_next_clock=0; m_next_config=0; m_sequence=0; m_digest=""; m_calendar_verified_utc=0; m_calendar_server_at_fetch=0; m_last_action="idle"; m_last_error=""; m_last_served=""; m_outbox_status=""; m_bound_quote_set=false; m_operating_policy_loaded=false; m_operating_lease_valid=false; m_operating_lease_sequence=0; m_operating_next_sequence=1; m_operating_last_digest=""; m_operating_prev_batch_name=""; m_operating_prev_batch_sha=""; m_operating_pair_uptime=0; m_operating_produced_uptime=0; m_pair_before_set=false; m_pair_before_uptime=0; }
+   CAZServiceLoop() { m_cloudflare=NULL; m_google=NULL; m_calendar_http=NULL; m_credentials=NULL; m_outbox=NULL; m_telegram=NULL; m_delivery_mode=AZ_DELIVERY_DISABLED; m_home=""; m_map_loaded=false; m_map_digest=""; m_evidence_map_digest=""; m_collecting=false; m_stop=false; m_clock_resolved=false; m_calendar_resolved=false; m_calendar_fetch_status=""; m_next_calendar=0; m_next_clock=0; m_next_config=0; m_sequence=0; m_digest=""; m_calendar_verified_utc=0; m_calendar_server_at_fetch=0; m_last_action="idle"; m_last_error=""; m_last_served=""; m_outbox_status=""; m_bound_quote_set=false; m_operating_policy_loaded=false; m_operating_lease_valid=false; m_operating_lease_sequence=0; m_operating_next_sequence=1; m_operating_last_digest=""; m_operating_prev_batch_name=""; m_operating_prev_batch_sha=""; m_operating_pair_uptime=0; m_operating_produced_uptime=0; m_pair_before_set=false; m_pair_before_uptime=0; m_observation_source=NULL; m_producer_configured=false; }
    bool Configure(const AZDeliveryMode delivery_mode,IAZHttp *cloudflare,IAZHttp *google,IAZHttp *calendar_http,CAZCredentials *credentials,CAZOutbox *outbox,CAZTelegram *telegram,const string home,const AZBinding &binding,AZError &error)
    {
       string root="AZ03-Native/",expected_home;
@@ -745,6 +766,77 @@ public:
       if(!AZPublishClockProcessMarker(home,marker,error)) return false;
       return true;
    }
+   // ROUND14 Task 2: Configure overload with an optional observation
+   // source. NULL binds the native SymbolInfoTick provider (the
+   // production path); a non-NULL source is used as given (harness
+   // fakes). The base Configure runs exactly once inside this
+   // overload, so the process marker is still published before any
+   // frame. The proof writer is begun lazily on the first operating
+   // Step (ConfigureProducer), once the policy and map are loaded,
+   // so that startup restore verifies the full retained prefix.
+   bool Configure(const AZDeliveryMode delivery_mode,IAZHttp *cloudflare,IAZHttp *google,IAZHttp *calendar_http,CAZCredentials *credentials,CAZOutbox *outbox,CAZTelegram *telegram,const string home,const AZBinding &binding,IAZClockObservationSource *source,AZError &error)
+   {
+      if(!Configure(delivery_mode,cloudflare,google,calendar_http,credentials,outbox,telegram,home,binding,error)) return false;
+      if(source==NULL)
+      {
+         if(!m_native_source.Configure(binding,error)) return false;
+         AZClockProcessMarker marker; marker.binding=binding; marker.service_instance=m_service_instance; marker.started_uptime_msc=m_service_started_uptime;
+         m_native_source.SetMarker(marker);
+         m_observation_source=GetPointer(m_native_source);
+      }
+      else m_observation_source=source;
+      return true;
+   }
+   bool ObservationSourceBound() { return m_observation_source!=NULL; }
+   bool ConfigureProducer(AZError &error)
+   {
+      if(!m_operating_policy_loaded || !m_map_loaded) return AZFail(error,"operating_producer_config","producer requires a loaded policy and map");
+      AZClockChallenge challenge; if(!AZReadClockChallenge(m_home,challenge,error)) return false;
+      if(!AZBindingSame(challenge.binding,m_binding)) return AZFail(error,"operating_challenge_binding","clock challenge binding mismatch");
+      if(!m_proof_store.Configure(m_home,error)) return false;
+      if(!m_proof_writer.Configure(m_proof_store,m_home,m_binding,error)) return false;
+      AZClockLineage lineages[]; ArrayResize(lineages,1);
+      string lineage_id=""; if(!AZClockLineageId(m_operating_policy,lineage_id,error)) return false;
+      lineages[0].id=lineage_id; lineages[0].historical_digest=m_operating_policy.historical_digest; lineages[0].historical=m_map; lineages[0].policy=m_operating_policy;
+      lineages[0].coverage.binding=m_binding; lineages[0].proof_head.binding=m_binding; lineages[0].transition_digest="";
+      if(!m_proof_writer.Begin(lineages,error)) return false;
+      if(!m_producer.Configure(m_binding,m_operating_policy,m_map,m_service_instance,challenge,m_proof_writer,m_observation_source,m_cloudflare,m_google,error)) return false;
+      m_producer_configured=true; error.code=""; error.message=""; return true;
+   }
+   bool SyncOperatingFromProducer(AZError &error)
+   {
+      if(!m_producer.Lease(m_operating_lease)) return AZFail(error,"operating_producer_lease","producer lease unavailable");
+      if(!m_producer.Coverage(m_operating_coverage,error)) return false;
+      if(!m_producer.Head(m_operating_head)) return AZFail(error,"operating_producer_head","producer proof head unavailable");
+      m_operating_lease_valid=true; m_operating_lease_sequence=m_producer.LeaseSequence();
+      m_operating_pair_uptime=m_producer.PairUptime(); m_operating_produced_uptime=m_producer.ProducedUptime();
+      return true;
+   }
+   // One producer interaction for a clock Step: a staged pair request
+   // when a pair is due (renewal, gap recovery, or first pair), else
+   // a continuity poll. Renewal is by provider uptime inside the
+   // producer; m_next_clock here is only a server-second scheduling
+   // hint, never the renewal deadline. A failed pair keeps the old
+   // lease and retries after 60 s; a pair in progress keeps the clock
+   // action selected for the next Step (m_collecting).
+   bool OperatingProducerStep(const long now_server,AZError &error)
+   {
+      if(!m_producer_configured && !ConfigureProducer(error)) return false;
+      long uptime=m_observation_source.UptimeMsc();
+      if(m_producer.PairDue(uptime))
+      {
+         bool renewal=m_producer.HasLease() && !m_producer.Gap();
+         int stage=0;
+         if(!m_producer.PairStep(renewal,stage,error)) { m_next_clock=now_server+60; m_collecting=false; return false; }
+         if(stage==0) { m_collecting=true; m_next_clock=now_server; return true; }
+         if(!SyncOperatingFromProducer(error)) return false;
+         m_collecting=false; m_next_clock=now_server+m_operating_policy.renew_seconds; return true;
+      }
+      bool stepped=false;
+      if(!m_producer.PollFromSource(stepped,error)) { m_next_clock=now_server+60; return false; }
+      if(stepped && !SyncOperatingFromProducer(error)) return false;
+      m_next_clock=now_server+300; return true;
+   }
    string ServiceInstance() { return m_service_instance; }
    long ServiceStartedUptime() { return m_service_started_uptime; }
    // Bound-quote injection for operating pairs. The service program
@@ -821,14 +913,49 @@ public:
          }
       }
       m_last_action=action=="" ? "idle" : action;
+      // ROUND14 Task 3: continuity polls run on EVERY Step (including
+      // calendar/idle Steps) when a producer is configured and holds a
+      // lease. Polls make no HTTP request, so they do not consume the
+      // Step's one-request slot and do not disturb the scheduler.
+      // Clock Steps poll inside the producer branch below instead, so
+      // a clock Step never polls twice.
+      if(action!="clock" && m_observation_source!=NULL && m_producer_configured && m_producer.HasLease())
+      {
+         AZError poll_error; bool stepped=false;
+         if(!m_producer.PollFromSource(stepped,poll_error)) m_last_error=poll_error.code;
+         else if(stepped) { AZError sync_error; if(!SyncOperatingFromProducer(sync_error)) m_last_error=sync_error.code; }
+      }
       if(action=="clock")
       {
          AZError clock_error;
-         if(!ReloadClockMap(clock_error))
+         // ROUND14 Task 2/3: when an observation source is bound and
+         // an operating policy is provisioned, the clock action is
+         // owned by the per-request producer (staged pair Steps +
+         // continuity polls); the legacy pair-wide sample flow below
+         // is skipped for this Step. Producer failure keeps the old
+         // lease/coverage/head (the producer assigns only on full
+         // success) and retries after 60 s.
+         bool producer_clock=false;
+         if(m_observation_source!=NULL && m_operating_policy_loaded)
+         {
+            producer_clock=true;
+            if(!ReloadClockMap(clock_error))
+            {
+               m_next_clock=now_server+60; m_collecting=false; ArrayResize(m_samples,0); m_last_error=clock_error.code; m_clock_resolved=true;
+            }
+            else
+            {
+               AZError op_error;
+               if(OperatingProducerStep(now_server,op_error)) m_last_error="";
+               else { m_next_clock=now_server+60; m_last_error=op_error.code; }
+               m_clock_resolved=true;
+            }
+         }
+         if(!producer_clock && !ReloadClockMap(clock_error))
          {
             m_next_clock=now_server+60; m_collecting=false; ArrayResize(m_samples,0); m_last_error=clock_error.code; m_clock_resolved=true;
          }
-         else
+         else if(!producer_clock)
          {
             if(m_evidence.verified && m_map_digest!=m_evidence_map_digest)
             {

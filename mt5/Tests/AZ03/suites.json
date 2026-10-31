@@ -52,7 +52,7 @@
     "expected_failures": 0
   },
   "controller": {
-    "case_count": 329,
+    "case_count": 332,
     "expected_failures": 0
   },
   "management": {
@@ -73,6 +73,18 @@
   },
   "broker_sessions": {
     "case_count": 133,
+    "expected_failures": 0
+  },
+  "clock_provisioning": {
+    "case_count": 60,
+    "expected_failures": 0
+  },
+  "clock_producer": {
+    "case_count": 57,
+    "expected_failures": 0
+  },
+  "clock_integration": {
+    "case_count": 48,
     "expected_failures": 0
   }
 }

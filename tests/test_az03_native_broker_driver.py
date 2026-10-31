@@ -1096,8 +1096,12 @@ def _driver_operating_service(version):
 
 def test_operating_service_gate_requires_lease_v1():
     assert bd.operating_service_accepted(_driver_operating_service("az03-clock-v1")) is False
+    # ROUND14 Task 5: a summary lease-v1 head alone no longer passes;
+    # certification requires a bound store and retained lineages (the
+    # real-store pass lives in
+    # test_az03_native_operating_certification.py).
     assert bd.operating_service_accepted(
-        _driver_operating_service(CLOCK_LEASE_SOURCE_VERSION)) is True
+        _driver_operating_service(CLOCK_LEASE_SOURCE_VERSION)) is False
 
 
 def _operating_runtime_setup():

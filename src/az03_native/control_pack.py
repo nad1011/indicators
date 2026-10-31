@@ -8,6 +8,39 @@ import struct
 from pathlib import Path
 
 from az03_native.replay_codec import save_closure
+from az03_native.service_contracts import (
+    candidate_request_digest as _candidate_request_digest,
+)
+from az03_native.service_contracts import (
+    decode_candidate_request_file as _decode_candidate_request_file,
+)
+from az03_native.service_contracts import (
+    decode_candidate_result_file as _decode_candidate_result_file,
+)
+from az03_native.service_contracts import (
+    decode_policy_authority_file as _decode_policy_authority_file,
+)
+from az03_native.service_contracts import (
+    decode_transition_descriptor as _decode_transition_descriptor,
+)
+from az03_native.service_contracts import (
+    encode_candidate_request_file as _encode_candidate_request_file,
+)
+from az03_native.service_contracts import (
+    encode_candidate_result_file as _encode_candidate_result_file,
+)
+from az03_native.service_contracts import (
+    encode_policy_authority_file as _encode_policy_authority_file,
+)
+from az03_native.service_contracts import (
+    encode_transition_descriptor as _encode_transition_descriptor,
+)
+from az03_native.service_contracts import (
+    transition_descriptor_digest as _transition_descriptor_digest,
+)
+from az03_native.service_contracts import (
+    transition_lineage_id as _transition_lineage_id,
+)
 
 LIMIT = 1048576
 ACTIONS = {"configuration": "AZLocalConfiguration", "clock_extension": "AZLocalConfiguration",
@@ -242,6 +275,61 @@ def write_control_proposal(document, types_source, output, *, write=False):
     return {"written": bool(write), "action": document["action"], "binding": document["binding"],
             "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data),
             "requires_mt5_review_and_confirmation": True}
+
+
+# --- ROUND14 Task A / C1b: pure provisioning codec entrypoints ---
+# Thin delegates to the service_contracts sidecar codecs. They encode
+# bytes only: they add no proposal action (ACTIONS is unchanged above),
+# no journal read, no Stage/Confirm, and no readiness. A candidate
+# result or authority descriptor produced here is shape, not permission.
+
+
+def encode_provisioning_candidate_request(request: dict) -> bytes:
+    """Committed az03-clock-candidate-request-v1 file bytes."""
+    return _encode_candidate_request_file(request)
+
+
+def decode_provisioning_candidate_request(data: bytes) -> dict:
+    return _decode_candidate_request_file(data)
+
+
+def provisioning_candidate_request_digest(request: dict) -> str:
+    return _candidate_request_digest(request)
+
+
+def encode_provisioning_candidate_result(result: dict) -> bytes:
+    """Committed az03-clock-candidate-result-v1 file bytes."""
+    return _encode_candidate_result_file(result)
+
+
+def decode_provisioning_candidate_result(data: bytes) -> dict:
+    return _decode_candidate_result_file(data)
+
+
+def encode_provisioning_policy_authority(authority: dict) -> bytes:
+    """Committed az03-clock-policy-authority-v1 file bytes."""
+    return _encode_policy_authority_file(authority)
+
+
+def decode_provisioning_policy_authority(data: bytes) -> dict:
+    return _decode_policy_authority_file(data)
+
+
+def encode_provisioning_transition_descriptor(descriptor: dict) -> bytes:
+    """Raw content-addressed transition descriptor bytes (no wrapper)."""
+    return _encode_transition_descriptor(descriptor)
+
+
+def decode_provisioning_transition_descriptor(data: bytes) -> dict:
+    return _decode_transition_descriptor(data)
+
+
+def provisioning_transition_descriptor_digest(descriptor: dict) -> str:
+    return _transition_descriptor_digest(descriptor)
+
+
+def provisioning_transition_lineage_id(descriptor: dict) -> str:
+    return _transition_lineage_id(descriptor)
 
 
 def require_clock_extension_or_recovery(action: str, *, operating_present: bool):

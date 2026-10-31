@@ -340,3 +340,138 @@ def test_bare_clock_extension_with_operating_history_refuses_recovery():
     # Historical-only extension is unaffected by the new refusal.
     require_clock_extension_or_recovery("clock_extension", operating_present=False)
     require_clock_extension_or_recovery("clock_recovery", operating_present=True)
+
+
+
+# --- ROUND14 Task A / C1b: thin provisioning entrypoints only ---
+# These delegate to the service_contracts codecs. They add no proposal
+# action and no authority: ACTIONS is unchanged by C1b.
+
+def _c1b_binding():
+    return {"server": "fixture", "login": "1", "symbol": "NAS100", "magic": "9713"}
+
+
+def _c1b_map():
+    from az03_native.service_contracts import _enc_clock_map  # noqa: F401 (shape check)
+    binding = _c1b_binding()
+    rows = [{"server_from": s, "server_until": s + 3600,
+             "utc_from": s - 10800, "utc_until": s + 3600 - 10800,
+             "offset_seconds": 10800, "provenance": "broker", "version": "v1"}
+            for s in (1699996400, 1700000000)]
+    return {"envelope": {"version": "az03-native-v1", "kind": "clock_map",
+                         "time_basis": "broker", "binding": dict(binding),
+                         "utc": (True, "2026-01-01T00:00:00+00:00")},
+            "id": "clock-1", "server_from": rows[0]["server_from"],
+            "server_until": rows[-1]["server_until"], "offset_seconds": 10800,
+            "verified": True, "evidence_id": (True, "ev-1"), "map_version": "1",
+            "rows": rows, "ny_rows": []}
+
+
+def _c1b_lease():
+    binding = _c1b_binding()
+    return {"binding": dict(binding), "id": "lease-1", "policy_id": "pol-1",
+            "historical_digest": "a" * 64,
+            "source_id": "cloudflare_trace+google_generate_204",
+            "source_version": "az03-clock-lease-v1", "previous_digest": "",
+            "service_instance": "svc-1", "consumer_instance": "ea-1",
+            "challenge_nonce": "nonce-1", "policy_generation": 1, "sequence": 1,
+            "observed_server": 1700000000, "observed_utc": 1699989200,
+            "expires_server": 1700000600, "expires_utc": 1699989800,
+            "pair_uptime_msc": 500000, "offset_seconds": 10800,
+            "cloudflare_sample_digest": "a" * 64,
+            "google_sample_digest": "b" * 64, "quote_sample_digest": "c" * 64}
+
+
+def test_c1b_control_pack_provisioning_delegates_without_new_action():
+    from az03_native.control_pack import (
+        ACTIONS,
+        encode_provisioning_candidate_request,
+        encode_provisioning_candidate_result,
+        encode_provisioning_policy_authority,
+        encode_provisioning_transition_descriptor,
+    )
+    from az03_native.service_contracts import (
+        candidate_request_digest,
+        clock_map_digest,
+        encode_candidate_request_file,
+        lease_digest,
+        lease_policy,
+        policy_digest,
+        service_snapshot_v2_fields,
+    )
+    assert "clock_candidate" not in ACTIONS
+    assert set(ACTIONS) == {"configuration", "clock_extension", "baseline",
+                            "adopt", "release", "clock_lease_policy",
+                            "clock_recovery"}
+    binding = _c1b_binding()
+    hist = _c1b_map()
+    hist_digest = clock_map_digest(hist)
+    policy = lease_policy(binding=binding, policy_id="pol-1", config_id="cfg-1",
+                          config_version="1", build_hash="a" * 64,
+                          reference_hash="b" * 64, historical_digest=hist_digest,
+                          generation=1, offset_seconds=10800, confirmed=False)
+    req = {"binding": dict(binding), "request_id": "req-1",
+           "action": "clock_lease_policy",
+           "challenge": {"binding": dict(binding), "owner_generation": 7,
+                         "consumer_instance": "ea-1", "nonce": "nonce-1",
+                         "issued_uptime_msc": 500000},
+           "staged_journal_sequence": 42, "staged_owner_generation": 7,
+           "expires_uptime_msc": 560000, "staged_state_digest": "c" * 64,
+           "historical": hist, "policy": policy}
+    assert encode_provisioning_candidate_request(req) == encode_candidate_request_file(req)
+    snapshot = {"binding": dict(binding), "id": "svc-snap-1", "sequence": 1,
+                "produced_server": 1700000000, "expires_server": 1700043200,
+                "clock_status": "candidate", "calendar_status": "ready",
+                "clock": hist,
+                "calendar": {"binding": dict(binding), "id": "cal-1",
+                             "source_id": "ff", "from_utc": 1699989200,
+                             "until_utc": 1700594000, "events": []},
+                "clock_proof_id": "proof-1",
+                "clock_source_id": "cloudflare_trace+google_generate_204",
+                "clock_source_version": "az03-clock-lease-v1",
+                "config_id": "cfg-1", "config_version": "1",
+                "clock_observed_server": 1700000000,
+                "clock_expires_server": 1700000600}
+    frame = service_snapshot_v2_fields(snapshot, lease=_c1b_lease(), coverage=None,
+                                       proof_head=None, service_instance="svc-1",
+                                       consumer_instance="ea-1",
+                                       challenge_nonce="nonce-1",
+                                       produced_uptime_msc=500100,
+                                       pair_uptime_msc=500000)
+    result = {"binding": dict(binding), "request_id": "req-1",
+              "request_digest": candidate_request_digest(req), "frame": frame}
+    assert len(encode_provisioning_candidate_result(result)) > 0
+    confirmed = lease_policy(binding=binding, policy_id="pol-1", config_id="cfg-1",
+                             config_version="1", build_hash="a" * 64,
+                             reference_hash="b" * 64, historical_digest=hist_digest,
+                             generation=1, offset_seconds=10800, confirmed=True)
+    authority = {"binding": dict(binding), "authorization_sequence": 42,
+                 "authorization_owner_generation": 7,
+                 "authorization_record_digest": "e" * 64,
+                 "policy_digest": policy_digest(confirmed)}
+    assert len(encode_provisioning_policy_authority(authority)) > 0
+    lease = _c1b_lease()
+    head = {"binding": dict(binding), "first_sequence": 1, "last_sequence": 1,
+            "last_digest": "f" * 64, "last_batch_name": "v2-" + "f" * 64 + ".bin",
+            "last_batch_sha256": "f" * 64, "retained_record_count": 1,
+            "retained_byte_count": 100, "manifest_digest": "0" * 64}
+    descriptor = {"binding": dict(binding), "request_digest": "b" * 64,
+                  "old_authorization_sequence": 41,
+                  "old_authorization_record_digest": "e" * 64,
+                  "proposal": {"historical": hist, "policy": policy,
+                               "candidate_lease": lease, "proof_head": head},
+                  "transition": {"binding": dict(binding),
+                                 "old_lineage_root": "lineage-0",
+                                 "new_lineage_root": "lineage-1",
+                                 "old_historical_digest": "a" * 64,
+                                 "new_historical_digest": hist_digest,
+                                 "old_policy_generation": 0,
+                                 "new_policy_generation": 1,
+                                 "old_proof_sequence": 1,
+                                 "old_proof_digest": "f" * 64,
+                                 "new_policy_digest": policy_digest(policy),
+                                 "candidate_lease_digest": lease_digest(lease),
+                                 "preserved_state_digest": "c" * 64,
+                                 "consumed_mapping_digest": "d" * 64}}
+    raw = encode_provisioning_transition_descriptor(descriptor)
+    assert isinstance(raw, bytes) and len(raw) > 0

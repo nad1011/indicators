@@ -369,18 +369,20 @@ def _session_covered(start, end, points, gaps, max_gap):
     return None
 
 
-def session_operating_coverage_accepted(coverage, evidence):
-    """Task 2 Task C evidence gate, broker-day-shaped.
+def session_operating_coverage_accepted(coverage, evidence, *, store=None, lineages=None):
+    """Task 2 Task C evidence gate, broker-day-shaped (ROUND14 Task 5).
 
     A broker trading day's operating coverage is certified by the same
     shared gate as Observe coverage: lease-v1 evidence with a proof head
-    covering every row reference. Historical v1 evidence refuses, so a
-    day qualified under the old clock never becomes operating-qualified
-    by relabelling. Clock gaps are handled separately by
-    ``_session_covered``: a gap overlapping the session still
-    disqualifies the day even when this gate accepts.
+    covering every row reference AND a bound store/lineage replay to
+    that exact coverage. Without store/lineages it fails closed.
+    Historical v1 evidence refuses, so a day qualified under the old
+    clock never becomes operating-qualified by relabelling. Clock gaps
+    are handled separately by ``_session_covered``: a gap overlapping
+    the session still disqualifies the day even when this gate accepts.
     """
-    accepted, reasons = certify_operating_coverage(coverage, evidence)
+    accepted, reasons = certify_operating_coverage(
+        coverage, evidence, store=store, lineages=lineages)
     return accepted, reasons
 
 

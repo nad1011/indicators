@@ -1,0 +1,672 @@
+#ifndef AZ03_TESTS_CLOCK_INTEGRATION_CASES_MQH
+#define AZ03_TESTS_CLOCK_INTEGRATION_CASES_MQH
+#include "Services/ClockProducer.mqh"
+#include "ServiceInputs.mqh"
+#include "Journal.mqh"
+#include "ControllerCases.mqh"
+// ROUND14 Task 4 native cases. NOT RUN on Linux: this machine has no
+// MT5/MetaEditor, so every assertion below is WINDOWS-PENDING.
+// Straight-line AZAssert calls only (no assert inside any loop or
+// helper), so suites.json grows by exactly the number of AZAssert
+// calls in AZClockIntegrationCases().
+//
+// SCOPE, STATED HONESTLY: timer_replays_producer_frame (plus its
+// repeat and restart companions) drives the REAL CAZController.Timer
+// with a REAL CAZServiceInputs on the controller owner directory, a
+// REAL CAZClockProducer publishing through the REAL file proof
+// store, a REAL journal trailer commit for policy authorization, and
+// the REAL bound challenge/marker files. All other names exercise
+// the exact adoption decision chain Timer wires (producer -> file
+// store -> replay cursor -> runtime -> journal trailer -> post-commit
+// AZServiceClock) at component level with the same real classes; they
+// are NOT Timer executions and must never be reported as such. The
+// marker-after race inside Timer cannot be triggered deterministically
+// from the harness (it would require replacing the marker file between
+// two reads inside one Timer call), so it is code-reviewed only.
+// Timing note: the Timer block scripts fake uptimes from the live
+// GetTickCount64() because the controller runtime cannot use test
+// uptime; the whole Timer block must run inside the 3000 ms freshness
+// window, which is inherent to the production rule, not the test.
+// Fake quote server seconds follow the Task B pattern shifted to the
+// 2026 fixture epoch (broker server 1767672000, offset 10800):
+// pair dates Tue, 06 Jan 2026 00:59:56/57 GMT, pair quote seconds
+// 1767671995/1767671996/1767671996/1767671998, lease observed
+// 1767661198/1767671998, poll seconds 1767671999 (seed) and
+// 1767672000 (step). Nothing here stages, confirms, or grants
+// readiness except the explicit Panel Stage/Confirm policy
+// authorization in the Timer block; MarkAccepted is exercised as the
+// cursor operation only, and every journal commit is a test journal.
+class CAZCIFakeSource : public IAZClockObservationSource
+{
+public:
+   string fake_symbol;
+   long q_server[2048]; long q_uptime[2048]; double q_bid[2048]; double q_ask[2048]; int q_count; int q_index; long last_uptime;
+   AZClockProcessMarker marker; bool marker_set;
+   CAZCIFakeSource() { fake_symbol="NAS100"; q_count=0; q_index=0; last_uptime=0; marker_set=false; }
+   void AddQuote(const long server,const long uptime) { q_server[q_count]=server; q_uptime[q_count]=uptime; q_bid[q_count]=999; q_ask[q_count]=1000; q_count++; }
+   virtual bool Quote(const AZBinding &binding,AZClockQuoteProof &quote,AZError &error) override
+   {
+      AZClockQuoteProof out; quote=out;
+      if(binding.symbol!=fake_symbol) return AZFail(error,"operating_source_binding","fake source symbol mismatch");
+      int i=q_index<q_count ? q_index : q_count-1; if(q_count==0) return AZFail(error,"operating_source_tick","fake source quote queue empty");
+      if(q_index<q_count) q_index++;
+      out.symbol=binding.symbol; out.server_msc=q_server[i]; out.observed_uptime_msc=q_uptime[i]; out.active_lease_record=0; out.bid=q_bid[i]; out.ask=q_ask[i];
+      last_uptime=q_uptime[i]; quote=out; return true;
+   }
+   virtual long UptimeMsc() override { return last_uptime; }
+   virtual bool ProcessMarker(AZClockProcessMarker &m,AZError &error) override
+   {
+      if(!marker_set) return AZFail(error,"operating_source_marker","fake process marker not set");
+      m=marker; return true;
+   }
+};
+class CAZCIFakeTransport : public IAZHttp
+{
+public:
+   int r_status[64]; string r_headers[64]; string r_body[64]; long r_start[64]; long r_end[64]; bool r_fail[64]; int r_count; int r_index; int requests;
+   CAZCIFakeTransport() { r_count=0; r_index=0; requests=0; }
+   void AddReply(const int status,const string headers,const string body,const long start,const long end,const bool fail)
+   {
+      r_status[r_count]=status; r_headers[r_count]=headers; r_body[r_count]=body; r_start[r_count]=start; r_end[r_count]=end; r_fail[r_count]=fail; r_count++;
+   }
+   virtual bool Request(const string method,const string endpoint,const uchar &body[],const int timeout_ms,AZHttpReply &reply,AZError &error) override
+   {
+      requests++;
+      AZHttpReply empty; reply=empty;
+      int i=r_index<r_count ? r_index : r_count-1; if(r_count==0) return AZFail(error,"service_http_failure","fake transport reply queue empty");
+      if(r_index<r_count) r_index++;
+      reply.start_msc=r_start[i]; reply.end_msc=r_end[i]; reply.status=r_status[i]; reply.headers=r_headers[i]; reply.body=r_body[i];
+      uchar bytes[]; int n=StringToCharArray(r_body[i],bytes,0,WHOLE_ARRAY,CP_UTF8)-1; if(n<0) n=0; ArrayResize(reply.raw_body,n);
+      for(int k=0;k<n;k++) reply.raw_body[k]=(uchar)bytes[k];
+      if(r_fail[i]) return AZFail(error,"service_http_failure","scripted transport failure");
+      return true;
+   }
+};
+void AZCIBinding(AZBinding &b) { b.server="round14-fixture"; b.login="1"; b.symbol="NAS100"; b.magic="1"; }
+void AZCIMap(AZClockMap &map)
+{
+   AZBinding b; AZCIBinding(b);
+   map.envelope.version="az03-native-v1"; map.envelope.kind="clock_map"; map.envelope.time_basis="broker"; map.envelope.binding=b;
+   map.envelope.utc.present=true; map.envelope.utc.value="2026-01-06T00:00:00+00:00";
+   map.id="clock-1"; map.server_from=1767660000; map.server_until=1767680000; map.offset_seconds=10800; map.verified=true;
+   map.evidence_id.present=true; map.evidence_id.value="ev-1"; map.map_version="v1";
+   ArrayResize(map.rows,1);
+   map.rows[0].server_from=1767660000; map.rows[0].server_until=1767680000; map.rows[0].utc_from=1767660000-10800; map.rows[0].utc_until=1767680000-10800;
+   map.rows[0].offset_seconds=10800; map.rows[0].provenance="broker"; map.rows[0].version="v1";
+   ArrayResize(map.ny_rows,0);
+}
+void AZCIPolicy(AZClockLeasePolicy &policy,const string map_digest)
+{
+   AZBinding b; AZCIBinding(b);
+   policy.binding=b; policy.id="policy-1"; policy.config_id="cfg"; policy.config_version="1";
+   policy.build_hash="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+   policy.reference_hash="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+   policy.historical_digest=map_digest;
+   policy.generation=1; policy.offset_seconds=10800; policy.max_lease_seconds=600; policy.renew_seconds=300; policy.max_observation_gap_msc=3000; policy.confirmed=true;
+}
+void AZCIChallenge(AZClockChallenge &challenge)
+{
+   AZBinding b; AZCIBinding(b);
+   challenge.binding=b; challenge.owner_generation=1; challenge.consumer_instance="ea-ci"; challenge.nonce="nonce-ci"; challenge.issued_uptime_msc=0;
+}
+void AZCILineages(AZClockLineage &lineages[],const AZClockLeasePolicy &policy,const AZClockMap &map)
+{
+   AZBinding b; AZCIBinding(b);
+   ArrayResize(lineages,1);
+   AZError e; string id=""; AZClockLineageId(policy,id,e);
+   lineages[0].id=id; lineages[0].historical_digest=policy.historical_digest; lineages[0].historical=map; lineages[0].policy=policy;
+   lineages[0].coverage.binding=b; lineages[0].proof_head.binding=b; lineages[0].transition_digest="";
+}
+void AZCIMakeDirs(const string home)
+{
+   FolderCreate(home,FILE_COMMON); FolderCreate(home+"clock-proof",FILE_COMMON); FolderCreate(home+"clock-proof/artifacts",FILE_COMMON);
+}
+string AZCIHome(const string sub) { return "AZ03-Test/"+AZ03_RUN_NONCE+"/clockint-"+sub+"/"; }
+// Component producer run on small fake uptimes (Task B pattern): one
+// pair (cloudflare+google) plus seed and step polls. Returns the
+// producer coverage/head/lease for the caller to verify. No asserts.
+// The caller supplies the challenge so runtime tests can echo the
+// runtime's own challenge (Accept refuses any other echo).
+bool AZCIFrame(const string home,const AZClockLeasePolicy &policy,const AZClockMap &map,const string svc,const AZClockChallenge &challenge,AZClockCoverage &coverage,AZClockProofHead &head,AZClockLease &lease,AZError &error)
+{
+   AZBinding b; AZCIBinding(b);
+   AZCIMakeDirs(home);
+   CAZFileProofStore store; CAZClockProofWriter writer;
+   if(!store.Configure(home,error) || !writer.Configure(store,home,b,error)) return false;
+   AZClockLineage lineages[]; AZCILineages(lineages,policy,map);
+   if(!writer.Begin(lineages,error)) return false;
+   CAZCIFakeSource source; CAZCIFakeTransport cloudflare,google;
+   source.AddQuote(1767671995900,9950); source.AddQuote(1767671996100,10150);
+   source.AddQuote(1767671996900,10950); source.AddQuote(1767671998450,12500);
+   source.AddQuote(1767671999000,13500); source.AddQuote(1767672000000,14500);
+   cloudflare.AddReply(200,"Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n","trace-body",10000,10100,false);
+   google.AddReply(204,"Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n","",11000,11100,false);
+   CAZClockProducer producer;
+   if(!producer.Configure(b,policy,map,svc,challenge,writer,GetPointer(source),GetPointer(cloudflare),GetPointer(google),error)) return false;
+   int stage=0; bool stepped=false;
+   if(!producer.PairStep(false,stage,error) || !producer.PairStep(false,stage,error)) return false;
+   if(!producer.PollFromSource(stepped,error) || stepped) return false;
+   if(!producer.PollFromSource(stepped,error) || !stepped) return false;
+   if(!producer.Coverage(coverage,error) || !producer.Head(head) || !producer.Lease(lease)) return false;
+   return true;
+}
+// Bounded cursor replay to READY (or to a terminal non-READY state).
+// No asserts: the caller asserts on the returned status.
+int AZCIReplay(const AZClockProofHead &head,CAZFileProofStore &store,const AZClockLineage &lineages[],CAZClockReplayCursor &cursor,AZError &error)
+{
+   int status=cursor.ResetAndVerify(head,store,lineages,error);
+   int guard=0;
+   while(status==AZ_CLOCK_REPLAY_PENDING && guard++<100000)
+      status=cursor.Advance(head,store,lineages,error);
+   return status;
+}
+string AZCIHex64(const string ch)
+{
+   string out="";
+   for(int i=0;i<64;i++) out+=ch;
+   return out;
+}
+void AZCICheckpoint(AZOperatingClockCheckpoint &cp,const AZClockLeasePolicy &policy,const AZClockMap &map)
+{
+   AZBinding b; AZCIBinding(b);
+   AZClockLineage lineages[]; AZCILineages(lineages,policy,map);
+   cp.policy=policy; cp.coverage.binding=b; cp.proof_head.binding=b;
+   ArrayResize(cp.lineages,1); cp.lineages[0]=lineages[0];
+   cp.lineage_root=AZCIHex64("r"); cp.last_server=1767671998; cp.last_utc=1767661198; cp.accepted_service_sequence=0;
+}
+string AZClockIntegrationCases()
+{
+   AZError error;
+   // ============ REAL Timer block ============
+   CAZExecutionBroker broker; CAZMutableState unused; AZSetup setup; AZReadiness ready;
+   AZControllerFixture(broker,unused,setup,ready,"9799"); broker.refresh_uptime=true;
+   AZBinding b=unused.value.envelope.binding;
+   CAZFixtureRates rates; AZFixtureSource(rates); rates.fail_read=true;
+   string home=""; AZStorageDirectory(AZStateRoot(),b,home,error);
+   AZCIMakeDirs(home);
+   CAZServiceInputs inputs;
+   AZClockMap ci_map; AZCIMap(ci_map);
+   string ci_map_digest=""; AZClockMapDigest(ci_map,ci_map_digest,error);
+   AZClockLeasePolicy ci_policy; AZCIPolicy(ci_policy,ci_map_digest);
+   ci_policy.config_id="native-fixture-config"; ci_policy.config_version="v1";
+   ci_policy.build_hash=az_controller_build; ci_policy.reference_hash=az_controller_reference; ci_policy.confirmed=false;
+   AZLocalConfiguration ci_config; ci_config.binding=b; ci_config.id="native-fixture-config"; ci_config.version="v1"; ci_config.source_id="explicit-fixture-evidence";
+   ci_config.build_hash=az_controller_build; ci_config.reference_hash=az_controller_reference; ci_config.clock=ci_map;
+   ArrayResize(ci_config.economics,1); ci_config.economics[0]=broker.account.economics[0]; ci_config.anchor=broker.history; ci_config.be_policy=AZManagementPolicy(b);
+   CAZController controller;
+   AZAssert(inputs.Configure(home,b,error),"clockint_inputs_configured");
+   AZAssert(controller.Init(AZStateRoot(),b,az_controller_build,az_controller_reference,error,GetPointer(broker),GetPointer(rates),GetPointer(inputs),false),"clockint_controller_init");
+   AZControlRequest request; request.binding=b; request.action="configuration"; request.configuration=ci_config;
+   AZAssert(controller.Stage(request,error) && controller.Confirm(error),"clockint_config_confirmed");
+   request.action="clock_lease_policy"; request.lease_policy=ci_policy;
+   AZAssert(controller.Stage(request,error) && controller.Confirm(error),"clockint_policy_confirmed");
+   AZClockChallenge challenge;
+   AZAssert(AZReadClockChallenge(home,challenge,error),"clockint_challenge_read");
+   long B0=(long)GetTickCount64();
+   AZClockProcessMarker marker; marker.binding=b; marker.service_instance="svc-ci"; marker.started_uptime_msc=B0;
+   AZAssert(AZPublishClockProcessMarker(home,marker,error),"clockint_marker_published");
+   CAZFileProofStore store; CAZClockProofWriter writer;
+   AZAssert(store.Configure(home,error) && writer.Configure(store,home,b,error),"clockint_writer_configured");
+   AZClockLeasePolicy prod_policy=ci_policy; prod_policy.confirmed=true;
+   AZClockLineage lineages[]; AZCILineages(lineages,prod_policy,ci_map);
+   AZAssert(writer.Begin(lineages,error),"clockint_writer_begin");
+   CAZCIFakeSource source; CAZCIFakeTransport cloudflare,google;
+   source.AddQuote(1767671995900,B0); source.AddQuote(1767671996100,B0+200);
+   source.AddQuote(1767671996900,B0+1000); source.AddQuote(1767671998450,B0+2500);
+   source.AddQuote(1767671999000,B0+3500); source.AddQuote(1767672000000,B0+4500);
+   cloudflare.AddReply(200,"Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n","trace-body",B0+50,B0+150,false);
+   google.AddReply(204,"Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n","",B0+1050,B0+1150,false);
+   CAZClockProducer producer;
+   AZAssert(producer.Configure(b,prod_policy,ci_map,"svc-ci",challenge,writer,GetPointer(source),GetPointer(cloudflare),GetPointer(google),error),"clockint_producer_configured");
+   int stage=0; bool stepped=false;
+   bool pair1=producer.PairStep(false,stage,error); int stage1=stage;
+   bool pair2=producer.PairStep(false,stage,error);
+   AZAssert(pair1 && stage1==0 && pair2 && stage==1 && cloudflare.requests+google.requests==2,"clockint_pair_complete");
+   AZClockLease lease; bool have_lease=producer.Lease(lease);
+   AZAssert(have_lease && lease.observed_utc==1767661198 && lease.observed_server==1767671998 && lease.pair_uptime_msc==B0+2500 && lease.consumer_instance==challenge.consumer_instance && lease.challenge_nonce==challenge.nonce,"clockint_lease_fields");
+   bool seed_ok=producer.PollFromSource(stepped,error); bool seed_stepped=stepped;
+   bool step_ok=producer.PollFromSource(stepped,error);
+   AZClockCoverage coverage; bool cov_ok=producer.Coverage(coverage,error);
+   AZClockProofHead head; bool head_ok=producer.Head(head);
+   AZAssert(seed_ok && !seed_stepped && step_ok && stepped && cov_ok && head_ok && ArraySize(coverage.rows)==1,"clockint_poll_step");
+   AZServiceSnapshot frame; frame.binding=b; frame.id="ci-service-1"; frame.sequence=1;
+   frame.produced_server=lease.observed_server; frame.expires_server=lease.observed_server+600;
+   frame.config_id="native-fixture-config"; frame.config_version="v1"; frame.clock_status="ready";
+   frame.clock_source_id=AZ03_CLOCK_LEASE_SOURCE_ID; frame.clock_source_version=AZ03_CLOCK_LEASE_SOURCE_VERSION;
+   frame.service_instance="svc-ci"; frame.consumer_instance=challenge.consumer_instance; frame.challenge_nonce=challenge.nonce;
+   frame.produced_uptime_msc=producer.ProducedUptime(); frame.pair_uptime_msc=producer.PairUptime();
+   frame.lease=lease; frame.coverage=coverage; frame.proof_head=head;
+   string frame_digest=""; AZServiceDigestV2(frame,frame_digest);
+   AZServiceSnapshot loaded; bool published=AZPublishServiceSnapshotV2(home,frame,error);
+   bool load_ok=false; if(published) load_ok=inputs.LoadOperating(loaded,error);
+   AZAssert(published && load_ok && loaded.sequence==1 && AZClockCoverageEqual(loaded.coverage,coverage) && loaded.proof_head.last_digest==head.last_digest,"clockint_frame_published_load_operating");
+   controller.TradeChanged(); bool timer_ok=controller.Timer(error);
+   AZState state; controller.State(state); AZHealth health; controller.Health(health);
+   string service_reason=""; string service_status="";
+   for(int i=0;i<ArraySize(health.components);i++) if(health.components[i].name=="service") { service_status=health.components[i].status; service_reason=health.components[i].reason; }
+   AZAssert(timer_ok && state.controller.service_sequence==1 && state.controller.service_digest==frame_digest && service_status=="ready","timer_replays_producer_frame");
+   AZControllerRefreshService(controller,error); controller.State(state);
+   AZAssert(state.controller.service_sequence==1 && state.controller.service_digest==frame_digest,"repeat_frame_idempotent");
+   controller.Shutdown();
+   CAZServiceInputs inputs2; inputs2.Configure(home,b,error);
+   CAZController restarted;
+   AZAssert(restarted.Init(AZStateRoot(),b,az_controller_build,az_controller_reference,error,GetPointer(broker),GetPointer(rates),GetPointer(inputs2),false),"clockint_restart_init");
+   restarted.TradeChanged(); bool restart_timer=restarted.Timer(error); restarted.State(state);
+   AZAssert(state.controller.service_sequence==1 && state.controller.service_digest==frame_digest,"restart_requires_new_pair_and_preserves_mapping");
+   restarted.Shutdown();
+   // The adopted checkpoint is durable in the journal before any feed
+   // step runs on it: reload the journal after both controllers shut
+   // down and compare the committed trailer with the adopted frame.
+   CAZOwnership wowner; CAZJournal wjournal;
+   bool wopen=wowner.Configure(AZStateRoot(),error) && wowner.Acquire(b,error) && wjournal.Configure(AZStateRoot(),b,GetPointer(wowner),error);
+   AZState wstate; bool wload=false; if(wopen) wload=wjournal.Load(wstate,error);
+   uchar wtrailer[]; bool wpresent=wjournal.TrailerPresent(); bool wget=false; if(wpresent) wget=wjournal.Trailer(wtrailer);
+   AZOperatingClockCheckpoint wdecoded; bool wdpresent=false; bool wdec=false;
+   if(wget) wdec=AZOperatingTrailerDecode(wtrailer,wdecoded,wdpresent,error);
+   AZAssert(wopen && wload && wpresent && wget && wdec && wdpresent && AZClockCoverageEqual(wdecoded.coverage,coverage) && wdecoded.proof_head.last_digest==head.last_digest,"checkpoint_commit_before_feed_watermark");
+   wjournal.Close(); wowner.Release(error);
+   // ============ Component adoption chain ============
+   AZBinding cb; AZCIBinding(cb);
+   AZClockMap cmap; AZCIMap(cmap);
+   string cmap_digest=""; AZClockMapDigest(cmap,cmap_digest,error);
+   AZClockLeasePolicy cpolicy; AZCIPolicy(cpolicy,cmap_digest);
+   CAZClockRuntime crt; crt.Init(cb,1,error);
+   AZClockChallenge cchallenge; crt.Challenge(cchallenge,error);
+   string chome=AZCIHome("chain");
+   AZClockCoverage ccov; AZClockProofHead chead; AZClockLease clease;
+   bool cframe=AZCIFrame(chome,cpolicy,cmap,"svc-ci",cchallenge,ccov,chead,clease,error);
+   AZServiceSnapshot csnap; csnap.binding=cb; csnap.id="ci-chain-1"; csnap.sequence=1;
+   csnap.produced_server=clease.observed_server; csnap.expires_server=clease.observed_server+600;
+   csnap.config_id="cfg"; csnap.config_version="1"; csnap.clock_status="ready";
+   csnap.clock_source_id=AZ03_CLOCK_LEASE_SOURCE_ID; csnap.clock_source_version=AZ03_CLOCK_LEASE_SOURCE_VERSION;
+   csnap.service_instance="svc-ci"; csnap.consumer_instance=cchallenge.consumer_instance; csnap.challenge_nonce=cchallenge.nonce;
+   csnap.produced_uptime_msc=14500; csnap.pair_uptime_msc=12500;
+   csnap.lease=clease; csnap.coverage=ccov; csnap.proof_head=chead;
+   AZClockLineage clin[]; AZCILineages(clin,cpolicy,cmap);
+   CAZFileProofStore cstore; cstore.Configure(chome,error);
+   CAZClockReplayCursor ccursor; int cstatus=AZCIReplay(chead,cstore,clin,ccursor,error);
+   AZClockCoverage cverified; bool cver_ok=false; if(cstatus==AZ_CLOCK_REPLAY_READY) cver_ok=ccursor.VerifiedCoverage(cverified,error);
+   AZAssert(cframe && cstatus==AZ_CLOCK_REPLAY_READY && cver_ok && AZClockCoverageEqual(cverified,ccov),"clockint_chain_replay_verified");
+   uchar tbody[]; int tn=StringToCharArray("trace-body",tbody,0,WHOLE_ARRAY,CP_UTF8)-1; if(tn<0) tn=0; ArrayResize(tbody,tn);
+   string tbody_sha=""; AZBinaryDigest(tbody,tbody_sha);
+   bool tbody_deleted=FileDelete(chome+"clock-proof/artifacts/"+tbody_sha,FILE_COMMON);
+   CAZClockReplayCursor bcur; int bstatus=AZCIReplay(chead,cstore,clin,bcur,error);
+   AZAssert(tbody_deleted && bstatus!=AZ_CLOCK_REPLAY_READY,"missing_interior_body_blocks_before_feed");
+   AZClockProofHead forged=chead; forged.last_digest=AZCIHex64("f");
+   CAZClockReplayCursor fcur; int fstatus=AZCIReplay(forged,cstore,clin,fcur,error);
+   AZAssert(fstatus!=AZ_CLOCK_REPLAY_READY,"arbitrary_summary_head_refused");
+   // ============ Skipped frames A/B/C ============
+   string shome=AZCIHome("skipped");
+   AZCIMakeDirs(shome);
+   CAZFileProofStore sstore; CAZClockProofWriter swriter;
+   bool ssetup=sstore.Configure(shome,error) && swriter.Configure(sstore,shome,cb,error);
+   AZClockLineage slin[]; AZCILineages(slin,cpolicy,cmap);
+   bool sbegin=false; if(ssetup) sbegin=swriter.Begin(slin,error);
+   CAZCIFakeSource ssource; CAZCIFakeTransport scloud,sgoogle;
+   ssource.AddQuote(1767671995900,9950); ssource.AddQuote(1767671996100,10150);
+   ssource.AddQuote(1767671996900,10950); ssource.AddQuote(1767671998450,12500);
+   ssource.AddQuote(1767671999000,13500); ssource.AddQuote(1767672000000,14500);
+   ssource.AddQuote(1767672001000,15500); ssource.AddQuote(1767672002000,16500);
+   scloud.AddReply(200,"Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n","trace-body",10000,10100,false);
+   sgoogle.AddReply(204,"Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n","",11000,11100,false);
+   CAZClockProducer sprod;
+   bool sconf=sprod.Configure(cb,cpolicy,cmap,"svc-ci",cchallenge,swriter,GetPointer(ssource),GetPointer(scloud),GetPointer(sgoogle),error);
+   int sstage=0; bool sstepped=false;
+   bool sp1=sprod.PairStep(false,sstage,error); bool sp2=sprod.PairStep(false,sstage,error);
+   bool sseed=sprod.PollFromSource(sstepped,error); bool seed_stepped=sstepped;
+   bool sA=sprod.PollFromSource(sstepped,error); bool stepA_stepped=sstepped;
+   AZClockCoverage covA; AZClockProofHead headA; bool covA_ok=false;
+   if(sA) covA_ok=sprod.Coverage(covA,error) && sprod.Head(headA);
+   bool sB=sprod.PollFromSource(sstepped,error);
+   AZClockCoverage covB; AZClockProofHead headB; bool covB_ok=false;
+   if(sB) covB_ok=sprod.Coverage(covB,error) && sprod.Head(headB);
+   bool sC=sprod.PollFromSource(sstepped,error);
+   AZClockCoverage covC; AZClockProofHead headC; AZClockLease slease; bool covC_ok=false;
+   if(sC) covC_ok=sprod.Coverage(covC,error) && sprod.Head(headC) && sprod.Lease(slease);
+   AZAssert(ssetup && sbegin && sconf && sp1 && sp2 && sseed && !seed_stepped && sA && stepA_stepped && sB && sC && covA_ok && covB_ok && covC_ok && ArraySize(covA.rows)==1 && ArraySize(covB.rows)==2 && ArraySize(covC.rows)==3,"skipped_frame_setup_chain");
+   // B is never replayed on its own: only the C replay runs, and it
+   // must verify the complete A/B/C evidence with exact C bytes.
+   CAZClockReplayCursor scur; int sstatus=AZCIReplay(headC,sstore,slin,scur,error);
+   AZClockCoverage sverified; bool sver_ok=false; if(sstatus==AZ_CLOCK_REPLAY_READY) sver_ok=scur.VerifiedCoverage(sverified,error);
+   AZAssert(sstatus==AZ_CLOCK_REPLAY_READY && sver_ok && AZClockCoverageEqual(sverified,covC),"skipped_frame_chain_continuation");
+   AZClockProofHead forgedC=headC; forgedC.last_digest=AZCIHex64("f");
+   bool mark_forged=false; if(sstatus==AZ_CLOCK_REPLAY_READY) mark_forged=scur.MarkAccepted(forgedC,covC,error);
+   AZAssert(!mark_forged,"skipped_frame_forged_summary_wrong_accepted_head_refused");
+   AZClockProofHead badHead=headC; badHead.last_batch_name="v2-"+AZCIHex64("0")+".bin"; badHead.last_batch_sha256=AZCIHex64("0");
+   CAZClockReplayCursor tcur; int tstatus=AZCIReplay(badHead,sstore,slin,tcur,error);
+   AZAssert(tstatus!=AZ_CLOCK_REPLAY_READY,"skipped_frame_target_not_ready_refused");
+   CAZClockReplayCursor acur; int astatus=AZCIReplay(headA,sstore,slin,acur,error);
+   bool markA=false; if(astatus==AZ_CLOCK_REPLAY_READY) markA=acur.MarkAccepted(headA,covA,error);
+   int adv=AZ_CLOCK_REPLAY_ERROR; if(markA) adv=acur.Advance(headC,sstore,slin,error);
+   int aguard=0; while(adv==AZ_CLOCK_REPLAY_PENDING && aguard++<100000) adv=acur.Advance(headC,sstore,slin,error);
+   AZClockProofHead tamperedA=headA; tamperedA.last_digest=AZCIHex64("e");
+   bool proves_bad=false; if(adv==AZ_CLOCK_REPLAY_READY) proves_bad=acur.ProvesCoverageAdvance(tamperedA,covA,headC,error);
+   AZAssert(astatus==AZ_CLOCK_REPLAY_READY && markA && adv==AZ_CLOCK_REPLAY_READY && !proves_bad,"skipped_frame_proves_tampered_accepted_refused");
+   // ============ Coalesced frame (300 steps, multi-batch) ============
+   string khome=AZCIHome("coalesced");
+   AZCIMakeDirs(khome);
+   CAZFileProofStore kstore; CAZClockProofWriter kwriter;
+   bool ksetup=kstore.Configure(khome,error) && kwriter.Configure(kstore,khome,cb,error);
+   AZClockLineage klin[]; AZCILineages(klin,cpolicy,cmap);
+   bool kbegin=false; if(ksetup) kbegin=kwriter.Begin(klin,error);
+   CAZCIFakeSource ksource; CAZCIFakeTransport kcloud,kgoogle;
+   ksource.AddQuote(1767671995900,9950); ksource.AddQuote(1767671996100,10150);
+   ksource.AddQuote(1767671996900,10950); ksource.AddQuote(1767671998450,12500);
+   ksource.AddQuote(1767671999000,13500);
+   for(int qi=0;qi<300;qi++) ksource.AddQuote(1767672000000+qi*1000,14500+qi*1000);
+   kcloud.AddReply(200,"Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n","trace-body",10000,10100,false);
+   kgoogle.AddReply(204,"Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n","",11000,11100,false);
+   CAZClockProducer kprod;
+   bool kconf=kprod.Configure(cb,cpolicy,cmap,"svc-ci",cchallenge,kwriter,GetPointer(ksource),GetPointer(kcloud),GetPointer(kgoogle),error);
+   int kstage=0; bool kstepped=false;
+   bool kp1=kprod.PairStep(false,kstage,error); bool kp2=kprod.PairStep(false,kstage,error);
+   bool kseed=kprod.PollFromSource(kstepped,error);
+   int ksteps=0; bool kpoll_ok=true;
+   for(int pi=0;pi<300;pi++) { bool ok=kprod.PollFromSource(kstepped,error); if(!ok || !kstepped) kpoll_ok=false; else ksteps++; }
+   AZClockCoverage kcov; AZClockProofHead khead; AZClockLease klease;
+   bool kcov_ok=kprod.Coverage(kcov,error) && kprod.Head(khead) && kprod.Lease(klease);
+   CAZClockReplayCursor kcur; int kstatus=AZCIReplay(khead,kstore,klin,kcur,error);
+   AZClockCoverage kverified; bool kver_ok=false; if(kstatus==AZ_CLOCK_REPLAY_READY) kver_ok=kcur.VerifiedCoverage(kverified,error);
+   string kdigest=""; bool kdig_ok=AZOperatingCoverageDigest(kcov,kdigest,error);
+   AZAssert(ksetup && kbegin && kconf && kp1 && kp2 && kseed && kpoll_ok && ksteps==300 && kcov_ok && kstatus==AZ_CLOCK_REPLAY_READY && kver_ok && AZClockCoverageEqual(kverified,kcov) && kdig_ok && kdigest==kcov.digest && ArraySize(kcov.rows)==300,"coalesced_frame_postcommit_readiness");
+   int kbatch_count=0; string kother_batch="";
+   string kfound="";
+   long kfh=FileFindFirst(khome+"clock-proof/v2-*.bin",kfound,FILE_COMMON);
+   if(kfh>=0)
+   {
+      do { kbatch_count++; if(kfound!=khead.last_batch_name) kother_batch=kfound; } while(FileFindNext(kfh,kfound));
+      FileFindClose(kfh);
+   }
+   bool kdeleted=false;
+   if(StringLen(kother_batch)>0) kdeleted=FileDelete(khome+"clock-proof/"+kother_batch,FILE_COMMON);
+   CAZClockReplayCursor mcur; int mstatus=AZCIReplay(khead,kstore,klin,mcur,error);
+   AZAssert(kbatch_count>=2 && kdeleted && mstatus!=AZ_CLOCK_REPLAY_READY,"skipped_frame_missing_middle_refused");
+   // ============ Post-commit readiness and fresh same coverage ============
+   // The chain home lost its cloudflare artifact above; AZServiceClock
+   // does not replay, so the adopted-checkpoint checks still run here.
+   AZClockProcessMarker cmarker; cmarker.binding=cb; cmarker.service_instance="svc-ci"; cmarker.started_uptime_msc=9950;
+   crt.SetUptimeForTest(14600);
+   bool caccept=crt.Accept(csnap,cmarker,error);
+   AZOperatingClockCheckpoint cadopt; cadopt.policy=cpolicy; cadopt.lease=clease; cadopt.coverage=ccov; cadopt.proof_head=chead;
+   ArrayResize(cadopt.lineages,1); cadopt.lineages[0]=clin[0]; cadopt.lineage_root=AZCIHex64("r"); cadopt.last_server=1767672000; cadopt.last_utc=1767661200; cadopt.accepted_service_sequence=1;
+   AZLocalConfiguration cconfig; cconfig.confirmed=true; cconfig.binding=cb; cconfig.id="cfg"; cconfig.version="1"; cconfig.clock=cmap;
+   AZQuote cquote; cquote.server_epoch=1767672000; cquote.bid=999; cquote.ask=1000;
+   bool cclock_ok=false; if(caccept) cclock_ok=AZServiceClock(csnap,cconfig,cadopt,crt,cquote,error);
+   AZClockMap ceff; bool ceff_ok=AZOperatingView(cmap,cadopt.lineages,ceff,error);
+   AZAssert(cframe && caccept && cclock_ok && ceff_ok,"postcommit_operating_readiness");
+   AZServiceSnapshot csnap2=csnap; csnap2.sequence=2;
+   crt.SetUptimeForTest(15600);
+   bool caccept2=crt.Accept(csnap2,cmarker,error);
+   bool cclock2=false; if(caccept2) cclock2=AZServiceClock(csnap2,cconfig,cadopt,crt,cquote,error);
+   AZAssert(caccept2 && cclock2,"new_fresh_frame_same_coverage");
+   // ============ Check-gap preservation ============
+   CAZClockRuntime grt; grt.Init(cb,1,error);
+   AZClockChallenge gchallenge; grt.Challenge(gchallenge,error);
+   string ghome=AZCIHome("gap");
+   AZClockCoverage gcov; AZClockProofHead ghead; AZClockLease glease;
+   bool gframe=AZCIFrame(ghome,cpolicy,cmap,"svc-ci",gchallenge,gcov,ghead,glease,error);
+   AZServiceSnapshot gsnap; gsnap.binding=cb; gsnap.id="ci-gap-1"; gsnap.sequence=1;
+   gsnap.produced_server=glease.observed_server; gsnap.expires_server=glease.observed_server+600;
+   gsnap.config_id="cfg"; gsnap.config_version="1"; gsnap.clock_status="ready";
+   gsnap.clock_source_id=AZ03_CLOCK_LEASE_SOURCE_ID; gsnap.clock_source_version=AZ03_CLOCK_LEASE_SOURCE_VERSION;
+   gsnap.service_instance="svc-ci"; gsnap.consumer_instance=gchallenge.consumer_instance; gsnap.challenge_nonce=gchallenge.nonce;
+   gsnap.produced_uptime_msc=14500; gsnap.pair_uptime_msc=12500;
+   gsnap.lease=glease; gsnap.coverage=gcov; gsnap.proof_head=ghead;
+   AZClockProcessMarker gmarker; gmarker.binding=cb; gmarker.service_instance="svc-ci"; gmarker.started_uptime_msc=9950;
+   AZQuote gquote; gquote.server_epoch=1767672000; gquote.bid=999; gquote.ask=1000;
+   grt.SetUptimeForTest(14600);
+   bool gaccept=grt.Accept(gsnap,gmarker,error);
+   long gutc=0; bool gnow1=false; if(gaccept) gnow1=grt.Now(glease,gquote,gutc,error);
+   grt.SetUptimeForTest(17601);
+   long gutc2=0; bool gnow_gap=grt.Now(glease,gquote,gutc2,error);
+   AZServiceSnapshot gold=gsnap; gold.produced_uptime_msc=17601;
+   bool gold_accept=grt.Accept(gold,gmarker,error);
+   long gutc3=0; bool gnow_old=false; if(gold_accept) gnow_old=grt.Now(glease,gquote,gutc3,error);
+   AZAssert(gframe && gaccept && gnow1 && !gnow_gap && gold_accept && !gnow_old,"new_frame_old_pair_cannot_clear_check_gap");
+   AZServiceSnapshot gnew=gsnap; gnew.pair_uptime_msc=17601; gnew.produced_uptime_msc=17601; gnew.lease.pair_uptime_msc=17601;
+   grt.SetUptimeForTest(17601);
+   bool gnew_accept=grt.Accept(gnew,gmarker,error);
+   grt.SetUptimeForTest(18601);
+   long gutc4=0; bool gnow_new=false; if(gnew_accept) gnow_new=grt.Now(gnew.lease,gquote,gutc4,error);
+   AZAssert(gnew_accept && gnow_new,"clockint_fresh_pair_recovers_gap");
+   // ============ Marker race ============
+   CAZClockRuntime mrt; mrt.Init(cb,1,error);
+   AZClockChallenge mchallenge; mrt.Challenge(mchallenge,error);
+   string mhome=AZCIHome("marker");
+   AZClockCoverage mcov; AZClockProofHead mhead; AZClockLease mlease;
+   bool mframe=AZCIFrame(mhome,cpolicy,cmap,"svc-ci",mchallenge,mcov,mhead,mlease,error);
+   AZServiceSnapshot msnap; msnap.binding=cb; msnap.id="ci-marker-1"; msnap.sequence=1;
+   msnap.produced_server=mlease.observed_server; msnap.expires_server=mlease.observed_server+600;
+   msnap.config_id="cfg"; msnap.config_version="1"; msnap.clock_status="ready";
+   msnap.clock_source_id=AZ03_CLOCK_LEASE_SOURCE_ID; msnap.clock_source_version=AZ03_CLOCK_LEASE_SOURCE_VERSION;
+   msnap.service_instance="svc-ci"; msnap.consumer_instance=mchallenge.consumer_instance; msnap.challenge_nonce=mchallenge.nonce;
+   msnap.produced_uptime_msc=14500; msnap.pair_uptime_msc=12500;
+   msnap.lease=mlease; msnap.coverage=mcov; msnap.proof_head=mhead;
+   AZClockProcessMarker mx; mx.binding=cb; mx.service_instance="svc-ci"; mx.started_uptime_msc=9950;
+   AZQuote mquote; mquote.server_epoch=1767672000; mquote.bid=999; mquote.ask=1000;
+   mrt.SetUptimeForTest(14600);
+   bool maccept=mrt.Accept(msnap,mx,error);
+   long mutc=0; bool mnow=false; if(maccept) mnow=mrt.Now(mlease,mquote,mutc,error);
+   AZServiceSnapshot msnap2=msnap; msnap2.service_instance="svc-other";
+   AZClockProcessMarker my; my.binding=cb; my.service_instance="svc-other"; my.started_uptime_msc=9950;
+   bool maccept2=mrt.Accept(msnap2,my,error);
+   long mutc2=0; bool mnow2=false; if(maccept2) mnow2=mrt.Now(mlease,mquote,mutc2,error);
+   AZAssert(mframe && maccept && mnow && maccept2 && !mnow2,"marker_race_refused");
+   // ============ Candidate never operating-ready ============
+   AZLocalConfiguration uconfig; uconfig.confirmed=false; uconfig.binding=cb; uconfig.id="cfg"; uconfig.version="1"; uconfig.clock=cmap;
+   bool cand_clock=AZServiceClock(csnap,uconfig,cadopt,crt,cquote,error);
+   CAZClockRuntime urt; urt.Init(cb,1,error);
+   long uutc=0; bool cand_now=urt.Now(clease,cquote,uutc,error);
+   AZAssert(!cand_clock && !cand_now,"candidate_never_operating_ready");
+   // ============ Journal lifecycle ============
+   CAZExecutionBroker jbroker; CAZMutableState jshared; AZSetup jsetup; AZReadiness jready;
+   AZControllerFixture(jbroker,jshared,jsetup,jready,"9781");
+   AZBinding jb=jshared.value.envelope.binding;
+   CAZOwnership jowner; CAZJournal jjournal;
+   bool jopen=jowner.Configure(AZStateRoot(),error) && jowner.Acquire(jb,error) && jjournal.Configure(AZStateRoot(),jb,GetPointer(jowner),error);
+   AZState jstate=jshared.value; jstate.journal.owner_generation=jowner.Generation();
+   bool jcreate=false; if(jopen) jcreate=jjournal.Create(jstate,error);
+   AZOperatingClockCheckpoint jcp; AZCICheckpoint(jcp,cpolicy,cmap);
+   uchar jt1[],jt2[]; bool jenc1=AZOperatingTrailerEncode(jcp,jt1,error); bool jenc2=AZOperatingTrailerEncode(jcp,jt2,error);
+   string jd1="",jd2=""; bool jdig1=false,jdig2=false;
+   if(jenc1) jdig1=AZBinaryDigest(jt1,jd1); if(jenc2) jdig2=AZBinaryDigest(jt2,jd2);
+   AZAssert(jopen && jcreate && !jjournal.TrailerPresent() && jenc1 && jenc2 && jdig1 && jdig2 && jd1==jd2,"fresh_journal_flags_deterministic");
+   CAZExecutionBroker jbroker2; CAZMutableState jshared2; AZSetup jsetup2; AZReadiness jready2;
+   AZControllerFixture(jbroker2,jshared2,jsetup2,jready2,"9782");
+   AZBinding jb2=jshared2.value.envelope.binding;
+   CAZOwnership jowner2; CAZJournal jjournal2;
+   bool jopen2=jowner2.Configure(AZStateRoot(),error) && jowner2.Acquire(jb2,error) && jjournal2.Configure(AZStateRoot(),jb2,GetPointer(jowner2),error);
+   AZState jstate2=jshared2.value; jstate2.journal.owner_generation=jowner2.Generation();
+   bool jcreate2=false; if(jopen2) jcreate2=jjournal2.Create(jstate2,error);
+   AZOperatingClockCheckpoint jcp2; AZCICheckpoint(jcp2,cpolicy,cmap);
+   uchar jt[]; bool jenc=AZOperatingTrailerEncode(jcp2,jt,error);
+   bool jstage=false; if(jenc) jstage=jjournal2.SetOperatingTrailer(jt,error);
+   AZState js2=jstate2; js2.journal.sequence=jjournal2.Sequence(); js2.journal.owner_generation=jowner2.Generation();
+   bool jcommit1=false; if(jstage) jcommit1=jjournal2.Commit(js2,error);
+   jjournal2.Close();
+   CAZJournal jjournal2b; jjournal2b.Configure(AZStateRoot(),jb2,GetPointer(jowner2),error);
+   AZState jrstate2; bool jrload2=jjournal2b.Load(jrstate2,error);
+   uchar jread1[]; bool jpresent1=jjournal2b.TrailerPresent(); bool jget1=false; if(jpresent1) jget1=jjournal2b.Trailer(jread1);
+   string jrd1=""; bool jrdd1=false; if(jget1) jrdd1=AZBinaryDigest(jread1,jrd1);
+   string jtd=""; bool jtdd=AZBinaryDigest(jt,jtd);
+   AZAssert(jopen2 && jcreate2 && jcommit1 && jrload2 && jpresent1 && jget1 && jrdd1 && jrd1==jtd,"confirm_then_ordinary_commits_keep_trailer");
+   AZState js3=jrstate2; js3.journal.sequence=jjournal2b.Sequence(); js3.journal.owner_generation=jowner2.Generation();
+   bool jcommit2=jjournal2b.Commit(js3,error);
+   jjournal2b.Close();
+   CAZJournal jjournal2c; jjournal2c.Configure(AZStateRoot(),jb2,GetPointer(jowner2),error);
+   AZState jrstate2c; bool jrload2c=jjournal2c.Load(jrstate2c,error);
+   uchar jread2[]; bool jpresent2=jjournal2c.TrailerPresent(); bool jget2=false; if(jpresent2) jget2=jjournal2c.Trailer(jread2);
+   string jrd2=""; bool jrdd2=false; if(jget2) jrdd2=AZBinaryDigest(jread2,jrd2);
+   AZAssert(jcommit2 && jrload2c && jpresent2 && jget2 && jrdd2 && jrd2==jtd,"clockint_ordinary_commit_preserves_trailer");
+   jjournal2c.Close();
+   CAZExecutionBroker jbroker3; CAZMutableState jshared3; AZSetup jsetup3; AZReadiness jready3;
+   AZControllerFixture(jbroker3,jshared3,jsetup3,jready3,"9783");
+   AZBinding jb3=jshared3.value.envelope.binding;
+   CAZOwnership jowner3; CAZJournal jjournal3;
+   bool jopen3=jowner3.Configure(AZStateRoot(),error) && jowner3.Acquire(jb3,error) && jjournal3.Configure(AZStateRoot(),jb3,GetPointer(jowner3),error);
+   AZState jstate3=jshared3.value; jstate3.journal.owner_generation=jowner3.Generation();
+   bool jcreate3=false; if(jopen3) jcreate3=jjournal3.Create(jstate3,error);
+   AZOperatingClockCheckpoint jcp3; AZCICheckpoint(jcp3,cpolicy,cmap);
+   jcp3.coverage=ccov; jcp3.proof_head=chead; jcp3.lease=clease; jcp3.accepted_service_sequence=1;
+   uchar jt3[]; bool jenc3=AZOperatingTrailerEncode(jcp3,jt3,error);
+   bool jstage3=false; if(jenc3) jstage3=jjournal3.SetOperatingTrailer(jt3,error);
+   AZState js3b=jstate3; js3b.journal.sequence=jjournal3.Sequence(); js3b.journal.owner_generation=jowner3.Generation();
+   bool jcommit3=false; if(jstage3) jcommit3=jjournal3.Commit(js3b,error);
+   AZState js3c=js3b; js3c.journal.sequence=jjournal3.Sequence(); js3c.journal.owner_generation=jowner3.Generation();
+   bool jcommit3b=false; if(jcommit3) jcommit3b=jjournal3.Commit(js3c,error);
+   jjournal3.Close();
+   CAZJournal jjournal3b; jjournal3b.Configure(AZStateRoot(),jb3,GetPointer(jowner3),error);
+   AZState jrstate3; bool jrload3=jjournal3b.Load(jrstate3,error);
+   uchar jread3[]; bool jpresent3=jjournal3b.TrailerPresent(); bool jget3=false; if(jpresent3) jget3=jjournal3b.Trailer(jread3);
+   AZOperatingClockCheckpoint jdec3; bool dpresent3=false; bool jdec3=false;
+   if(jget3) jdec3=AZOperatingTrailerDecode(jread3,jdec3,dpresent3,error);
+   AZAssert(jopen3 && jcreate3 && jcommit3 && jcommit3b && jrload3 && jpresent3 && jget3 && jdec3 && dpresent3 && jdec3.policy.generation==1 && ArraySize(jdec3.coverage.rows)==1 && jdec3.proof_head.last_digest==chead.last_digest,"coverage_then_ordinary_commit_restart_keeps_checkpoint");
+   jjournal3b.Close();
+   CAZExecutionBroker jbroker4; CAZMutableState jshared4; AZSetup jsetup4; AZReadiness jready4;
+   AZControllerFixture(jbroker4,jshared4,jsetup4,jready4,"9784");
+   AZBinding jb4=jshared4.value.envelope.binding;
+   CAZOwnership jowner4; CAZJournal jjournal4;
+   bool jopen4=jowner4.Configure(AZStateRoot(),error) && jowner4.Acquire(jb4,error) && jjournal4.Configure(AZStateRoot(),jb4,GetPointer(jowner4),error);
+   AZState jstate4=jshared4.value; jstate4.journal.owner_generation=jowner4.Generation();
+   bool jcreate4=false; if(jopen4) jcreate4=jjournal4.Create(jstate4,error);
+   AZOperatingClockCheckpoint jcp4; AZCICheckpoint(jcp4,cpolicy,cmap);
+   uchar jt4[]; AZOperatingTrailerEncode(jcp4,jt4,error);
+   bool jstage4=jjournal4.SetOperatingTrailer(jt4,error);
+   AZState js4=jstate4; js4.journal.sequence=jjournal4.Sequence(); js4.journal.owner_generation=jowner4.Generation();
+   bool jcommit4=false; if(jstage4) jcommit4=jjournal4.Commit(js4,error);
+   AZOperatingClockCheckpoint jcp4b; AZCICheckpoint(jcp4b,cpolicy,cmap); jcp4b.accepted_service_sequence=99;
+   uchar jt4b[]; AZOperatingTrailerEncode(jcp4b,jt4b,error);
+   bool jstage4b=jjournal4.SetOperatingTrailer(jt4b,error);
+   AZState js4bad=js4; js4bad.journal.sequence=jjournal4.Sequence()+99; js4bad.journal.owner_generation=jowner4.Generation();
+   bool jbad=false; if(jstage4b) jbad=jjournal4.Commit(js4bad,error);
+   AZState js4c=js4; js4c.journal.sequence=jjournal4.Sequence(); js4c.journal.owner_generation=jowner4.Generation();
+   bool jcommit4c=false; if(!jbad) jcommit4c=jjournal4.Commit(js4c,error);
+   jjournal4.Close();
+   CAZJournal jjournal4b; jjournal4b.Configure(AZStateRoot(),jb4,GetPointer(jowner4),error);
+   AZState jrstate4; bool jrload4=jjournal4b.Load(jrstate4,error);
+   uchar jread4[]; bool jpresent4=jjournal4b.TrailerPresent(); bool jget4=false; if(jpresent4) jget4=jjournal4b.Trailer(jread4);
+   string jrd4=""; bool jrdd4=false; if(jget4) jrdd4=AZBinaryDigest(jread4,jrd4);
+   string jtd4=""; bool jtdd4=AZBinaryDigest(jt4,jtd4);
+   AZAssert(jopen4 && jcreate4 && jcommit4 && !jbad && jcommit4c && jrload4 && jpresent4 && jget4 && jrdd4 && jrd4==jtd4,"failed_staged_commit_keeps_old_authority");
+   jjournal4b.Close();
+   CAZExecutionBroker jbroker5; CAZMutableState jshared5; AZSetup jsetup5; AZReadiness jready5;
+   AZControllerFixture(jbroker5,jshared5,jsetup5,jready5,"9785");
+   AZBinding jb5=jshared5.value.envelope.binding;
+   CAZOwnership jowner5; CAZJournal jjournal5;
+   bool jopen5=jowner5.Configure(AZStateRoot(),error) && jowner5.Acquire(jb5,error) && jjournal5.Configure(AZStateRoot(),jb5,GetPointer(jowner5),error);
+   AZState jstate5=jshared5.value; jstate5.journal.owner_generation=jowner5.Generation();
+   bool jcreate5=false; if(jopen5) jcreate5=jjournal5.Create(jstate5,error);
+   AZOperatingClockCheckpoint jcp5; AZCICheckpoint(jcp5,cpolicy,cmap);
+   uchar jt5[]; AZOperatingTrailerEncode(jcp5,jt5,error);
+   bool jstage5=jjournal5.SetOperatingTrailer(jt5,error);
+   AZState js5=jstate5; js5.journal.sequence=jjournal5.Sequence(); js5.journal.owner_generation=jowner5.Generation();
+   bool jcommit5=false; if(jstage5) jcommit5=jjournal5.Commit(js5,error);
+   AZOperatingClockCheckpoint jcp5b; AZCICheckpoint(jcp5b,cpolicy,cmap); jcp5b.accepted_service_sequence=99;
+   uchar jt5b[]; AZOperatingTrailerEncode(jcp5b,jt5b,error);
+   bool jstage5b=jjournal5.SetOperatingTrailer(jt5b,error);
+   jjournal5.Close();
+   CAZJournal jjournal5b; jjournal5b.Configure(AZStateRoot(),jb5,GetPointer(jowner5),error);
+   AZState jrstate5; bool jrload5=jjournal5b.Load(jrstate5,error);
+   uchar jread5[]; bool jpresent5=jjournal5b.TrailerPresent(); bool jget5=false; if(jpresent5) jget5=jjournal5b.Trailer(jread5);
+   string jrd5=""; bool jrdd5=false; if(jget5) jrdd5=AZBinaryDigest(jread5,jrd5);
+   string jtd5=""; bool jtdd5=AZBinaryDigest(jt5,jtd5);
+   AZAssert(jopen5 && jcreate5 && jcommit5 && jstage5b && jrload5 && jpresent5 && jget5 && jrdd5 && jrd5==jtd5,"abandoned_stage_not_applied_later");
+   jjournal5b.Close();
+   CAZExecutionBroker jbroker6; CAZMutableState jshared6; AZSetup jsetup6; AZReadiness jready6;
+   AZControllerFixture(jbroker6,jshared6,jsetup6,jready6,"9786");
+   AZBinding jb6=jshared6.value.envelope.binding;
+   CAZOwnership jowner6; CAZJournal jjournal6;
+   bool jopen6=jowner6.Configure(AZStateRoot(),error) && jowner6.Acquire(jb6,error) && jjournal6.Configure(AZStateRoot(),jb6,GetPointer(jowner6),error);
+   AZState jstate6=jshared6.value; jstate6.journal.owner_generation=jowner6.Generation();
+   bool jcreate6=false; if(jopen6) jcreate6=jjournal6.Create(jstate6,error);
+   AZState js6=jstate6; js6.journal.sequence=jjournal6.Sequence(); js6.journal.owner_generation=jowner6.Generation();
+   bool jcommit6=false; if(jcreate6) jcommit6=jjournal6.Commit(js6,error);
+   jjournal6.Close();
+   CAZJournal jjournal6b; jjournal6b.Configure(AZStateRoot(),jb6,GetPointer(jowner6),error);
+   AZState jrstate6; bool jrload6=jjournal6b.Load(jrstate6,error);
+   AZAssert(jopen6 && jcreate6 && jcommit6 && jrload6 && !jjournal6b.TrailerPresent() && jrstate6.id==jstate6.id,"legacy_no_trailer_exact_bytes");
+   jjournal6b.Close();
+   // ============ Bar boundaries ============
+   AZClockLineage blin[]; ArrayResize(blin,1);
+   AZError be; string blid=""; AZClockLineageId(cpolicy,blid,be);
+   blin[0].id=blid; blin[0].historical_digest=cmap_digest; blin[0].historical=cmap; blin[0].policy=cpolicy;
+   blin[0].coverage.binding=cb; blin[0].coverage.historical_digest=cmap_digest; blin[0].coverage.policy_generation=1; blin[0].coverage.sequence=1;
+   ArrayResize(blin[0].coverage.rows,1);
+   blin[0].coverage.rows[0].server_from=1767680000; blin[0].coverage.rows[0].server_until=1767683600;
+   blin[0].coverage.rows[0].utc_from=1767680000-10800; blin[0].coverage.rows[0].utc_until=1767683600-10800;
+   blin[0].coverage.rows[0].offset_seconds=10800; blin[0].coverage.rows[0].provenance="operating"; blin[0].coverage.rows[0].version="v1";
+   ArrayResize(blin[0].coverage.row_proof_records,1); blin[0].coverage.row_proof_records[0]=9;
+   ArrayResize(blin[0].coverage.proof_chain_digests,1); blin[0].coverage.proof_chain_digests[0]=AZCIHex64("a");
+   string blcd=""; AZOperatingCoverageDigest(blin[0].coverage,blcd,error); blin[0].coverage.digest=blcd;
+   blin[0].proof_head.binding=cb; blin[0].transition_digest="";
+   AZClockMap beff; bool bview=AZOperatingView(cmap,blin,beff,error);
+   bool m5bar=AZOperatingBarReady(beff,"M5",1767680000,1767680300,1767680300,error);
+   AZAssert(bview && m5bar,"clockint_bar_m5_completed");
+   bool h1bar=AZOperatingBarReady(beff,"H1",1767680000,1767683600,1767683600,error);
+   AZAssert(h1bar,"clockint_bar_h1_completed_successor");
+   AZClockLineage glin[]; ArrayResize(glin,1);
+   glin[0].id=blid; glin[0].historical_digest=cmap_digest; glin[0].historical=cmap; glin[0].policy=cpolicy;
+   glin[0].coverage.binding=cb; glin[0].coverage.historical_digest=cmap_digest; glin[0].coverage.policy_generation=1; glin[0].coverage.sequence=2;
+   ArrayResize(glin[0].coverage.rows,2);
+   glin[0].coverage.rows[0].server_from=1767680000; glin[0].coverage.rows[0].server_until=1767681000;
+   glin[0].coverage.rows[0].utc_from=1767680000-10800; glin[0].coverage.rows[0].utc_until=1767681000-10800;
+   glin[0].coverage.rows[0].offset_seconds=10800; glin[0].coverage.rows[0].provenance="operating"; glin[0].coverage.rows[0].version="v1";
+   glin[0].coverage.rows[1].server_from=1767682000; glin[0].coverage.rows[1].server_until=1767683600;
+   glin[0].coverage.rows[1].utc_from=1767682000-10800; glin[0].coverage.rows[1].utc_until=1767683600-10800;
+   glin[0].coverage.rows[1].offset_seconds=10800; glin[0].coverage.rows[1].provenance="operating"; glin[0].coverage.rows[1].version="v1";
+   ArrayResize(glin[0].coverage.row_proof_records,2); glin[0].coverage.row_proof_records[0]=9; glin[0].coverage.row_proof_records[1]=10;
+   ArrayResize(glin[0].coverage.proof_chain_digests,2); glin[0].coverage.proof_chain_digests[0]=AZCIHex64("a"); glin[0].coverage.proof_chain_digests[1]=AZCIHex64("b");
+   string glcd=""; AZOperatingCoverageDigest(glin[0].coverage,glcd,error); glin[0].coverage.digest=glcd;
+   glin[0].proof_head.binding=cb; glin[0].transition_digest="";
+   AZClockMap geff; bool gview=AZOperatingView(cmap,glin,geff,error);
+   bool gapbar=AZOperatingBarReady(geff,"H1",1767680000,1767683600,1767683600,error);
+   AZAssert(gview && !gapbar,"clockint_bar_internal_gap_refused");
+   bool devbar=AZOperatingBarReady(beff,"H1",1767680000,0,0,error,true);
+   AZAssert(devbar,"clockint_bar_developing_h1_exemption");
+   bool latebar=AZOperatingBarReady(beff,"H1",1767680000,1767683600,1767690000,error);
+   AZAssert(!latebar,"clockint_bar_no_late_signal");
+   // ============ Orphan crash case ============
+   CAZExecutionBroker obroker; CAZMutableState oshared; AZSetup osetup; AZReadiness oready;
+   AZControllerFixture(obroker,oshared,osetup,oready,"9787");
+   AZBinding ob=oshared.value.envelope.binding;
+   CAZOwnership oowner; CAZJournal ojournal;
+   bool oopen=oowner.Configure(AZStateRoot(),error) && oowner.Acquire(ob,error) && ojournal.Configure(AZStateRoot(),ob,GetPointer(oowner),error);
+   AZState ostate=oshared.value; ostate.journal.owner_generation=oowner.Generation();
+   bool ocreate=false; if(oopen) ocreate=ojournal.Create(ostate,error);
+   AZOperatingClockCheckpoint ocp; AZCICheckpoint(ocp,cpolicy,cmap);
+   uchar ot[]; AZOperatingTrailerEncode(ocp,ot,error);
+   bool ostage=ojournal.SetOperatingTrailer(ot,error);
+   AZState os2=ostate; os2.journal.sequence=ojournal.Sequence(); os2.journal.owner_generation=oowner.Generation();
+   bool ocommit=false; if(ostage) ocommit=ojournal.Commit(os2,error);
+   string ohome=AZCIHome("orphan");
+   AZClockCoverage ocov; AZClockProofHead ohead; AZClockLease olease;
+   AZClockChallenge och; AZCIChallenge(och);
+   bool oframe=AZCIFrame(ohome,cpolicy,cmap,"svc-ci",och,ocov,ohead,olease,error);
+   ojournal.Close();
+   CAZJournal ojournal2; ojournal2.Configure(AZStateRoot(),ob,GetPointer(oowner),error);
+   AZState orstate; bool orload=ojournal2.Load(orstate,error);
+   uchar ort[]; bool orpresent=ojournal2.TrailerPresent(); bool orget=false; if(orpresent) orget=ojournal2.Trailer(ort);
+   string ord="",otd=""; bool ordd=false,otdd=false;
+   if(orget) ordd=AZBinaryDigest(ort,ord); otdd=AZBinaryDigest(ot,otd);
+   AZAssert(ocreate && ocommit && oframe && orload && orpresent && orget && ordd && otdd && ord==otd,"orphan_restart_keeps_old_checkpoint");
+   CAZFileProofStore ostore; ostore.Configure(ohome,error);
+   AZClockLineage olin[]; AZCILineages(olin,cpolicy,cmap);
+   CAZClockReplayCursor ocur; int ostatus=AZCIReplay(ohead,ostore,olin,ocur,error);
+   AZClockCoverage overified; bool over_ok=false; if(ostatus==AZ_CLOCK_REPLAY_READY) over_ok=ocur.VerifiedCoverage(overified,error);
+   AZOperatingClockCheckpoint oadopted=ocp; oadopted.coverage=overified; oadopted.proof_head=ohead; oadopted.lease=olease; oadopted.accepted_service_sequence=1;
+   uchar oat[]; bool oaenc=AZOperatingTrailerEncode(oadopted,oat,error);
+   bool oastage=false; if(oaenc) oastage=ojournal2.SetOperatingTrailer(oat,error);
+   AZState os3=orstate; os3.journal.sequence=ojournal2.Sequence(); os3.journal.owner_generation=oowner.Generation();
+   bool oacommit=false; if(oastage) oacommit=ojournal2.Commit(os3,error);
+   ojournal2.Close();
+   CAZJournal ojournal3; ojournal3.Configure(AZStateRoot(),ob,GetPointer(oowner),error);
+   AZState orstate3; bool orload3=ojournal3.Load(orstate3,error);
+   uchar ort3[]; bool orpresent3=ojournal3.TrailerPresent(); bool orget3=false; if(orpresent3) orget3=ojournal3.Trailer(ort3);
+   AZOperatingClockCheckpoint odecoded; bool odpresent=false; bool odec=false;
+   if(orget3) odec=AZOperatingTrailerDecode(ort3,odecoded,odpresent,error);
+   AZAssert(ostatus==AZ_CLOCK_REPLAY_READY && over_ok && AZClockCoverageEqual(overified,ocov) && oacommit && orload3 && odec && odpresent && odecoded.policy.generation==1 && ArraySize(odecoded.coverage.rows)==1 && odecoded.proof_head.last_digest==ohead.last_digest,"orphan_old_policy_append_adopts_without_activation");
+   ojournal3.Close();
+   string result="\"clock_integration\":{\"passed\":"+IntegerToString(az_assertions-az_failures)+",\"failed\":"+IntegerToString(az_failures)+"}";
+   return result;
+}
+#endif

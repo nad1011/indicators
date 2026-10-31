@@ -77,13 +77,32 @@ bool AZReadClockChallenge(const string directory,AZClockChallenge &challenge,AZE
    if(!AZOperatingCodeAZClockChallenge(io,staged) || !io.End()) return AZFail(error,"operating_challenge","complete bound clock challenge required");
    challenge=staged; return true;
 }
+// ROUND14 Task 3: bounded same-directory staging. The old staging
+// name (final path + ".tmp") inherits the final name's length, so a
+// long artifact destination plus ".tmp" could exceed path capacity
+// (the diagnosed 263-unit case). Staging now uses the fixed short
+// basename "stg.tmp" in the same directory, then renames into place.
+// One writer at a time owns the home, so the shared staging name is
+// safe; the final name and the committed bytes are unchanged.
+string AZPublishStagingPath(const string path)
+{
+   int slash=-1;
+   for(int i=StringLen(path)-1;i>=0;i--)
+   {
+      string c=StringSubstr(path,i,1);
+      if(c=="\\" || c=="/") { slash=i; break; }
+   }
+   if(slash<0) return "stg.tmp";
+   return StringSubstr(path,0,slash+1)+"stg.tmp";
+}
 bool AZPublishCommittedFile(const string path,const string format,const uchar &payload[],AZError &error)
 {
    uchar wrapped[]; if(!AZOperatingWrapCommitted(format,payload,wrapped,error)) return false;
-   int h=FileOpen(path+".tmp",FILE_COMMON|FILE_WRITE|FILE_BIN);
+   string staged=AZPublishStagingPath(path);
+   int h=FileOpen(staged,FILE_COMMON|FILE_WRITE|FILE_BIN);
    if(h==INVALID_HANDLE) return AZFail(error,"operating_publish_write","committed publication unavailable");
    ResetLastError(); bool ok=FileWriteArray(h,wrapped,0,ArraySize(wrapped))==(uint)ArraySize(wrapped); FileFlush(h); ok=ok && GetLastError()==0; FileClose(h);
-   if(!ok || !FileMove(path+".tmp",FILE_COMMON,path,FILE_COMMON|FILE_REWRITE))
+   if(!ok || !FileMove(staged,FILE_COMMON,path,FILE_COMMON|FILE_REWRITE))
       return AZFail(error,"operating_publish_write","committed publication replacement failed");
    return true;
 }
@@ -108,10 +127,12 @@ bool AZPublishServiceSnapshotV2(const string home,const AZServiceSnapshot &snaps
    CAZBinaryIO wrap; string format="az03-service-v2"; int n=ArraySize(payload); string marker="COMMITTED";
    if(!wrap.Text(format) || !wrap.Int(n) || !wrap.Text(hex) || !wrap.Text(digest) || !wrap.Text(marker)) return AZFail(error,"service_publish_encode","service-v2 snapshot wrapper failed");
    uchar bytes[]; if(!wrap.Bytes(bytes)) return AZFail(error,"service_publish_encode","service-v2 snapshot wrapper failed");
-   int h=FileOpen(home+"service.bin.tmp",FILE_COMMON|FILE_WRITE|FILE_BIN);
+   // Bounded same-directory staging (see AZPublishStagingPath): the
+   // fixed short basename keeps long homes inside path capacity.
+   int h=FileOpen(home+"stg.tmp",FILE_COMMON|FILE_WRITE|FILE_BIN);
    if(h==INVALID_HANDLE) return AZFail(error,"service_publish_write","service-v2 publication unavailable");
    ResetLastError(); bool ok=FileWriteArray(h,bytes,0,ArraySize(bytes))==(uint)ArraySize(bytes); FileFlush(h); ok=ok && GetLastError()==0; FileClose(h);
-   if(!ok || !FileMove(home+"service.bin.tmp",FILE_COMMON,home+"service.bin",FILE_COMMON|FILE_REWRITE))
+   if(!ok || !FileMove(home+"stg.tmp",FILE_COMMON,home+"service.bin",FILE_COMMON|FILE_REWRITE))
       return AZFail(error,"service_publish_write","service-v2 publication replacement failed");
    return true;
 }

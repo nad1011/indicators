@@ -1266,7 +1266,12 @@ def test_operating_coverage_requires_lease_v1_evidence():
     old = {"source_version": "az03-clock-v1"}
     assert evaluate_operating_coverage(coverage, old)["status"] == "failed"
     assert evaluate_operating_coverage(coverage, {})["status"] == "failed"
-    assert evaluate_operating_coverage(coverage, _operating_lease_evidence())["status"] == "passed"
+    # ROUND14 Task 5: a summary lease-v1 head alone no longer passes;
+    # certification requires a bound store and retained lineages (the
+    # real-store pass lives in
+    # test_az03_native_operating_certification.py).
+    assert evaluate_operating_coverage(
+        coverage, _operating_lease_evidence())["status"] == "failed"
     beyond_head = _operating_lease_evidence()
     coverage_ref = {"rows": [{"server_from": 1700000000, "server_until": 1700000001}],
                     "row_proof_records": [5]}
@@ -1306,4 +1311,7 @@ def test_fix_operating_coverage_three_rows_one_reference_refuses():
                       "server_until": 1700000001 + i} for i in range(3)],
             "row_proof_records": [2, 3, 4],
             "proof_chain_digests": ["a" * 64, "b" * 64, "c" * 64]}
-    assert evaluate_operating_coverage(full, _operating_lease_evidence())["status"] == "passed"
+    # ROUND14 Task 5: even the full shape no longer passes on a summary
+    # head alone; the real-store pass lives in
+    # test_az03_native_operating_certification.py.
+    assert evaluate_operating_coverage(full, _operating_lease_evidence())["status"] == "failed"

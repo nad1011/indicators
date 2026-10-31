@@ -245,6 +245,9 @@ try {
     if ($Suite -eq 'migration') { $header+="#define AZ03_MIGRATION_SUITE`r`n" }
     if ($Suite -eq 'broker_sessions') { $header+="#define AZ03_BROKER_SESSIONS_SUITE`r`n" }
     if ($Suite -eq 'observe') { $header+="#define AZ03_OBSERVE_SUITE`r`n" }
+    if ($Suite -eq 'clock_provisioning') { $header+="#define AZ03_CLOCK_PROVISIONING_SUITE`r`n" }
+    if ($Suite -eq 'clock_producer') { $header+="#define AZ03_CLOCK_PRODUCER_SUITE`r`n" }
+    if ($Suite -eq 'clock_integration') { $header+="#define AZ03_CLOCK_INTEGRATION_SUITE`r`n" }
     if ($Suite -eq 'execution') { $header+="#define AZ03_EXECUTION_SUITE`r`n" }
     if ($Suite -eq 'risk') { $header+="#define AZ03_RISK_SUITE`r`n" }
     if ($Suite -eq 'replay') {

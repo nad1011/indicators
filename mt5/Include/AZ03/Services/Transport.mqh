@@ -4,6 +4,12 @@
 struct AZHttpReply
 {
    int status; string headers,body; long start_msc,end_msc;
+   // ROUND14 Task 2: exact raw response bytes, populated from the
+   // actual WebRequest result BEFORE text decoding. This is an internal
+   // struct field, not a serialized contract. Artifacts hash and store
+   // these exact bytes, including an empty 204 body (zero bytes with
+   // the SHA256 of empty, valid when present; absent still fails).
+   uchar raw_body[];
    AZHttpReply() { status=0; headers=""; body=""; start_msc=0; end_msc=0; }
 };
 class IAZHttp
@@ -35,6 +41,10 @@ bool AZServiceDecodeResponse(const char &bytes[],const string headers,AZHttpRepl
 {
    if(ArraySize(bytes)>1048576 || StringLen(headers)>65536)
       return AZFail(error,"service_http_oversize","response exceeds bounded acceptance limit");
+   // Exact raw bytes first, before any text decoding; an empty body
+   // keeps a zero-length raw_body (present-empty), never a missing one.
+   ArrayResize(reply.raw_body,ArraySize(bytes));
+   for(int i=0;i<ArraySize(bytes);i++) reply.raw_body[i]=(uchar)bytes[i];
    reply.body=ArraySize(bytes)==0 ? "" : CharArrayToString(bytes,0,ArraySize(bytes),CP_UTF8);
    reply.headers=headers; return true;
 }
@@ -77,6 +87,8 @@ public:
       int code=WebRequest(method,endpoint,"Content-Type: application/json\r\n",AZServiceTimeout(timeout_ms),data,result,result_headers);
       reply.end_msc=(long)GetTickCount64();
       if(code==-1) return AZFail(error,"service_http_failure","HTTP request failed; remote acceptance unknown");
+      // ROUND14 Task 2: reply.raw_body is populated here from the actual
+      // WebRequest result BEFORE text decoding (see the decode helper).
       if(!AZServiceDecodeResponse(result,result_headers,reply,error)) return false;
       reply.status=code; return true;
 #endif

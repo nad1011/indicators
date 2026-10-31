@@ -629,16 +629,20 @@ def evaluate_clock(clock_input, *, now_server=None, now_utc=None):
         return _result("failed", [str(error)], {})
 
 
-def evaluate_operating_coverage(coverage, evidence):
-    """Task 2 Task C evidence gate: operating coverage certification.
+def evaluate_operating_coverage(coverage, evidence, *, store=None, lineages=None):
+    """Task 2 Task C evidence gate: operating coverage certification
+    (ROUND14 Task 5: store-backed, never summary-based).
 
-    Delegates to the shared lease-v1/proof-head gate. Historical
-    ``az03-clock-v1`` evidence never certifies operating coverage, and
-    operating evidence never renews an expired clock proof or economics
-    window: those expiries are still denied by ``evaluate_clock`` and by
-    the native economics validity check, not by this gate.
+    Delegates to the shared lease-v1/proof-head gate with the bound
+    store and retained lineages. Without them it fails closed.
+    Historical ``az03-clock-v1`` evidence never certifies operating
+    coverage, and operating evidence never renews an expired clock
+    proof or economics window: those expiries are still denied by
+    ``evaluate_clock`` and by the native economics validity check, not
+    by this gate.
     """
-    accepted, reasons = certify_operating_coverage(coverage, evidence)
+    accepted, reasons = certify_operating_coverage(
+        coverage, evidence, store=store, lineages=lineages)
     return _result("passed" if accepted else "failed", reasons, {})
 
 

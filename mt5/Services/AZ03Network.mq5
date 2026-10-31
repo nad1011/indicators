@@ -49,8 +49,15 @@ void OnStart()
    if(!AZConfigureServiceDelivery(InpDeliveryMode,GetPointer(g_telegram_http),GetPointer(g_credentials),GetPointer(g_outbox),GetPointer(g_telegram),
                                   "AZ03-Native/",home,binding,now,error))
    { Print("AZ03 network service refused: ",error.code); return; }
+   // ROUND14 Task 2: production observation via the native
+   // SymbolInfoTick provider. This is the code-level answer to the
+   // ROUND13 residual (this service never called SetBoundQuote):
+   // production proof comes from the per-request provider bound here
+   // (NULL selects the native provider inside the Configure overload),
+   // and SetBoundQuote is never called for production proof — it
+   // remains harness-compatibility only.
    if(!g_loop.Configure(InpDeliveryMode,GetPointer(g_cloudflare_http),GetPointer(g_google_http),GetPointer(g_calendar_http),
-                        GetPointer(g_credentials),GetPointer(g_outbox),GetPointer(g_telegram),home,binding,error))
+                        GetPointer(g_credentials),GetPointer(g_outbox),GetPointer(g_telegram),home,binding,NULL,error))
    { Print("AZ03 network service refused: ",error.code); return; }
    Print("AZ03 network service started for bound home; one bounded request per iteration");
    while(!IsStopped())
