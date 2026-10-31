@@ -296,9 +296,10 @@ def test_native_s3_runtime_sources_and_suite_arithmetic():
         assert forbidden not in network, forbidden
     assert "TimeCurrent" in network and "IsStopped" in network
     runtime = read_mqh("mt5/Tests/AZ03/ServiceRuntimeCases.mqh")
-    assert runtime.count("AZAssert(") == 151
+    assert runtime.count("AZAssert(") == 160
     suites = json.loads((ROOT / "mt5/Tests/AZ03/suites.json").read_text())
-    # 145 base + 151 runtime (131 legacy + 5 operating service + 15 operating loop).
+    # 145 base + 160 runtime (131 legacy + 5 operating service + 15 operating loop
+    # + 9 ROUND18 Items 2+3).
     optional = read_mqh("mt5/Tests/AZ03/ServiceOptionalDeliveryCases.mqh")
     assert suites["services"]["case_count"] == (
         145 + runtime.count("AZAssert(") + optional.count("AZAssert(")
@@ -344,7 +345,7 @@ def test_optional_delivery_native_startup_wiring_and_explicit_callers():
         r"NULL,\s*NULL,\s*NULL,"
     )
     assert re.findall(disabled, operating) == ["loop", "loop2"]
-    assert len(re.findall(caller, runtime)) == 11
+    assert len(re.findall(caller, runtime)) == 12
 
 
 @pytest.mark.parametrize("mode", [None, "disabled", "telegram"])

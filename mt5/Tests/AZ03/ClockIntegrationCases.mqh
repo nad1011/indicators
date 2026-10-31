@@ -216,6 +216,27 @@ string AZClockIntegrationCases()
    bool policy_staged=controller.Stage(request,error); bool policy_confirmed=policy_staged && controller.Confirm(error);
    if(!policy_confirmed) PrintFormat("AZ03 clockint policy stage=%s error=%s detail=%s",policy_staged ? "true" : "false",error.code,error.message);
    AZAssert(policy_confirmed,"clockint_policy_confirmed");
+   // ============ ROUND18 Item 2 (c): ordinary-commit repair ============
+   // The policy export above (clock-policy.bin + descriptor LAST)
+   // names the journal tip at Confirm time. An ordinary later
+   // commit preserves the committed trailer but advances the
+   // journal sequence and record digest, so the old descriptor
+   // becomes STALE (not revoked: the tip still authorizes the same
+   // policy). A Pause commit is such an ordinary commit: it stages
+   // no operating trailer. After it, full tip verification must
+   // refuse stale, the production verify-or-repair sequence must
+   // repair from the tip itself (no new Confirm) and report
+   // repaired=true, and tip verification must then pass again.
+   // NOT RUN on Linux; WINDOWS-PENDING.
+   AZControlRequest r18_pause; r18_pause.binding=b; r18_pause.action="Pause";
+   bool r18_pause_staged=controller.Stage(r18_pause,error); bool r18_pause_confirmed=r18_pause_staged && controller.Confirm(error);
+   AZError r18_stale_error; bool r18_stale_ok=AZVerifyCommittedPolicyAuthority(home,b,"native-fixture-config","v1",ci_map_digest,r18_stale_error);
+   AZAssert(r18_pause_confirmed && !r18_stale_ok && r18_stale_error.code=="operating_policy_stale","round18_ordinary_commit_makes_export_stale");
+   bool r18_repaired=false; AZError r18_repair_error;
+   bool r18_repair_ok=AZVerifyOrRepairCommittedPolicyAuthority(home,b,"native-fixture-config","v1",ci_map_digest,r18_repaired,r18_repair_error);
+   AZAssert(r18_repair_ok && r18_repaired,"round18_startup_repairs_stale_export_from_tip");
+   AZError r18_after_error; bool r18_after_ok=AZVerifyCommittedPolicyAuthority(home,b,"native-fixture-config","v1",ci_map_digest,r18_after_error);
+   AZAssert(r18_after_ok,"round18_repaired_export_verifies_against_new_tip");
    AZClockChallenge challenge;
    AZAssert(AZReadClockChallenge(home,challenge,error),"clockint_challenge_read");
    long B0=(long)GetTickCount64();
@@ -906,7 +927,7 @@ string AZClockIntegrationCases()
    bool scconf=scsetup && scproducer.Configure(cb,scpolicy,cmap,"svc-ci",scchallenge,scwriter,GetPointer(scsource),GetPointer(sccloud),GetPointer(scgoogle),error);
    int scstage=0; bool scpair=scconf && scproducer.PairStep(false,scstage,error) && scproducer.PairStep(false,scstage,error);
    AZClockCoverage sccov; AZClockProofHead schead; AZClockLease sclease;
-   bool scvals=scpair && scproducer.Coverage(sccov,error) && scproducer.Head(schead) && scproducer.Lease(scleases);
+   bool scvals=scpair && scproducer.Coverage(sccov,error) && scproducer.Head(schead) && scproducer.Lease(sclease);
    AZServiceSnapshot scframe; scframe.binding=cb; scframe.id="ci-candidate-1"; scframe.sequence=1;
    scframe.produced_server=sclease.observed_server; scframe.expires_server=sclease.observed_server+600;
    scframe.config_id="cfg"; scframe.config_version="1"; scframe.clock_status="candidate";
@@ -972,6 +993,227 @@ string AZClockIntegrationCases()
    AZAssert(rstatus2==AZ_CLOCK_REPLAY_READY && rrestored && rcov_ok && AZClockCoverageEqual(rcov,gcov),"sectionC_restore_from_cursor");
    AZError rerr2; bool ragain=rproducer.RestoreViewFromCursor(rcur2,ghead,rerr2);
    AZAssert(!ragain,"sectionC_restore_from_cursor_nonempty_refused");
+   // ============ ROUND18 Item 2 (a): Panel staged publication ============
+   // The production Panel route: Stage a clock action in the Panel,
+   // then publish the candidate for that staged action (the
+   // Controller supplies the journal/challenge context here via
+   // the Panel method's arguments). Publication must record the
+   // published digest in the Panel, the request file must exist,
+   // and a fresh Stage must clear the published flag (a new stage
+   // supersedes any earlier publication). NOT RUN on Linux.
+   CAZPanel r18_panel; r18_panel.Configure(cb,schome,false);
+   AZControlRequest r18_stage; r18_stage.binding=cb; r18_stage.action="clock_lease_policy"; r18_stage.lease_policy=scpolicy;
+   bool r18_stage_ok=r18_panel.Stage(r18_stage,1767672000,error);
+   string r18_panel_digest=""; AZError r18_panel_error;
+   bool r18_panel_pub=r18_stage_ok && r18_panel.PublishStagedCandidateRequest(scchallenge,42,1,AZCIHex64("d"),cmap,r18_panel_digest,r18_panel_error);
+   string r18_flag_digest=""; bool r18_flag=r18_panel.CandidatePublished(r18_flag_digest);
+   AZClockCandidateRequest r18_panel_read; string r18_panel_read_digest="";
+   bool r18_panel_read_ok=r18_panel_pub && AZReadCandidateRequestFile(schome,r18_panel_read,r18_panel_read_digest,r18_panel_error);
+   AZAssert(r18_panel_pub && r18_flag && r18_flag_digest==r18_panel_digest && FileIsExist(schome+"clock-candidate-request.bin",FILE_COMMON) && r18_panel_read_ok && r18_panel_read_digest==r18_panel_digest && r18_panel_read.action=="clock_lease_policy" && r18_panel_read.policy.id=="policy-1","round18_panel_staged_candidate_published");
+   AZControlRequest r18_next; r18_next.binding=cb; r18_next.action="Pause";
+   bool r18_next_ok=r18_panel.Stage(r18_next,1767672000,error);
+   string r18_cleared_digest=""; bool r18_cleared=r18_panel.CandidatePublished(r18_cleared_digest);
+   AZAssert(r18_next_ok && !r18_cleared,"round18_panel_new_stage_clears_published_flag");
+   // ============ ROUND18 Item 2 (b): production startup order ============
+   // The exact CAZServiceLoop.ConfigureProducer restore order at
+   // component level (the Loop method itself is exercised in the
+   // services suite): writer Begin verifies the retained prefix
+   // and installs the head, a FRESH producer Configures under a
+   // new service instance and a fresh challenge, a fresh cursor is
+   // driven to READY over the retained head, and the view is
+   // restored DIRECTLY from the cursor output. The restored
+   // producer must hold the retained coverage, no lease, and be
+   // in gap: the next pair is a new pair, never a revived lease,
+   // and the outage gap is never backfilled. NOT RUN on Linux.
+   CAZFileProofStore r18_store; bool r18_store_ok=r18_store.Configure(ghome,error);
+   CAZClockProofWriter r18_writer; bool r18_writer_ok=r18_store_ok && r18_writer.Configure(r18_store,ghome,cb,error) && r18_writer.Begin(glin2,error);
+   AZClockChallenge r18_challenge; AZCIChallenge(r18_challenge); r18_challenge.consumer_instance="ea-ci-2"; r18_challenge.nonce="nonce-ci-2";
+   CAZCIFakeSource r18_source; CAZCIFakeTransport r18_cloud,r18_google;
+   CAZClockProducer r18_producer;
+   bool r18_conf=r18_writer_ok && r18_producer.Configure(cb,cpolicy,cmap,"svc-ci-2",r18_challenge,r18_writer,GetPointer(r18_source),GetPointer(r18_cloud),GetPointer(r18_google),error);
+   CAZClockReplayCursor r18_cursor; int r18_status=0; if(r18_conf) r18_status=AZCIReplay(ghead,r18_store,glin2,r18_cursor,error);
+   bool r18_restored=false; if(r18_status==AZ_CLOCK_REPLAY_READY) r18_restored=r18_producer.RestoreViewFromCursor(r18_cursor,ghead,error);
+   AZClockCoverage r18_cov; bool r18_cov_ok=false; if(r18_restored) r18_cov_ok=r18_producer.Coverage(r18_cov,error);
+   AZAssert(r18_status==AZ_CLOCK_REPLAY_READY && r18_restored && r18_cov_ok && AZClockCoverageEqual(r18_cov,gcov) && !r18_producer.HasLease() && r18_producer.Gap(),"round18_production_startup_restore_preserves_rows_without_lease");
+   // ============ ROUND18 Item 3 (a): replayed/frame coverage equality ============
+   // Section C M1, closed. A REAL stepped producer stream (pair +
+   // polls, via AZCIFrame) whose frame claims the pair-time EMPTY
+   // coverage but whose proof head is the stepped head: the frame
+   // passes ValidateCandidate's empty-coverage shape check, but
+   // the replayed candidate-segment coverage holds the stepped
+   // row, so validation must now refuse with
+   // operating_candidate_coverage instead of discarding the
+   // verified coverage. The claimed empty coverage here is built
+   // with the real coverage encoder, not hand-waved: it is the
+   // claim being tested, while the stream is real. NOT RUN.
+   string r18a_home=AZCIHome("candidate-stepped");
+   AZClockCoverage r18a_stepped_cov; AZClockProofHead r18a_stepped_head; AZClockLease r18a_stepped_lease;
+   bool r18a_frame=AZCIFrame(r18a_home,scpolicy,cmap,"svc-ci",scchallenge,r18a_stepped_cov,r18a_stepped_head,r18a_stepped_lease,error);
+   AZClockCoverage r18a_empty; r18a_empty.binding=cb; r18a_empty.historical_digest=scpolicy.historical_digest; r18a_empty.previous_digest=""; r18a_empty.policy_generation=scpolicy.generation; r18a_empty.sequence=0;
+   string r18a_empty_digest=""; bool r18a_empty_dig=AZOperatingCoverageDigest(r18a_empty,r18a_empty_digest,error); r18a_empty.digest=r18a_empty_digest;
+   AZClockCandidateRequest r18a_req; r18a_req.binding=cb; r18a_req.request_id="req-stepped"; r18a_req.action="clock_lease_policy"; r18a_req.challenge=scchallenge;
+   r18a_req.staged_journal_sequence=0; r18a_req.staged_owner_generation=1; r18a_req.expires_uptime_msc=r18a_stepped_lease.pair_uptime_msc+60000; r18a_req.staged_state_digest=AZCIHex64("d");
+   r18a_req.historical=cmap; r18a_req.policy=scpolicy;
+   string r18a_digest=""; bool r18a_pub=r18a_frame && r18a_empty_dig && AZPublishCandidateRequest(r18a_home,r18a_req,r18a_digest,error);
+   AZServiceSnapshot r18a_snap; r18a_snap.binding=cb; r18a_snap.id="ci-stepped-1"; r18a_snap.sequence=1;
+   r18a_snap.produced_server=r18a_stepped_lease.observed_server; r18a_snap.expires_server=r18a_stepped_lease.observed_server+600;
+   r18a_snap.config_id="cfg"; r18a_snap.config_version="1"; r18a_snap.clock_status="candidate";
+   r18a_snap.clock_source_id=AZ03_CLOCK_LEASE_SOURCE_ID; r18a_snap.clock_source_version=AZ03_CLOCK_LEASE_SOURCE_VERSION;
+   r18a_snap.service_instance="svc-ci"; r18a_snap.consumer_instance=scchallenge.consumer_instance; r18a_snap.challenge_nonce=scchallenge.nonce;
+   r18a_snap.produced_uptime_msc=r18a_stepped_lease.pair_uptime_msc; r18a_snap.pair_uptime_msc=r18a_stepped_lease.pair_uptime_msc;
+   r18a_snap.lease=r18a_stepped_lease; r18a_snap.coverage=r18a_empty; r18a_snap.proof_head=r18a_stepped_head; r18a_snap.clock=cmap;
+   AZClockCandidateResult r18a_result; r18a_result.binding=cb; r18a_result.request_id="req-stepped"; r18a_result.request_digest=r18a_digest; r18a_result.frame=r18a_snap;
+   AZClockLineage r18a_val[]; AZCILineages(r18a_val,scpolicy,cmap); r18a_val[0].proof_head=r18a_stepped_head;
+   AZQuote r18a_quote=scquote; r18a_quote.server_epoch=r18a_stepped_lease.observed_server;
+   scrt.SetUptimeForTest(r18a_stepped_lease.pair_uptime_msc+1000);
+   CAZFileProofStore r18a_store; bool r18a_store_ok=r18a_store.Configure(r18a_home,error);
+   CAZClockReplayCursor r18a_cursor; long r18a_utc=0; AZError r18a_error;
+   bool r18a_valid=r18a_pub && r18a_store_ok && AZValidateClockCandidate(r18a_home,r18a_store,r18a_cursor,r18a_val,scmarker,scrt,r18a_quote,r18a_req,r18a_result,r18a_utc,r18a_error);
+   AZAssert(r18a_frame && ArraySize(r18a_stepped_cov.rows)==1 && !r18a_valid && r18a_error.code=="operating_candidate_coverage","round18_item3_stepped_candidate_coverage_refused");
+   // ============ ROUND18 Item 3 (b): recovery-branch candidate ============
+   // A REAL recovery-branch-shape candidate validation: an
+   // operating producer stream (pair + step, one coverage row)
+   // under the confirmed generation-1 policy, then a REAL
+   // transition record committed through the writer, then a REAL
+   // candidate pair (no polls) under the unconfirmed
+   // generation-2 policy on the SAME store, validated with BOTH
+   // lineages present. The replayed whole-stream coverage holds
+   // the operating row, so whole-stream equality would falsely
+   // refuse; the candidate-segment coverage is empty and equals
+   // the frame's claimed empty coverage, so validation passes.
+   // The companion negative case below proves the transition is
+   // load-bearing: without it the candidate records replay as
+   // unknown-lineage and refuse. NOT RUN.
+   AZClockChallenge r18r_op_challenge; AZCIChallenge(r18r_op_challenge);
+   string r18r_home=AZCIHome("candidate-recovery");
+   AZClockCoverage r18r_op_cov; AZClockProofHead r18r_op_head; AZClockLease r18r_op_lease;
+   bool r18r_op_frame=AZCIFrame(r18r_home,cpolicy,cmap,"svc-ci",r18r_op_challenge,r18r_op_cov,r18r_op_head,r18r_op_lease,error);
+   CAZFileProofStore r18r_store; CAZClockProofWriter r18r_writer;
+   AZClockLineage r18r_op_lin[]; AZCILineages(r18r_op_lin,cpolicy,cmap);
+   bool r18r_begin=r18r_op_frame && r18r_store.Configure(r18r_home,error) && r18r_writer.Configure(r18r_store,r18r_home,cb,error) && r18r_writer.Begin(r18r_op_lin,error);
+   AZClockLeasePolicy r18r_cand_policy=cpolicy; r18r_cand_policy.confirmed=false; r18r_cand_policy.id="policy-2"; r18r_cand_policy.generation=2;
+   string r18r_cand_policy_digest=""; bool r18r_cand_dig=r18r_begin && AZOperatingPolicyDigest(r18r_cand_policy,r18r_cand_policy_digest,error);
+   AZClockTransitionProof r18r_tp; r18r_tp.binding=cb;
+   r18r_tp.old_lineage_root=AZCIHex64("a"); r18r_tp.new_lineage_root=AZCIHex64("b");
+   r18r_tp.old_historical_digest=cpolicy.historical_digest; r18r_tp.new_historical_digest=cpolicy.historical_digest;
+   r18r_tp.old_policy_generation=1; r18r_tp.new_policy_generation=2; r18r_tp.old_proof_sequence=r18r_op_head.last_sequence; r18r_tp.old_proof_digest=r18r_op_head.last_digest;
+   r18r_tp.new_policy_digest=r18r_cand_policy_digest; r18r_tp.candidate_lease_digest=AZCIHex64("e"); r18r_tp.preserved_state_digest=AZCIHex64("f"); r18r_tp.consumed_mapping_digest=AZCIHex64("a");
+   uchar r18r_tp_payload[]; CAZBinaryIO r18r_tpio; AZClockTransitionProof r18r_tp_copy=r18r_tp;
+   bool r18r_tp_enc=r18r_cand_dig && AZOperatingCodeAZClockTransitionProof(r18r_tpio,r18r_tp_copy) && r18r_tpio.Bytes(r18r_tp_payload);
+   AZClockProofRecord r18r_trec; r18r_trec.binding=cb; r18r_trec.sequence=r18r_writer.NextSequence(); r18r_trec.lineage_id="transition-recovery"; r18r_trec.kind="transition"; r18r_trec.previous_digest=r18r_writer.LastDigest();
+   ArrayResize(r18r_trec.payload,ArraySize(r18r_tp_payload)); ArrayCopy(r18r_trec.payload,r18r_tp_payload,0,0,ArraySize(r18r_tp_payload));
+   string r18r_trec_digest=""; bool r18r_trec_dig=r18r_tp_enc && AZOperatingProofRecordDigest(r18r_trec,r18r_trec_digest,error); r18r_trec.digest=r18r_trec_digest;
+   AZClockProofRecord r18r_trecs[]; ArrayResize(r18r_trecs,1); r18r_trecs[0]=r18r_trec;
+   AZOperatingProofBytes r18r_no_art[]; string r18r_no_shas[];
+   bool r18r_tcommit=r18r_trec_dig && r18r_writer.Commit(r18r_trecs,r18r_no_art,r18r_no_shas,error);
+   CAZCIFakeSource r18r_source; CAZCIFakeTransport r18r_cloud,r18r_google;
+   r18r_source.AddQuote(1767671995900,9950); r18r_source.AddQuote(1767671996100,10150);
+   r18r_source.AddQuote(1767671996900,10950); r18r_source.AddQuote(1767671998450,12500);
+   r18r_source.AddQuote(1767671999000,13500); r18r_source.AddQuote(1767672000000,14500);
+   r18r_cloud.AddReply(200,"Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n","trace-body",10000,10100,false);
+   r18r_google.AddReply(204,"Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n","",11000,11100,false);
+   CAZClockProducer r18r_producer;
+   bool r18r_conf=r18r_tcommit && r18r_producer.Configure(cb,r18r_cand_policy,cmap,"svc-ci",scchallenge,r18r_writer,GetPointer(r18r_source),GetPointer(r18r_cloud),GetPointer(r18r_google),error);
+   int r18r_stage=0; bool r18r_pair=r18r_conf && r18r_producer.PairStep(false,r18r_stage,error) && r18r_producer.PairStep(false,r18r_stage,error);
+   AZClockCoverage r18r_cand_cov; AZClockProofHead r18r_cand_head; AZClockLease r18r_cand_lease;
+   bool r18r_vals=r18r_pair && r18r_producer.Coverage(r18r_cand_cov,error) && r18r_producer.Head(r18r_cand_head) && r18r_producer.Lease(r18r_cand_lease);
+   AZClockCandidateRequest r18r_req; r18r_req.binding=cb; r18r_req.request_id="req-rec"; r18r_req.action="clock_recovery"; r18r_req.challenge=scchallenge;
+   r18r_req.staged_journal_sequence=0; r18r_req.staged_owner_generation=1; r18r_req.expires_uptime_msc=r18r_cand_lease.pair_uptime_msc+60000; r18r_req.staged_state_digest=AZCIHex64("d");
+   r18r_req.historical=cmap; r18r_req.policy=r18r_cand_policy;
+   string r18r_digest=""; bool r18r_pub=r18r_vals && AZPublishCandidateRequest(r18r_home,r18r_req,r18r_digest,error);
+   AZServiceSnapshot r18r_frame; r18r_frame.binding=cb; r18r_frame.id="ci-rec-1"; r18r_frame.sequence=1;
+   r18r_frame.produced_server=r18r_cand_lease.observed_server; r18r_frame.expires_server=r18r_cand_lease.observed_server+600;
+   r18r_frame.config_id="cfg"; r18r_frame.config_version="1"; r18r_frame.clock_status="candidate";
+   r18r_frame.clock_source_id=AZ03_CLOCK_LEASE_SOURCE_ID; r18r_frame.clock_source_version=AZ03_CLOCK_LEASE_SOURCE_VERSION;
+   r18r_frame.service_instance="svc-ci"; r18r_frame.consumer_instance=scchallenge.consumer_instance; r18r_frame.challenge_nonce=scchallenge.nonce;
+   r18r_frame.produced_uptime_msc=r18r_cand_lease.pair_uptime_msc; r18r_frame.pair_uptime_msc=r18r_cand_lease.pair_uptime_msc;
+   r18r_frame.lease=r18r_cand_lease; r18r_frame.coverage=r18r_cand_cov; r18r_frame.proof_head=r18r_cand_head; r18r_frame.clock=cmap;
+   AZClockCandidateResult r18r_result; r18r_result.binding=cb; r18r_result.request_id="req-rec"; r18r_result.request_digest=r18r_digest; r18r_result.frame=r18r_frame;
+   string r18r_cand_lin_id=""; AZClockLineageId(r18r_cand_policy,r18r_cand_lin_id,error);
+   AZClockLineage r18r_val[]; ArrayResize(r18r_val,2);
+   r18r_val[0]=r18r_op_lin[0]; r18r_val[0].proof_head=r18r_op_head;
+   r18r_val[1].id=r18r_cand_lin_id; r18r_val[1].historical_digest=cpolicy.historical_digest; r18r_val[1].historical=cmap; r18r_val[1].policy=r18r_cand_policy;
+   r18r_val[1].coverage.binding=cb; r18r_val[1].proof_head=r18r_cand_head; r18r_val[1].transition_digest="";
+   AZQuote r18r_quote=scquote; r18r_quote.server_epoch=r18r_cand_lease.observed_server;
+   scrt.SetUptimeForTest(r18r_cand_lease.pair_uptime_msc+1000);
+   CAZClockReplayCursor r18r_cursor; long r18r_utc=0;
+   bool r18r_valid=r18r_pub && AZValidateClockCandidate(r18r_home,r18r_store,r18r_cursor,r18r_val,scmarker,scrt,r18r_quote,r18r_req,r18r_result,r18r_utc,error);
+   AZClockCoverage r18r_whole; bool r18r_whole_ok=r18r_valid && r18r_cursor.VerifiedCoverage(r18r_whole,error);
+   AZAssert(r18r_op_frame && ArraySize(r18r_op_cov.rows)==1 && r18r_valid && ArraySize(r18r_cand_cov.rows)==0 && r18r_utc==r18r_cand_lease.observed_utc*1000+1000 && r18r_whole_ok && ArraySize(r18r_whole.rows)==1,"round18_item3_recovery_candidate_validate_pass");
+   // Negative companion: the same operating stream and candidate
+   // pair, but NO transition record. The candidate records then
+   // replay under no retained lineage (the active lineage is
+   // still the operating one) and must refuse closed with
+   // operating_replay_lineage, never validate.
+   string r18n_home=AZCIHome("candidate-recovery-notrans");
+   AZClockCoverage r18n_op_cov; AZClockProofHead r18n_op_head; AZClockLease r18n_op_lease;
+   bool r18n_op_frame=AZCIFrame(r18n_home,cpolicy,cmap,"svc-ci",r18r_op_challenge,r18n_op_cov,r18n_op_head,r18n_op_lease,error);
+   CAZFileProofStore r18n_store; CAZClockProofWriter r18n_writer;
+   AZClockLineage r18n_op_lin[]; AZCILineages(r18n_op_lin,cpolicy,cmap);
+   bool r18n_begin=r18n_op_frame && r18n_store.Configure(r18n_home,error) && r18n_writer.Configure(r18n_store,r18n_home,cb,error) && r18n_writer.Begin(r18n_op_lin,error);
+   CAZCIFakeSource r18n_source; CAZCIFakeTransport r18n_cloud,r18n_google;
+   r18n_source.AddQuote(1767671995900,9950); r18n_source.AddQuote(1767671996100,10150);
+   r18n_source.AddQuote(1767671996900,10950); r18n_source.AddQuote(1767671998450,12500);
+   r18n_source.AddQuote(1767671999000,13500); r18n_source.AddQuote(1767672000000,14500);
+   r18n_cloud.AddReply(200,"Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n","trace-body",10000,10100,false);
+   r18n_google.AddReply(204,"Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n","",11000,11100,false);
+   CAZClockProducer r18n_producer;
+   bool r18n_conf=r18n_begin && r18n_producer.Configure(cb,r18r_cand_policy,cmap,"svc-ci",scchallenge,r18n_writer,GetPointer(r18n_source),GetPointer(r18n_cloud),GetPointer(r18n_google),error);
+   int r18n_stage=0; bool r18n_pair=r18n_conf && r18n_producer.PairStep(false,r18n_stage,error) && r18n_producer.PairStep(false,r18n_stage,error);
+   AZClockCoverage r18n_cand_cov; AZClockProofHead r18n_cand_head; AZClockLease r18n_cand_lease;
+   bool r18n_vals=r18n_pair && r18n_producer.Coverage(r18n_cand_cov,error) && r18n_producer.Head(r18n_cand_head) && r18n_producer.Lease(r18n_cand_lease);
+   AZClockCandidateRequest r18n_req; r18n_req.binding=cb; r18n_req.request_id="req-rec-nt"; r18n_req.action="clock_recovery"; r18n_req.challenge=scchallenge;
+   r18n_req.staged_journal_sequence=0; r18n_req.staged_owner_generation=1; r18n_req.expires_uptime_msc=r18n_cand_lease.pair_uptime_msc+60000; r18n_req.staged_state_digest=AZCIHex64("d");
+   r18n_req.historical=cmap; r18n_req.policy=r18r_cand_policy;
+   string r18n_digest=""; bool r18n_pub=r18n_vals && AZPublishCandidateRequest(r18n_home,r18n_req,r18n_digest,error);
+   AZServiceSnapshot r18n_frame; r18n_frame.binding=cb; r18n_frame.id="ci-rec-nt-1"; r18n_frame.sequence=1;
+   r18n_frame.produced_server=r18n_cand_lease.observed_server; r18n_frame.expires_server=r18n_cand_lease.observed_server+600;
+   r18n_frame.config_id="cfg"; r18n_frame.config_version="1"; r18n_frame.clock_status="candidate";
+   r18n_frame.clock_source_id=AZ03_CLOCK_LEASE_SOURCE_ID; r18n_frame.clock_source_version=AZ03_CLOCK_LEASE_SOURCE_VERSION;
+   r18n_frame.service_instance="svc-ci"; r18n_frame.consumer_instance=scchallenge.consumer_instance; r18n_frame.challenge_nonce=scchallenge.nonce;
+   r18n_frame.produced_uptime_msc=r18n_cand_lease.pair_uptime_msc; r18n_frame.pair_uptime_msc=r18n_cand_lease.pair_uptime_msc;
+   r18n_frame.lease=r18n_cand_lease; r18n_frame.coverage=r18n_cand_cov; r18n_frame.proof_head=r18n_cand_head; r18n_frame.clock=cmap;
+   AZClockCandidateResult r18n_result; r18n_result.binding=cb; r18n_result.request_id="req-rec-nt"; r18n_result.request_digest=r18n_digest; r18n_result.frame=r18n_frame;
+   AZClockLineage r18n_val[]; ArrayResize(r18n_val,2);
+   r18n_val[0]=r18n_op_lin[0]; r18n_val[0].proof_head=r18n_op_head;
+   r18n_val[1].id=r18r_cand_lin_id; r18n_val[1].historical_digest=cpolicy.historical_digest; r18n_val[1].historical=cmap; r18n_val[1].policy=r18r_cand_policy;
+   r18n_val[1].coverage.binding=cb; r18n_val[1].proof_head=r18n_cand_head; r18n_val[1].transition_digest="";
+   AZQuote r18n_quote=scquote; r18n_quote.server_epoch=r18n_cand_lease.observed_server;
+   scrt.SetUptimeForTest(r18n_cand_lease.pair_uptime_msc+1000);
+   CAZClockReplayCursor r18n_cursor; long r18n_utc=0; AZError r18n_error;
+   bool r18n_valid=r18n_pub && AZValidateClockCandidate(r18n_home,r18n_store,r18n_cursor,r18n_val,scmarker,scrt,r18n_quote,r18n_req,r18n_result,r18n_utc,r18n_error);
+   AZAssert(r18n_op_frame && !r18n_valid && r18n_error.code=="operating_replay_lineage","round18_item3_recovery_candidate_without_transition_refused");
+   // ============ ROUND18 Item 3 (g): attempted-publish latch ============
+   // A Panel publication that fails (here: an over-limit home,
+   // grown by padding until the resolved home is exactly 173, so
+   // the artifact destination is 259 and the capacity preflight
+   // refuses before any write) must set the latch while leaving
+   // the published flag clear. Cancel clears the latch (explicit
+   // abandonment) and a new Stage clears it (a new stage
+   // supersedes the attempt). The Controller-side consequence —
+   // a bare Confirm with the latch set refuses with
+   // operating_candidate_publish_failed instead of falling back
+   // to legacy — is a three-line check in ClockCandidateCheck,
+   // code-reviewed here and WINDOWS-PENDING end-to-end like every
+   // native case in this file. NOT RUN.
+   string r18l_seg="p"; string r18l_home=""; string r18l_resolved=""; bool r18l_res=false; int r18l_guard=0;
+   while((!r18l_res || StringLen(r18l_resolved)<173) && r18l_guard++<10000) { r18l_home=AZCIHome(r18l_seg); r18l_res=AZOperatingResolvedProofHome(r18l_home,r18l_resolved,error); if(StringLen(r18l_resolved)<173) r18l_seg+="x"; }
+   CAZPanel r18l_panel; r18l_panel.Configure(cb,r18l_home,false);
+   AZControlRequest r18l_stage; r18l_stage.binding=cb; r18l_stage.action="clock_lease_policy"; r18l_stage.lease_policy=scpolicy;
+   bool r18l_stage_ok=r18l_panel.Stage(r18l_stage,1767672000,error);
+   string r18l_digest=""; AZError r18l_error;
+   bool r18l_pub=r18l_stage_ok && r18l_panel.PublishStagedCandidateRequest(scchallenge,42,1,AZCIHex64("d"),cmap,r18l_digest,r18l_error);
+   string r18l_flag_digest=""; bool r18l_flag=r18l_panel.CandidatePublished(r18l_flag_digest);
+   AZAssert(r18l_res && StringLen(r18l_resolved)==173 && !r18l_pub && r18l_error.code=="operating_path_capacity" && !r18l_flag && r18l_panel.CandidatePublishFailed(),"round18_item3_panel_failed_publish_sets_latch");
+   r18l_panel.Cancel();
+   AZAssert(!r18l_panel.CandidatePublishFailed(),"round18_item3_panel_cancel_clears_latch");
+   bool r18l_stage2_ok=r18l_panel.Stage(r18l_stage,1767672000,error);
+   string r18l_digest2=""; AZError r18l_error2;
+   bool r18l_pub2=r18l_stage2_ok && r18l_panel.PublishStagedCandidateRequest(scchallenge,42,1,AZCIHex64("d"),cmap,r18l_digest2,r18l_error2);
+   AZAssert(!r18l_pub2 && r18l_error2.code=="operating_path_capacity" && r18l_panel.CandidatePublishFailed(),"round18_item3_panel_failed_publish_sets_latch_again");
+   AZControlRequest r18l_next; r18l_next.binding=cb; r18l_next.action="Pause";
+   bool r18l_next_ok=r18l_panel.Stage(r18l_next,1767672000,error);
+   AZAssert(r18l_next_ok && !r18l_panel.CandidatePublishFailed(),"round18_item3_panel_new_stage_clears_latch");
    string result="\"clock_integration\":{\"passed\":"+IntegerToString(az_assertions-az_failures)+",\"failed\":"+IntegerToString(az_failures)+"}";
    return result;
 }

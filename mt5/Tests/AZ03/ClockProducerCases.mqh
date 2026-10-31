@@ -583,7 +583,7 @@ string AZClockProducerCases()
    // writer Configure itself refuses a relative overlimit home.
    CAZFileProofStore pb_wstore; CAZClockProofWriter pb_writer;
    bool pb_w_good=pb_wstore.Configure(pb_re_home,error) && pb_writer.Configure(pb_wstore,pb_re_home,binding,error);
-   bool pb_w_bad=pb_writer.Configure(pb_wstore,pb_rel_bad,error);
+   bool pb_w_bad=pb_writer.Configure(pb_wstore,pb_rel_bad,binding,error);
    AZClockLineage pb_lineages[]; AZCPLineages(pb_lineages,policy,map);
    bool pb_w_begin=pb_writer.Begin(pb_lineages,error);
    AZAssert(pb_w_good && !pb_w_bad && !pb_w_begin,"path_bound_writer_failed_reconfigure_invalidates");

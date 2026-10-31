@@ -1,6 +1,7 @@
 #ifndef AZ03_CONTROLLER_CASES_MQH
 #define AZ03_CONTROLLER_CASES_MQH
 #include "Controller.mqh"
+#include "ControllerP4Diagnostics.mqh"
 #include "ExecutionCases.mqh"
 #include "ManagementCases.mqh"
 #include "Activation.mqh"
@@ -334,18 +335,64 @@ bool AZControllerServiceFile(const string path,AZServiceSnapshot &s,const int fa
 }
 void AZControllerLocalInputCases()
 {
+   Print("p4 localinput begin mono=",GetTickCount64());
    AZError error; CAZMutableState shared; AZBinding b=AZRiskBinding(); b.magic="9732"; shared.value.envelope.binding=b;
    CAZOwnership owner; CAZJournal journal; AZAssert(AZControllerOpen(owner,journal,shared,error),"local_input_owned_journal");
    CAZServiceInputs service; AZServiceSnapshot given,output; given.binding=b; given.id="local-given"; given.sequence=1; given.produced_server=1767672000; given.expires_server=given.produced_server+600;
-   AZAssert(service.Configure(owner.Directory(),b,error),"local_input_bound_directory");
-   AZAssert(!service.Load(output,error) && error.code=="local_input_absent","missing_service_cannot_supply_capability");
+   ulong p4_m0=GetTickCount64(); ulong p4_u0=GetMicrosecondCount();
+   bool p4_cfg=service.Configure(owner.Directory(),b,error);
+   AZP4DiagElapsed("localinput-configure",p4_m0,GetTickCount64(),p4_u0,GetMicrosecondCount());
+   AZAssert(p4_cfg,"local_input_bound_directory");
+   AZP4DiagServiceBin("localinput-absent-before",owner.Directory());
+   p4_m0=GetTickCount64(); p4_u0=GetMicrosecondCount();
+   Print("p4 localinput absent-load begin mono=",p4_m0);
+   bool p4_absent=!service.Load(output,error) && error.code=="local_input_absent";
+   AZP4DiagElapsed("localinput-absent-load",p4_m0,GetTickCount64(),p4_u0,GetMicrosecondCount());
+   AZP4DiagServiceBin("localinput-absent-after",owner.Directory());
+   Print("p4 localinput absent-load end ok=",p4_absent," code=",error.code);
+   AZAssert(p4_absent,"missing_service_cannot_supply_capability");
    string path=owner.Directory()+"service.bin";
-   AZAssert(AZControllerServiceFile(path,given,0) && service.Load(output,error) && output.id==given.id,"complete_local_service_roundtrip");
-   AZAssert(AZControllerServiceFile(path,given,1) && !service.Load(output,error) && error.code=="local_input_partial","partial_service_marker_rejected");
-   AZAssert(AZControllerServiceFile(path,given,2) && !service.Load(output,error) && error.code=="local_input_checksum","service_checksum_rejected");
+   bool p4_file=AZControllerServiceFile(path,given,0);
+   AZP4DiagServiceBin("localinput-roundtrip-before",owner.Directory());
+   p4_m0=GetTickCount64(); p4_u0=GetMicrosecondCount();
+   bool p4_load=service.Load(output,error);
+   AZP4DiagElapsed("localinput-roundtrip-load",p4_m0,GetTickCount64(),p4_u0,GetMicrosecondCount());
+   AZP4DiagServiceBin("localinput-roundtrip-after",owner.Directory());
+   Print("p4 localinput load tag=roundtrip file=",p4_file," ok=",p4_load," code=",error.code," id=",output.id);
+   AZAssert(p4_file && p4_load && output.id==given.id,"complete_local_service_roundtrip");
+   p4_file=AZControllerServiceFile(path,given,1);
+   AZP4DiagServiceBin("localinput-partial-before",owner.Directory());
+   p4_m0=GetTickCount64(); p4_u0=GetMicrosecondCount();
+   p4_load=service.Load(output,error);
+   AZP4DiagElapsed("localinput-partial-load",p4_m0,GetTickCount64(),p4_u0,GetMicrosecondCount());
+   AZP4DiagServiceBin("localinput-partial-after",owner.Directory());
+   Print("p4 localinput load tag=partial file=",p4_file," ok=",p4_load," code=",error.code);
+   AZAssert(p4_file && !p4_load && error.code=="local_input_partial","partial_service_marker_rejected");
+   p4_file=AZControllerServiceFile(path,given,2);
+   AZP4DiagServiceBin("localinput-checksum-before",owner.Directory());
+   p4_m0=GetTickCount64(); p4_u0=GetMicrosecondCount();
+   p4_load=service.Load(output,error);
+   AZP4DiagElapsed("localinput-checksum-load",p4_m0,GetTickCount64(),p4_u0,GetMicrosecondCount());
+   AZP4DiagServiceBin("localinput-checksum-after",owner.Directory());
+   Print("p4 localinput load tag=checksum file=",p4_file," ok=",p4_load," code=",error.code);
+   AZAssert(p4_file && !p4_load && error.code=="local_input_checksum","service_checksum_rejected");
    given.binding.magic="different";
-   AZAssert(AZControllerServiceFile(path,given,0) && !service.Load(output,error) && error.code=="service_invalid","wrong_binding_service_rejected"); given.binding=b;
-   AZAssert(AZControllerServiceFile(path,given,3) && !service.Load(output,error) && error.code=="local_input_partial","trailing_service_bytes_rejected");
+   p4_file=AZControllerServiceFile(path,given,0);
+   AZP4DiagServiceBin("localinput-wrongbinding-before",owner.Directory());
+   p4_m0=GetTickCount64(); p4_u0=GetMicrosecondCount();
+   p4_load=service.Load(output,error);
+   AZP4DiagElapsed("localinput-wrongbinding-load",p4_m0,GetTickCount64(),p4_u0,GetMicrosecondCount());
+   AZP4DiagServiceBin("localinput-wrongbinding-after",owner.Directory());
+   Print("p4 localinput load tag=wrongbinding file=",p4_file," ok=",p4_load," code=",error.code);
+   AZAssert(p4_file && !p4_load && error.code=="service_invalid","wrong_binding_service_rejected"); given.binding=b;
+   p4_file=AZControllerServiceFile(path,given,3);
+   AZP4DiagServiceBin("localinput-trailing-before",owner.Directory());
+   p4_m0=GetTickCount64(); p4_u0=GetMicrosecondCount();
+   p4_load=service.Load(output,error);
+   AZP4DiagElapsed("localinput-trailing-load",p4_m0,GetTickCount64(),p4_u0,GetMicrosecondCount());
+   AZP4DiagServiceBin("localinput-trailing-after",owner.Directory());
+   Print("p4 localinput load tag=trailing file=",p4_file," ok=",p4_load," code=",error.code);
+   AZAssert(p4_file && !p4_load && error.code=="local_input_partial","trailing_service_bytes_rejected");
    CAZPanel panel; panel.Configure(b,owner.Directory(),false); AZControlRequest request,confirmed; request.binding=b; request.action="Live";
    AZAssert(panel.Stage(request,100,error) && !panel.Confirm(161,confirmed,error),"native_control_confirmation_expires_after60seconds");
    AZAssert(panel.Stage(request,200,error) && panel.Confirm(260,confirmed,error),"native_control_confirmation_at60seconds");
@@ -357,6 +404,7 @@ void AZControllerLocalInputCases()
    next=shared.value; for(int i=0;i<4;i++) next.pending_events[i]=next.pending_events[i+16]; ArrayResize(next.pending_events,4); next.published_sequence=16;
    journal.Commit(next,error); journal.Stamp(next); shared.value=next;
    AZAssert(telemetry.Pump(through,error) && through==20,"publication_continues_from_durable_ack");
+   Print("p4 localinput end mono=",GetTickCount64());
    journal.Close(); owner.Release(error);
 }
 void AZControllerClockProof(AZServiceSnapshot &s,const AZBinding &b,const long now)
@@ -676,13 +724,22 @@ void AZControllerManagementFixCases()
       shared.value.controls.configuration=AZControllerConfiguration(broker,b); shared.value.controls.configuration.confirmed=true; shared.value.controls.requested_mode="Live";
       shared.value.controller.service_config_id=shared.value.controls.configuration.id; shared.value.controller.service_config_version="v1"; shared.value.controller.last_strategy_close=close-300;
       AZState next=shared.value; seeded=seeded && AZManagementCommit(GetPointer(journal),GetPointer(shared),next,error); journal.Close(); owner.Release(error);
-      AZAssert(seeded,"phase_fixture_has_real_feed_strategy_bot_and_manual_evidence_"+IntegerToString(order)); if(!seeded) { Print("phase seed: ",error.code," ",error.message); continue; }
+      AZAssert(seeded,"phase_fixture_has_real_feed_strategy_bot_and_manual_evidence_"+IntegerToString(order)); if(!seeded) { Print("phase seed: ",error.code," ",error.message); Print("p4 phase seed order=",order," seeded=",seeded," code=",error.code); continue; }
       broker.refresh_uptime=true; CAZControllerService service; service.absent=false; service.value.binding=b; service.value.id="phase-service"; service.value.sequence=1;
       service.value.produced_server=close-1; service.value.expires_server=close+599; service.value.calendar_status="ready"; service.value.calendar=ready.calendar; AZControllerClockProof(service.value,b,close-1);
+      ulong p4_im0=GetTickCount64(); ulong p4_iu0=GetMicrosecondCount();
       CAZController controller; bool started=controller.Init(AZStateRoot(),b,az_controller_build,az_controller_reference,error,GetPointer(broker),GetPointer(rates),GetPointer(service),false);
+      AZP4DiagElapsed("phase-init",p4_im0,GetTickCount64(),p4_iu0,GetMicrosecondCount());
+      Print("p4 phase init order=",order," ok=",started," code=",error.code," dir_len=",StringLen(controller.Directory()));
       AZActivationCapability capability; capability.binding=b; capability.id="phase-fixture-release"; capability.evidence_id="runner-fixture-only"; capability.config_id="native-fixture-config"; capability.config_version="v1";
       capability.build_hash=az_controller_build; capability.reference_hash=az_controller_reference; capability.owner_generation=controller.OwnerGeneration(); capability.expires_server=close+60; capability.verified=true;
-      started=started && controller.InstallActivationEvidence(capability,error); controller.TradeChanged(); controller.Timer(error); rates.observation.monotonic_ms+=2000; controller.TradeChanged(); controller.Tick(error);
+      started=started && controller.InstallActivationEvidence(capability,error);
+      Print("p4 phase activation order=",order," ok=",started," code=",error.code);
+      controller.TradeChanged(); bool p4_timer=controller.Timer(error);
+      Print("p4 phase timer order=",order," ok=",p4_timer," code=",error.code," service_loads=",service.loads);
+      rates.observation.monotonic_ms+=2000; controller.TradeChanged(); bool p4_first_tick=controller.Tick(error);
+      AZHealth p4_h0; controller.Health(p4_h0); AZState p4_s0; controller.State(p4_s0);
+      Print("p4 phase tick order=",order," tick=first-drive ok=",p4_first_tick," code=",error.code," hist_advances=",broker.remaining_history_advances," phase_sends=",broker.phase_sends," service_loads=",service.loads," health=",AZP4DiagHealthLine(p4_h0)," state=",AZP4DiagStateLine(p4_s0));
       AZControlRequest adoption_request; adoption_request.binding=b; adoption_request.action="adopt"; adoption_request.consent=consent;
       adoption_request.consent.id="controller-phase-consent"; adoption_request.consent.ticket="3002"; adoption_request.consent.identifier="4002";
       // Nine flat bars followed by six shifted bars: eight2-point true ranges,
@@ -703,8 +760,15 @@ void AZControllerManagementFixCases()
       for(int i=0;i<ArraySize(broker.account.positions);i++) broker.account.positions[i].quote=broker.account.quote;
       AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error); rates.observation.server_epoch=close+1; rates.observation.monotonic_ms+=2000;
       int developing=ArraySize(rates.five); ArrayResize(rates.five,developing+1); AZFixtureBar(rates.five[developing],close,300); rates.five[developing].envelope.binding.symbol="NAS100";
-      controller.TradeChanged(); controller.Tick(error); rates.observation.monotonic_ms+=2000; broker.remaining_history_advances=2; controller.TradeChanged(); bool driven=controller.Tick(error);
-      AZState result; controller.State(result);
+      int p4_hist_before0=broker.remaining_history_advances; int p4_sends_before0=broker.phase_sends;
+      controller.TradeChanged(); bool p4_tick1=controller.Tick(error); string p4_code1=error.code;
+      AZHealth p4_h1; controller.Health(p4_h1); AZState p4_s1; controller.State(p4_s1);
+      Print("p4 phase tick order=",order," tick=1 ok=",p4_tick1," code=",p4_code1," hist_before=",p4_hist_before0," hist_after=",broker.remaining_history_advances," phase_sends_before=",p4_sends_before0," phase_sends_after=",broker.phase_sends," sends1001=",broker.ProtectionSends("1001")," sends3000=",broker.ProtectionSends("3000")," sends3002=",broker.ProtectionSends("3002")," service_loads=",service.loads," health=",AZP4DiagHealthLine(p4_h1)," state=",AZP4DiagStateLine(p4_s1));
+      rates.observation.monotonic_ms+=2000; broker.remaining_history_advances=2;
+      int p4_hist_before1=broker.remaining_history_advances; int p4_sends_before1=broker.phase_sends;
+      controller.TradeChanged(); bool driven=controller.Tick(error);
+      AZState result; controller.State(result); AZHealth p4_h2; controller.Health(p4_h2);
+      Print("p4 phase tick order=",order," tick=2 ok=",driven," code=",error.code," hist_before=",p4_hist_before1," hist_after=",broker.remaining_history_advances," phase_sends_before=",p4_sends_before1," phase_sends_after=",broker.phase_sends," sends1001=",broker.ProtectionSends("1001")," sends3000=",broker.ProtectionSends("3000")," sends3002=",broker.ProtectionSends("3002")," service_loads=",service.loads," health=",AZP4DiagHealthLine(p4_h2)," state=",AZP4DiagStateLine(result));
       bool phases=false; for(int i=0;i<ArraySize(result.components);i++) if(result.components[i].name=="manual_be") phases=true;
       Print("phase diagnostic order=",order," ready=",phases," started=",started," driven=",driven," sends=",broker.phase_sends," code=",error.code);
       AZAssert(phases && result.feed.m5[ArraySize(result.feed.m5)-1].server_close==close,"completed_rejection_reaches_controller_management_phases_"+IntegerToString(order));
@@ -987,6 +1051,10 @@ void AZActivationDormantCases()
 }
 string AZControllerCases()
 {
+#ifdef AZ03_P4_DIAG_STANDALONE
+   AZControllerLocalInputCases();
+   return "\"p4_standalone\":{\"local_input_only\":true}";
+#endif
    int before=az_failures; AZControllerConfigurationFixCases(); AZControllerIdleFixCases(); AZControllerReceiptStageFixCases(); AZControllerManagementFixCases(); AZControllerPublicationCases(); AZControllerHistoryOnlyCases(); AZControllerManualConfirmationCases(); AZControllerNoClockCases();
    bool outbox=az_failures==before; AZControllerBaselineCases(); AZControllerReceiptCases(); AZControllerDeadlineCases(); AZControllerBootstrapCases(); AZControllerLocalInputCases(); AZControllerClockCases(); AZControllerLifecycleCases(); AZControllerClockExtensionCases(); AZControllerClockRecoveryCases(); AZActivationDormantCases();
    return StringFormat("\"startup_schedule\":{\"tick_calls\":%d,\"timer_calls\":%d,\"max_feed_work\":%d,\"max_publication_work\":%d,\"max_timer_ms\":%.6f},",az_controller_startup_ticks,az_controller_startup_timers,az_controller_max_feed_work,az_controller_max_publication,az_controller_timer_ms)+StringFormat("\"startup_backfill\":{\"send_count\":%d},\"new_close\":{\"processed\":%d},\"daily_baseline_missing\":{\"entry_allowed\":%s,\"eligible_be_allowed\":%s},\"service_absent\":{\"ea_http_calls\":0,\"tick_service_loads\":%d},\"empty_rates\":{\"recovered\":%s},\"transactional_outbox\":{\"passed\":%s},\"processing_latency\":{\"max_callback_ms\":%.6f,\"restart_load_ms\":%.6f},\"controller_guards\":{\"passed\":%s}",az_controller_startup_sends,az_controller_fresh,az_controller_entry ? "true" : "false",az_controller_be ? "true" : "false",az_controller_service_tick_loads,az_controller_recovered ? "true" : "false",outbox ? "true" : "false",az_controller_latency,az_controller_restart_ms,az_failures==before ? "true" : "false");

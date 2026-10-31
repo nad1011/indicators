@@ -286,6 +286,22 @@ bool AZPublishRawArtifact(const string path,const uchar &payload[],AZError &erro
    ResetLastError(); bool ok=FileWriteArray(h,payload,0,ArraySize(payload))==(uint)ArraySize(payload); FileFlush(h); ok=ok && GetLastError()==0; FileClose(h);
    if(!ok || !FileMove(staged,FILE_COMMON,path,FILE_COMMON|FILE_REWRITE))
       return AZFail(error,"operating_publish_write","committed publication replacement failed");
+   // ROUND18 Item 2 (d): canonical read-back, inlined here because
+   // AZReadRawFile is defined below this helper. A publication that
+   // the store reports as successful but whose final bytes differ
+   // (the build-6230 FileMove truncation behaviour on overlimit
+   // paths) is a failed publication, never a success: the caller
+   // must not use the returned name/digest. The path-capacity
+   // preflight lives with the caller, which knows the resolved
+   // home; this read-back is the final-bytes check for every raw
+   // artifact.
+   int rh=FileOpen(path,FILE_COMMON|FILE_BIN|FILE_READ|FILE_SHARE_READ|FILE_SHARE_WRITE);
+   if(rh==INVALID_HANDLE) return AZFail(error,"operating_publish_readback","published artifact unavailable for read-back");
+   ulong rsize=FileSize(rh); bool rok=rsize==(ulong)ArraySize(payload); uchar readback[];
+   if(rok && rsize>0) { ArrayResize(readback,(int)rsize); rok=FileReadArray(rh,readback,0,(int)rsize)==rsize; }
+   FileClose(rh);
+   if(!rok || !AZProvisioningBytesEqual(payload,readback))
+      return AZFail(error,"operating_publish_readback","published artifact bytes differ from the payload");
    return true;
 }
 bool AZReadRawFile(const string path,uchar &payload[],AZError &error)
@@ -297,19 +313,62 @@ bool AZReadRawFile(const string path,uchar &payload[],AZError &error)
    FileClose(h); if(!ok) return AZFail(error,"local_input_size","local input absent, incomplete or over1MiB");
    return true;
 }
-// Panel candidate-request publication (Section C task 1). Stage alone
-// is in-memory only; this publishes the evidence-only request file
-// AND retains the immutable request payload at
-// clock-proof/artifacts/<request_digest>. The request digest is the
-// SHA256 of the exact request payload; the service matches it before
-// either HTTP request and the Confirm re-checks it.
+// Panel candidate-request publication (Section C task 1, repaired
+// ROUND18 Item 2 (d)). Stage alone is in-memory only; this publishes
+// the evidence-only request file AND retains the immutable request
+// payload at clock-proof/artifacts/<request_digest>. The request
+// digest is the SHA256 of the exact request payload; the service
+// matches it before either HTTP request and the Confirm re-checks
+// it. Boundary order is deliberate and is the P1 store/writer fix
+// applied to this route: (1) the resolved-home 258-unit capacity
+// preflight runs BEFORE any publication, so an overlimit home
+// refuses with nothing written (no request file, no artifact);
+// (2) the artifact name is the full 64-hex digest, never
+// truncated to fit; (3) the request file is read back and
+// byte-compared, and the retained artifact is read back through
+// AZReadCandidateRequestFile (wrapped file + artifact identity)
+// before success is returned. A failed read-back is a failed
+// publication even though files may remain on disk: the caller
+// must not use the digest, and the home is torn until repaired.
 bool AZPublishCandidateRequest(const string home,const AZClockCandidateRequest &request,string &digest,AZError &error)
 {
    uchar payload[]; if(!AZProvisioningEncodeCandidateRequest(request,payload,error)) return false;
    if(!AZBinaryDigest(payload,digest)) return AZFail(error,"operating_encode","candidate request digest failed");
+   if(!AZOperatingIsHex64(digest)) return AZFail(error,"operating_encode","candidate request digest must be a full lowercase SHA256");
+   if(!AZOperatingProofHomeCapacity(home,error)) return false;
    if(!AZPublishCommittedFile(home+"clock-candidate-request.bin",AZ03_CLOCK_CANDIDATE_REQUEST_WRAPPER,payload,error)) return false;
+   uchar request_readback[]; if(!AZReadCommittedBinary(home+"clock-candidate-request.bin",AZ03_CLOCK_CANDIDATE_REQUEST_WRAPPER,request_readback,error)) return false;
+   if(!AZProvisioningBytesEqual(payload,request_readback))
+      return AZFail(error,"operating_publish_readback","published candidate request bytes differ from the payload");
    FolderCreate(home+"clock-proof",FILE_COMMON); FolderCreate(home+"clock-proof/artifacts",FILE_COMMON);
    if(!AZPublishRawArtifact(home+"clock-proof/artifacts/"+digest,payload,error)) return false;
+   AZClockCandidateRequest verify_request; string verify_digest="";
+   if(!AZReadCandidateRequestFile(home,verify_request,verify_digest,error)) return false;
+   if(verify_digest!=digest)
+      return AZFail(error,"operating_publish_readback","published candidate request digest differs on read-back");
+   return true;
+}
+// ROUND18 Item 2 (a): published-candidate gate. The legacy
+// Panel-direct Confirm path (no candidate ever published for the
+// staged action) is handled by the Controller, not here: this helper
+// covers ONLY the production candidate route, where the Panel has
+// already published a request for the staged action. On that route
+// an absent request file is a hard refusal
+// (operating_candidate_absent): a request deleted after publish
+// must never silently fall back to the legacy path, and a request
+// file whose digest differs from the published digest is a
+// substituted file (operating_candidate_digest). The caller still
+// runs its full candidate validation after this gate; this gate
+// only proves the file on disk is the file that was published.
+bool AZVerifyPublishedCandidateRequest(const string home,const string published_digest,AZClockCandidateRequest &request,string &digest,AZError &error)
+{
+   if(!AZOperatingIsHex64(published_digest))
+      return AZFail(error,"operating_candidate_digest","published candidate digest must be a full lowercase SHA256");
+   if(!FileIsExist(home+"clock-candidate-request.bin",FILE_COMMON))
+      return AZFail(error,"operating_candidate_absent","published candidate request is absent; deleted-after-publish must not fall back to the legacy path");
+   if(!AZReadCandidateRequestFile(home,request,digest,error)) return false;
+   if(digest!=published_digest)
+      return AZFail(error,"operating_candidate_digest","candidate request on disk is not the published request");
    return true;
 }
 bool AZReadCandidateRequestFile(const string home,AZClockCandidateRequest &request,string &digest,AZError &error)
@@ -335,7 +394,9 @@ bool AZReadCandidateResultFile(const string home,AZClockCandidateResult &result,
 // and the REAL retained request artifact — never hand-built dicts
 // and never caller summary digests. Order: shape, request/result
 // linkage, expiry, frame freshness, candidate lineage presence,
-// cursor replay to READY, verified-head equality. Any failure
+// cursor replay to READY, verified-head equality, replayed
+// candidate-segment coverage equality with the frame coverage
+// (ROUND18 Item 3 (a)). Any failure
 // refuses before any commit; this function itself commits nothing.
 // Candidate-lineage naming note: the plan's candidate-<request_digest>
 // lineage id requires a producer candidate mode that does not exist
@@ -364,13 +425,14 @@ bool AZValidateClockCandidate(const string home,IAZClockProofStore &store,CAZClo
       return AZFail(error,"operating_candidate_stale","candidate request expired before Confirm");
    if(!runtime.ValidateCandidate(result.frame,marker,quote,utc_msc,error)) return false;
    string lineage_id; if(!AZClockLineageId(request.policy,lineage_id,error)) return false;
-   bool lineage_found=false;
+   bool lineage_found=false; string cand_historical=""; long cand_generation=0;
    for(int i=0;i<ArraySize(lineages);i++)
    {
       if(lineages[i].id!=lineage_id) continue;
       string policy_digest; if(!AZOperatingPolicyDigest(lineages[i].policy,policy_digest,error)) return false;
       string staged_digest; if(!AZOperatingPolicyDigest(request.policy,staged_digest,error)) return false;
       if(policy_digest!=staged_digest) return AZFail(error,"operating_candidate_lineage","candidate lineage must carry the exact staged policy");
+      cand_historical=lineages[i].historical_digest; cand_generation=lineages[i].policy.generation;
       lineage_found=true;
    }
    if(!lineage_found) return AZFail(error,"operating_candidate_lineage","candidate lineage descriptor required for proof replay");
@@ -389,6 +451,27 @@ bool AZValidateClockCandidate(const string home,IAZClockProofStore &store,CAZClo
    if(verified_head.last_digest!=result.frame.proof_head.last_digest || verified_head.last_sequence!=result.frame.proof_head.last_sequence)
       return AZFail(error,"operating_candidate_proof_head","candidate frame head must equal the replay-verified head");
    AZClockCoverage verified_coverage; if(!cursor.VerifiedCoverage(verified_coverage,error)) return false;
+   // ROUND18 Item 3 (a) — Section C M1, closed: the replayed
+   // coverage is no longer discarded. An empty replayed coverage
+   // carrying proof references refuses unconditionally, and the
+   // replayed coverage created under the CANDIDATE lineage must
+   // equal the frame's claimed coverage exactly (digest, sequence,
+   // rows, proof references and chain digests, via
+   // AZClockCoverageEqual). A stepped stream under the candidate
+   // lineage therefore refuses even though the frame claims empty
+   // coverage: it proves MORE evidence than claimed, and minting
+   // authority on a coverage gap is never permitted. The
+   // comparison is deliberately candidate-segment, not
+   // whole-stream: a recovery candidate's retained stream
+   // legitimately still holds frozen operating rows from before
+   // the transition, and whole-stream equality would falsely
+   // refuse it. Steps or coalesces under the candidate lineage
+   // itself are still caught, because they land in the segment.
+   if(ArraySize(verified_coverage.rows)==0 && (ArraySize(verified_coverage.row_proof_records)>0 || ArraySize(verified_coverage.proof_chain_digests)>0))
+      return AZFail(error,"operating_candidate_coverage","empty replayed coverage must not carry proof references");
+   AZClockCoverage segment_coverage; if(!cursor.VerifiedCoverageForLineage(lineage_id,cand_historical,cand_generation,segment_coverage,error)) return false;
+   if(!AZClockCoverageEqual(segment_coverage,result.frame.coverage))
+      return AZFail(error,"operating_candidate_coverage","replayed candidate-segment coverage must equal the claimed frame coverage");
    return true;
 }
 // Pure descriptor verification (no journal): the authority must name
@@ -480,6 +563,35 @@ bool AZRepairPolicyExportFromJournal(const string home,AZError &error)
    AZOperatingClockCheckpoint checkpoint; long sequence=0,generation=0; string digest="";
    if(!AZReadCommittedOperatingCheckpoint(home,checkpoint,sequence,generation,digest,error)) return false;
    return AZPublishAuthorizedPolicy(home,checkpoint,sequence,generation,digest,error);
+}
+// ROUND18 Item 2 (c): the production startup/restart authority
+// sequence. Verify the export against the CURRENT journal tip; if
+// (and only if) that verification fails, repair the export from the
+// journal tip and verify again, exactly once. This is what makes
+// an ordinary later commit survivable: the commit preserves the
+// committed trailer but advances the journal sequence and record
+// digest, so the old descriptor becomes stale (not revoked, not
+// foreign) and acquisition would otherwise stay blocked until an
+// operator happened to re-run a Confirm. Repair is NOT a Confirm
+// and fabricates nothing: its only source is the journal tip, so
+// a torn, stale, foreign or revoked export is replaced by the
+// tip-authorized export, never by caller bytes. A config-change-
+// after-commit still refuses on re-verification (repair publishes
+// the same policy, so the config link still fails), a corrupt
+// journal still refuses (repair itself fails), and a revoked
+// export is repaired to the CURRENT policy, never restored to the
+// superseded one. repaired is true only when the repair path
+// produced the passing verification; it is false on a first-try
+// pass and on every refusal. Committed authority is never
+// relaxed: the function returns true only after a full
+// AZVerifyCommittedPolicyAuthority pass against the tip.
+bool AZVerifyOrRepairCommittedPolicyAuthority(const string home,const AZBinding &binding,const string config_id,const string config_version,const string map_digest,bool &repaired,AZError &error)
+{
+   repaired=false;
+   if(AZVerifyCommittedPolicyAuthority(home,binding,config_id,config_version,map_digest,error)) return true;
+   if(!AZRepairPolicyExportFromJournal(home,error)) return false;
+   if(!AZVerifyCommittedPolicyAuthority(home,binding,config_id,config_version,map_digest,error)) return false;
+   repaired=true; return true;
 }
 // Service policy loading verification (Section C task 4). Verifies
 // the committed authority AND the exact descriptor/journal/binding/

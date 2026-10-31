@@ -223,7 +223,18 @@ def validate_candidate_proof(candidate: dict, *, store, lineages,
     forged head, or a step/coalesce under the candidate lineage
     refuses. The caller supplies proof_head (the candidate frame's
     retained head) and lineages (including the candidate lineage
-    descriptor); this function reads only store bytes."""
+    descriptor); this function reads only store bytes.
+
+    ROUND18 Item 3 (a): the replayed coverage is no longer
+    discarded. When the candidate carries an explicit "coverage"
+    claim it must equal the replayed coverage exactly (digest,
+    sequence, rows, proof references, chain digests, historical
+    digest, policy generation); when it carries no coverage claim,
+    the replayed coverage must be empty — a candidate frame
+    claims zero rows by definition. An empty replayed coverage
+    carrying proof references refuses unconditionally. Any
+    mismatch refuses with operating_candidate_coverage and
+    never mints authority on a coverage gap."""
     from az03_native.clock_producer import ReplayCursor, ReplayStatus, read_all_records
     if store is None or lineages is None or not isinstance(proof_head, dict):
         _fail("operating_proof_store_required")
@@ -254,6 +265,23 @@ def validate_candidate_proof(candidate: dict, *, store, lineages,
             _fail("operating_candidate_coverage")
     if not seen:
         _fail("operating_candidate_proof")
+    # ROUND18 Item 3 (a): replayed/claimed coverage equality.
+    replayed = cursor.ready_coverage()
+    if not replayed.get("rows") and (replayed.get("row_proof_records")
+                                     or replayed.get("proof_chain_digests")):
+        _fail("operating_candidate_coverage")
+    if "coverage" in candidate:
+        claimed = candidate["coverage"]
+        if not isinstance(claimed, dict):
+            _fail("operating_candidate_coverage")
+        for field in ("digest", "sequence", "rows", "row_proof_records",
+                      "proof_chain_digests", "historical_digest",
+                      "policy_generation"):
+            if claimed.get(field) != replayed.get(field):
+                _fail("operating_candidate_coverage")
+    elif replayed.get("rows") or replayed.get("row_proof_records") \
+            or replayed.get("proof_chain_digests"):
+        _fail("operating_candidate_coverage")
 
 
 def confirm_policy(staged: dict, candidate: dict, *, confirm_uptime: int,
@@ -468,6 +496,214 @@ def repair_export_from_authority(journal: OperatingJournal,
     the policy. This is NOT another Confirm and fabricates no record:
     a torn, foreign, stale, or revoked descriptor still refuses."""
     return verify_authorized_policy(journal, authority, policy)
+
+
+def operator_repair_export(journal: OperatingJournal) -> tuple[dict, dict]:
+    """ROUND18 Item 2 (c): the documented executable operator /
+    service-program repair step. The service program calls this at
+    startup before the first acquisition, or the operator triggers
+    it by restarting the service (the startup sequence below runs
+    the same verify-or-repair automatically). It re-exports the
+    ALREADY committed journal tip and nothing else: it is not a
+    Confirm, it stages no policy, and it fabricates no record. A
+    home with no journal tip refuses."""
+    return export_authorized_policy_with_descriptor(journal)
+
+
+def service_startup_policy(journal: OperatingJournal, exported_policy,
+                           exported_authority,
+                           *, allow_descriptor_only=False):
+    """ROUND18 Item 2 (c): the production startup/restart authority
+    sequence, mirroring native
+    AZVerifyOrRepairCommittedPolicyAuthority. Verify the export
+    against the CURRENT journal tip; if (and only if) that
+    verification fails, repair the export from the journal tip and
+    verify again, exactly once. Returns (policy, repaired, mode)
+    where mode is "verified", "repaired", or
+    "descriptor_only_retained_open". An ordinary later commit
+    makes the old descriptor stale (the commit preserves the
+    trailer but advances sequence/record digest); the startup
+    sequence repairs it to the same confirmed policy without a new
+    Confirm. A superseded export is repaired to the CURRENT policy,
+    never restored to the old one. A config-change-after-commit
+    still refuses (repair publishes the same policy, so the
+    re-verification still fails in the native path; in this mirror
+    config is bound only through exact policy == trailer-policy
+    equality, so the mirror re-verification passes exactly when
+    the tip policy equals the repaired policy). Committed
+    authority is never relaxed: success requires a full
+    verify_authorized_policy pass against the tip.
+
+    Journal-absent limitation: RETAINED-OPEN (owner: Windows lane).
+    By default a journal-absent startup refuses, exactly as the
+    mirror's verify does. Only an explicit
+    allow_descriptor_only=True (the standalone/test-home mode,
+    mirroring the native Loop's journal-absent descriptor-only
+    branch) returns the descriptor-verified policy, flagged with
+    mode "descriptor_only_retained_open" so it can never be
+    mistaken for journal-tip proof. Standalone fixture behaviour
+    is not proof of the production authority gate: closure needs
+    confirmation, on the real service host, that the service home
+    IS the EA owner directory (which always carries journal.bin),
+    after which the native else-branch must refuse."""
+    if journal.committed_trailer is None:
+        if allow_descriptor_only and isinstance(exported_policy, dict) \
+                and isinstance(exported_authority, dict) \
+                and exported_policy.get("confirmed") \
+                and exported_authority.get("policy_digest") \
+                == _digest(exported_policy) \
+                and exported_authority.get("binding") \
+                == exported_policy.get("binding"):
+            return (copy.deepcopy(exported_policy), False,
+                    "descriptor_only_retained_open")
+        _fail("operating_policy_authority_absent")
+    try:
+        return (verify_authorized_policy(journal, exported_authority,
+                                         exported_policy),
+                False, "verified")
+    except AdoptionError:
+        pass
+    policy, authority = operator_repair_export(journal)
+    return (verify_authorized_policy(journal, authority, policy),
+            True, "repaired")
+
+
+# ---------------- ROUND18 Item 2 (a)/(d): candidate file ceremony ----
+
+def publish_candidate_request_checked(request: dict, files: dict, *,
+                                      home: str,
+                                      common_data_path=None) -> str:
+    """ROUND18 Item 2 (a)/(d): the production candidate-publication
+    route in the mirror, with the P1 store/writer fix applied to
+    it. `files` is an in-memory home (path -> exact bytes); `home`
+    is the resolved-home string used for the capacity preflight
+    (an absolute home, or a relative home resolved against
+    common_data_path). Order mirrors native
+    AZPublishCandidateRequest: (1) the resolved-home 258-unit
+    capacity preflight runs BEFORE any write, so an overlimit home
+    refuses with `files` unchanged; (2) the artifact name is the
+    full 64-hex digest, never truncated; (3) the request file and
+    the retained artifact are read back and byte-compared before
+    the digest is returned. A failed read-back is a failed
+    publication even if files were written."""
+    from az03_native.service_contracts import proof_home_capacity
+
+    payload = _canonical(request).encode()
+    digest = hashlib.sha256(payload).hexdigest()
+    if not _is_hex64(digest):
+        _fail("operating_encode")
+    if not proof_home_capacity(home, common_data_path):
+        _fail("operating_path_capacity")
+    files[home + "clock-candidate-request.bin"] = payload
+    files[home + "clock-proof/artifacts/" + digest] = payload
+    _readback_candidate_files(files, home, digest, payload)
+    return digest
+
+
+def _readback_candidate_files(files: dict, home: str, digest: str,
+                              payload: bytes) -> bool:
+    """Canonical read-back for a published candidate request: the
+    wrapped request file and the retained artifact must both equal
+    the published payload bytes exactly."""
+    if files.get(home + "clock-candidate-request.bin") != payload \
+            or files.get(home + "clock-proof/artifacts/" + digest) \
+            != payload:
+        _fail("operating_publish_readback")
+    return True
+
+
+def acquire_candidate_request(files: dict, *, home: str, binding: dict):
+    """ROUND18 Item 2 (a): production service acquisition. FAILS
+    CLOSED on absence (operating_candidate_absent): unlike the EA
+    Controller's legacy Panel-direct path, a service acquisition
+    with no request file never passes. A present request must be
+    bound to this service, carry a clock action, and have its
+    retained artifact byte-identical to the request payload.
+    Returns (request, digest); only an acquired pair arms
+    publish_candidate_result_checked."""
+    request_bytes = files.get(home + "clock-candidate-request.bin")
+    if request_bytes is None:
+        _fail("operating_candidate_absent")
+    request = json.loads(request_bytes.decode())
+    digest = hashlib.sha256(request_bytes).hexdigest()
+    _readback_candidate_files(files, home, digest, request_bytes)
+    if request.get("binding") != binding:
+        _fail("operating_candidate_binding")
+    if request.get("action") not in ("clock_lease_policy",
+                                     "clock_recovery"):
+        _fail("operating_candidate_action")
+    return request, digest
+
+
+def published_candidate_gate(files: dict, *, home: str,
+                             published_digest, publish_attempted=False):
+    """ROUND18 Item 2 (a): the Confirm-time published gate in the
+    mirror. When published_digest is not None (the Panel published
+    a candidate for this staged action), the request file MUST be
+    present and its digest MUST equal the published digest;
+    absent raises operating_candidate_absent and a different
+    digest raises operating_candidate_digest. When
+    published_digest is None, returns None only if no request file
+    exists (the legacy Panel-direct path); a file present without
+    a published digest is returned for the caller's full candidate
+    validation, never silently passed.
+
+    ROUND18 Item 3 (g): the attempted-publish latch (F2). When
+    publish_attempted is True and no published digest was
+    recorded, an absent file refuses with
+    operating_candidate_publish_failed instead of falling back
+    to the legacy path: a failed publication must not silently
+    downgrade a candidate-evidence Confirm into a no-evidence
+    one. A present file is still returned for full validation,
+    latch or not, and publish_attempted=False (never attempted,
+    or abandoned via Cancel / superseded by a new Stage) keeps
+    the legacy path exactly as before."""
+    request_bytes = files.get(home + "clock-candidate-request.bin")
+    if publish_attempted and published_digest is None \
+            and request_bytes is None:
+        _fail("operating_candidate_publish_failed")
+    if published_digest is not None:
+        if request_bytes is None:
+            _fail("operating_candidate_absent")
+        digest = hashlib.sha256(request_bytes).hexdigest()
+        if digest != published_digest:
+            _fail("operating_candidate_digest")
+        return json.loads(request_bytes.decode()), digest
+    if request_bytes is None:
+        return None
+    return (json.loads(request_bytes.decode()),
+            hashlib.sha256(request_bytes).hexdigest())
+
+
+def publish_candidate_result_checked(files: dict, *, home: str,
+                                     acquired, result: dict) -> None:
+    """ROUND18 Item 2 (a): production candidate-result publication.
+    Requires an acquired (request, digest) pair: the result must
+    name that request id and digest, share its binding, and pass
+    candidate-result shape validation (candidate status,
+    evidence-local sequence 1, zero coverage rows). This does NOT
+    mint a result from a ready frame — a ready frame fails shape
+    validation here — and it never fabricates result files: the
+    candidate frame still comes from the producer candidate mode,
+    which remains OPEN in native (service-side limitation L5)."""
+    if acquired is None:
+        _fail("operating_candidate_absent")
+    request, digest = acquired
+    if result.get("request_id") != request.get("request_id") \
+            or result.get("request_digest") != digest:
+        _fail("operating_candidate_request")
+    if result.get("binding") != request.get("binding"):
+        _fail("operating_candidate_binding")
+    frame = result.get("frame")
+    if not isinstance(frame, dict) \
+            or frame.get("clock_status") != "candidate" \
+            or frame.get("sequence") != 1 \
+            or frame.get("coverage_rows"):
+        _fail("operating_candidate_coverage")
+    payload = _canonical(result).encode()
+    files[home + "clock-candidate-result.bin"] = payload
+    if files.get(home + "clock-candidate-result.bin") != payload:
+        _fail("operating_publish_readback")
 
 
 # ---------------- adoption ----------------

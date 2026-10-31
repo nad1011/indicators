@@ -44,11 +44,12 @@ bool AZStorageDirectory(const string root,const AZBinding &binding,string &direc
    // Controller EffectiveLive and InstallActivationEvidence still
    // require the "AZ03-Test/" prefix, so under the short root Live is
    // impossible and activation install is refused — strictly safer,
-   // and the Timer block asserts Observe adoption only. OPEN LIMIT
-   // for the reviewer: Loop/Credentials reconstruct a root from a
-   // home by fixed offsets assuming the 43-character form; they are
-   // NOT used by the Timer block, and the short root must not be used
-   // with them until they parse segments instead of offsets.
+   // and the Timer block asserts Observe adoption only. RESOLVED
+   // by ROUND18 Item 3 (d): Loop.Configure and Credentials.Load
+   // now reconstruct the root with AZStorageRootFromHome (segment
+   // parsing, below) instead of fixed offsets, so the short root
+   // is safe to use with them; the services fixture migrates to
+   // the short root on that basis.
    bool fixture_short=StringLen(root)==40 && StringSubstr(root,0,7)=="AZ03-T/" && StringSubstr(root,39,1)=="/";
    if(fixture_short) for(int i=7;i<39;i++) if(StringFind("0123456789abcdef",StringSubstr(root,i,1))<0) fixture_short=false;
    bool fixture_any=fixture || fixture_short;
@@ -60,6 +61,26 @@ bool AZStorageDirectory(const string root,const AZBinding &binding,string &direc
    uchar bytes[]; string hash;
    if(!io.Bytes(bytes) || !AZBinaryDigest(bytes,hash)) return AZFail(error,"storage_hash","binding digest failed");
    directory=root+hash+"/"; return true;
+}
+// ROUND18 Item 3 (d): reconstruct a storage root from a home by
+// SEGMENT parsing, not by fixed offsets. A home is root + 64-hex
+// binding hash + "/": the root is everything before the final 65
+// characters, and the hash segment must be 64 hex characters.
+// This replaces the old "AZ03-Test/"+StringSubstr(home,10,32)+"/"
+// reconstruction in Loop.Configure and Credentials.Load, which
+// assumed the 43-character long root and broke under the 40-
+// character short root. The reconstructed root is then fed back
+// through AZStorageDirectory, which still enforces the namespace
+// itself (Tester: long or short fixture root; production: exactly
+// "AZ03-Native/"), so parsing can never smuggle a home from one
+// namespace into another. A malformed home refuses here.
+bool AZStorageRootFromHome(const string home,string &root,AZError &error)
+{
+   int n=StringLen(home);
+   if(n<=65 || StringSubstr(home,n-1,1)!="/") return AZFail(error,"service_home_root","bound home must end with a 64-hex hash segment and separator");
+   for(int i=n-65;i<n-1;i++) if(StringFind("0123456789abcdef",StringSubstr(home,i,1))<0)
+      return AZFail(error,"service_home_root","bound home hash segment must be 64 hex characters");
+   root=StringSubstr(home,0,n-65); return true;
 }
 struct AZOwnershipRecovery
 {

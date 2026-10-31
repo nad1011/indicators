@@ -585,5 +585,3 @@ def test_sectionC_restore_from_cursor_output_direct():
     # now-non-empty view refuses (fresh-view-only rule).
     with pytest.raises(cp.ClockError):
         fresh.restore_from_coverage(verified, writer.head)
-
-

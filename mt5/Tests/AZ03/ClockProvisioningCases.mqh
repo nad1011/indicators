@@ -143,6 +143,22 @@ void AZProvDescriptor(AZClockTransitionDescriptor &descriptor)
    descriptor.transition.preserved_state_digest=AZProvRepeat(64,99);
    descriptor.transition.consumed_mapping_digest=AZProvRepeat(64,100);
 }
+// ROUND18 Item 2 (d) helper (no asserts inside): grow a pad segment
+// under a tester root until the RESOLVED home is exactly `target`
+// UTF16 units, mirroring AZPathPadRelative in ClockProducerCases.
+string AZProvPadRelative(const string root,const int target,string &resolved)
+{
+   string segment="p"; string home=root+segment+"/"; resolved="";
+   AZError e;
+   if(!AZOperatingResolvedProofHome(home,resolved,e)) return home;
+   int guard=0;
+   while(StringLen(resolved)<target && guard++<10000)
+   {
+      segment+="x"; home=root+segment+"/";
+      if(!AZOperatingResolvedProofHome(home,resolved,e)) break;
+   }
+   return home;
+}
 string AZClockProvisioningCases()
 {
    int before=az_failures; AZError error;
@@ -490,6 +506,39 @@ string AZClockProvisioningCases()
    AZAssert(!AZVerifyPolicyAuthorityDescriptor(sectionC_policy,sectionC_torn,sectionC_binding,"cfg-1","1",sectionC_map_digest,error),"sectionC_policy_authority_descriptor_torn_refused");
    AZClockPolicyAuthority sectionC_foreign=sectionC_authority; sectionC_foreign.binding.server="other";
    AZAssert(!AZVerifyPolicyAuthorityDescriptor(sectionC_policy,sectionC_foreign,sectionC_binding,"cfg-1","1",sectionC_map_digest,error),"sectionC_policy_authority_descriptor_foreign_refused");
+   // ============ ROUND18 Item 2 (d): candidate publication store
+   // boundary, and (a): the published-candidate gate. NOT RUN on
+   // Linux; WINDOWS-PENDING. The overlimit home (resolved 173,
+   // artifact destination 259) must refuse BEFORE any publication:
+   // no request file and no artifact file may appear. The at-limit
+   // home (resolved 172, destination 258) must accept with the
+   // full 64-hex artifact name and a read-back that reproduces the
+   // published digest. The gate must pass for the published digest,
+   // refuse a substituted digest, and refuse (absent, not legacy)
+   // once the published request file is deleted.
+   string r18_root="AZ03-Test/"+AZ03_RUN_NONCE+"/";
+   string r18_over_resolved=""; string r18_over_home=AZProvPadRelative(r18_root,173,r18_over_resolved);
+   AZClockCandidateRequest r18_req; AZProvRequest(r18_req);
+   string r18_digest=""; AZError r18_error;
+   bool r18_over_pub=AZPublishCandidateRequest(r18_over_home,r18_req,r18_digest,r18_error);
+   AZAssert(!r18_over_pub && r18_error.code=="operating_path_capacity" && StringLen(r18_over_resolved)==173 && StringLen(r18_digest)==64 && !FileIsExist(r18_over_home+"clock-candidate-request.bin",FILE_COMMON) && !FileIsExist(r18_over_home+"clock-proof/artifacts/"+r18_digest,FILE_COMMON),"round18_candidate_overlimit_refuses_before_publication");
+   string r18_ok_resolved=""; string r18_ok_home=AZProvPadRelative(r18_root,172,r18_ok_resolved);
+   FolderCreate(r18_ok_home,FILE_COMMON); FolderCreate(r18_ok_home+"clock-proof",FILE_COMMON); FolderCreate(r18_ok_home+"clock-proof/artifacts",FILE_COMMON);
+   string r18_ok_digest=""; AZError r18_ok_error;
+   bool r18_ok_pub=AZPublishCandidateRequest(r18_ok_home,r18_req,r18_ok_digest,r18_ok_error);
+   AZClockCandidateRequest r18_read; string r18_read_digest="";
+   bool r18_read_ok=r18_ok_pub && AZReadCandidateRequestFile(r18_ok_home,r18_read,r18_read_digest,r18_ok_error);
+   AZAssert(r18_ok_pub && StringLen(r18_ok_resolved)==172 && AZOperatingIsHex64(r18_ok_digest) && FileIsExist(r18_ok_home+"clock-candidate-request.bin",FILE_COMMON) && FileIsExist(r18_ok_home+"clock-proof/artifacts/"+r18_ok_digest,FILE_COMMON) && r18_read_ok && r18_read_digest==r18_ok_digest && r18_read.request_id=="req-1","round18_candidate_atlimit_publishes_full_digest_with_readback");
+   AZClockCandidateRequest r18_gate_req; string r18_gate_digest=""; AZError r18_gate_error;
+   bool r18_gate_ok=AZVerifyPublishedCandidateRequest(r18_ok_home,r18_ok_digest,r18_gate_req,r18_gate_digest,r18_gate_error);
+   AZAssert(r18_gate_ok && r18_gate_digest==r18_ok_digest && r18_gate_req.request_id=="req-1","round18_published_candidate_gate_pass");
+   AZClockCandidateRequest r18_wrong_req; string r18_wrong_digest=""; AZError r18_wrong_error;
+   bool r18_wrong=AZVerifyPublishedCandidateRequest(r18_ok_home,AZProvRepeat(64,48),r18_wrong_req,r18_wrong_digest,r18_wrong_error);
+   AZAssert(!r18_wrong && r18_wrong_error.code=="operating_candidate_digest","round18_published_candidate_substituted_refused");
+   bool r18_del=FileDelete(r18_ok_home+"clock-candidate-request.bin",FILE_COMMON);
+   AZClockCandidateRequest r18_abs_req; string r18_abs_digest=""; AZError r18_abs_error;
+   bool r18_abs=AZVerifyPublishedCandidateRequest(r18_ok_home,r18_ok_digest,r18_abs_req,r18_abs_digest,r18_abs_error);
+   AZAssert(r18_del && !r18_abs && r18_abs_error.code=="operating_candidate_absent","round18_published_candidate_deleted_refused");
    return "\"clock_provisioning\":{\"passed\":"+(az_failures==before ? "true" : "false")+"}";
 }
 #endif

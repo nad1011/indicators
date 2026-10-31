@@ -13,7 +13,27 @@ public:
    AZBinding binding; string root,home;
    bool Configure(const string magic,AZError &error)
    {
-      root="AZ03-Test/"+AZ03_RUN_NONCE+"/"; binding.server="delivery-fixture"; binding.login="1"; binding.symbol="NAS100"; binding.magic=magic;
+      // ROUND18 Item 3 (d): services fixture migration, option (a)
+      // of the ROUND16 P1P3 review. The 43-character root made the
+      // owner directory 108 relative characters, whose artifact
+      // destination is 259 units on a 58-unit Common path and must
+      // refuse under the 258 bound, so positive Loop cases could
+      // never run on that machine. The 40-character short root
+      // (same 32-hex nonce, distinct "AZ03-T/" prefix, same
+      // binding-hash isolation) makes the owner directory 105 and
+      // the destination 256, with the bound itself unchanged. This
+      // migration is safe ONLY because Loop.Configure and
+      // Credentials.Load now parse the root from the home by
+      // segments (AZStorageRootFromHome); under the old fixed
+      // offsets they would have reconstructed the long root and
+      // refused these homes. What the services cases test -
+      // delivery, outbox, credentials, Loop Step/pair/proof - is
+      // unchanged; only the fixture namespace shortens. The
+      // long-root refusal itself is still covered by the
+      // integration suite (timer_original_home_bound_consistent
+      // and timer_short_root_overlimit_still_refused), and a
+      // bound-consistency case is added in ServiceRuntimeCases.
+      root="AZ03-T/"+AZ03_RUN_NONCE+"/"; binding.server="delivery-fixture"; binding.login="1"; binding.symbol="NAS100"; binding.magic=magic;
       m_state.value.envelope.binding=binding; string a="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",b="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
       if(!m_owner.Configure(root,error) || !m_owner.Acquire(binding,error) || !m_journal.Configure(root,binding,GetPointer(m_owner),error) || !m_journal.Create(m_state.value,error) || !m_telemetry.Configure(root,binding,GetPointer(m_state),GetPointer(m_owner),a,b,error)) return false;
       home=m_owner.Directory(); return true;

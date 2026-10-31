@@ -53,8 +53,12 @@ public:
    virtual bool Load(const string home,AZError &error)
    {
       if(!m_bound) return AZFail(error,"service_credentials_binding","expected binding must be configured first");
-      string root="AZ03-Native/",directory;
-      if(MQLInfoInteger(MQL_TESTER)) root="AZ03-Test/"+StringSubstr(home,10,32)+"/";
+      // ROUND18 Item 3 (d): segment-parsed root (see
+      // AZStorageRootFromHome in Ownership.mqh): long fixture,
+      // short fixture, and production roots alike; the namespace
+      // is still enforced by AZStorageDirectory below.
+      string root="",directory;
+      if(!AZStorageRootFromHome(home,root,error)) return AZFail(error,"service_credentials_home","exact bound Common Files directory required");
       if(!AZStorageDirectory(root,m_binding,directory,error) || home!=directory)
          return AZFail(error,"service_credentials_home","exact bound Common Files directory required");
       int h=FileOpen(home+"az03-services.credentials",FILE_READ|FILE_BIN|FILE_COMMON);

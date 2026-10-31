@@ -1339,7 +1339,14 @@ private:
    AZClockCoverage m_accepted_coverage,m_frozen_coverage; bool m_has_frozen;
    long m_next_sequence; string m_last_digest,m_verified_last_batch_name,m_verified_last_batch_sha;
    // View rows with group bookkeeping for prefix-coalesce absorption.
-   AZClockRow m_view_rows[]; long m_view_proofs[]; string m_view_digests[];
+   // ROUND18 Item 3 (a): each view row also carries the lineage id
+   // of the record that created it, so candidate validation can
+   // compare the replayed CANDIDATE-SEGMENT coverage (rows created
+   // under the candidate lineage) against the frame's claimed
+   // coverage. Whole-view equality would falsely refuse a recovery
+   // candidate, whose retained stream legitimately still holds
+   // frozen operating rows from before the transition.
+   AZClockRow m_view_rows[]; long m_view_proofs[]; string m_view_digests[]; string m_view_lineages[];
    long m_view_group_first[]; long m_view_group_last[]; bool m_view_is_coalesce[];
    // Current coalesce group: raw-step sequence/row prefix, sealed at 1024.
    long m_group_steps[]; AZClockRow m_group_rows[]; long m_group_first; int m_group_offset; string m_group_lineage;
@@ -1395,7 +1402,7 @@ private:
    void ResetVerified(const AZBinding &binding)
    {
       m_binding=binding; m_next_sequence=1; m_last_digest=""; m_verified_last_batch_name=""; m_verified_last_batch_sha="";
-      ArrayResize(m_view_rows,0); ArrayResize(m_view_proofs,0); ArrayResize(m_view_digests,0);
+      ArrayResize(m_view_rows,0); ArrayResize(m_view_proofs,0); ArrayResize(m_view_digests,0); ArrayResize(m_view_lineages,0);
       ArrayResize(m_view_group_first,0); ArrayResize(m_view_group_last,0); ArrayResize(m_view_is_coalesce,0);
       ArrayResize(m_group_steps,0); ArrayResize(m_group_rows,0); m_group_first=0; m_group_offset=0; m_group_lineage="";
       ArrayResize(m_quote_seqs,0); ArrayResize(m_quote_proofs,0); ArrayResize(m_quote_lineages,0);
@@ -1609,6 +1616,7 @@ private:
          ArrayResize(m_view_rows,vn+1); m_view_rows[vn]=sp.row;
          ArrayResize(m_view_proofs,vn+1); m_view_proofs[vn]=record.sequence;
          ArrayResize(m_view_digests,vn+1); m_view_digests[vn]=record.digest;
+         ArrayResize(m_view_lineages,vn+1); m_view_lineages[vn]=record.lineage_id;
          ArrayResize(m_view_group_first,vn+1); m_view_group_first[vn]=m_group_first;
          ArrayResize(m_view_group_last,vn+1); m_view_group_last[vn]=record.sequence;
          ArrayResize(m_view_is_coalesce,vn+1); m_view_is_coalesce[vn]=false;
@@ -1639,7 +1647,7 @@ private:
          // reconstructed exact span (including the prior coalesced
          // prefix of this same group) only after proving their
          // mappings and raw-step membership.
-         AZClockRow kept[]; long kept_proofs[]; string kept_digests[]; long kept_gfirst[]; long kept_glast[]; bool kept_coal[]; int kept_count=0;
+         AZClockRow kept[]; long kept_proofs[]; string kept_digests[]; string kept_lineages[]; long kept_gfirst[]; long kept_glast[]; bool kept_coal[]; int kept_count=0;
          for(int c=0;c<ArraySize(m_view_rows);c++)
          {
             bool covered=false;
@@ -1657,19 +1665,21 @@ private:
                ArrayResize(kept,kept_count+1); kept[kept_count]=m_view_rows[c];
                ArrayResize(kept_proofs,kept_count+1); kept_proofs[kept_count]=m_view_proofs[c];
                ArrayResize(kept_digests,kept_count+1); kept_digests[kept_count]=m_view_digests[c];
+               ArrayResize(kept_lineages,kept_count+1); kept_lineages[kept_count]=m_view_lineages[c];
                ArrayResize(kept_gfirst,kept_count+1); kept_gfirst[kept_count]=m_view_group_first[c];
                ArrayResize(kept_glast,kept_count+1); kept_glast[kept_count]=m_view_group_last[c];
                ArrayResize(kept_coal,kept_count+1); kept_coal[kept_count]=m_view_is_coalesce[c];
                kept_count++;
             }
          }
-         ArrayResize(m_view_rows,kept_count); ArrayResize(m_view_proofs,kept_count); ArrayResize(m_view_digests,kept_count);
+         ArrayResize(m_view_rows,kept_count); ArrayResize(m_view_proofs,kept_count); ArrayResize(m_view_digests,kept_count); ArrayResize(m_view_lineages,kept_count);
          ArrayResize(m_view_group_first,kept_count); ArrayResize(m_view_group_last,kept_count); ArrayResize(m_view_is_coalesce,kept_count);
-         for(int c=0;c<kept_count;c++) { m_view_rows[c]=kept[c]; m_view_proofs[c]=kept_proofs[c]; m_view_digests[c]=kept_digests[c]; m_view_group_first[c]=kept_gfirst[c]; m_view_group_last[c]=kept_glast[c]; m_view_is_coalesce[c]=kept_coal[c]; }
+         for(int c=0;c<kept_count;c++) { m_view_rows[c]=kept[c]; m_view_proofs[c]=kept_proofs[c]; m_view_digests[c]=kept_digests[c]; m_view_lineages[c]=kept_lineages[c]; m_view_group_first[c]=kept_gfirst[c]; m_view_group_last[c]=kept_glast[c]; m_view_is_coalesce[c]=kept_coal[c]; }
          int vn=kept_count;
          ArrayResize(m_view_rows,vn+1); m_view_rows[vn]=cp.row;
          ArrayResize(m_view_proofs,vn+1); m_view_proofs[vn]=record.sequence;
          ArrayResize(m_view_digests,vn+1); m_view_digests[vn]=record.digest;
+         ArrayResize(m_view_lineages,vn+1); m_view_lineages[vn]=record.lineage_id;
          ArrayResize(m_view_group_first,vn+1); m_view_group_first[vn]=m_group_first;
          ArrayResize(m_view_group_last,vn+1); m_view_group_last[vn]=cp.step_records[rn-1];
          ArrayResize(m_view_is_coalesce,vn+1); m_view_is_coalesce[vn]=true;
@@ -1798,6 +1808,25 @@ public:
    bool AcceptedCoverage(AZClockCoverage &coverage) { if(!m_has_accepted) return false; coverage=m_accepted_coverage; return true; }
    bool VerifiedHead(AZClockProofHead &head) { if(!m_has_verified) return false; head=m_verified_head; return true; }
    bool VerifiedCoverage(AZClockCoverage &coverage,AZError &error) { if(!m_has_verified) return false; return BuildCoverage(coverage,error); }
+   // ROUND18 Item 3 (a): verified coverage restricted to rows
+   // created under one lineage, with that lineage's historical
+   // digest and policy generation. Built from the same verified
+   // view rows, proofs and chain digests as BuildCoverage — never
+   // from caller bytes — so a candidate segment can be compared
+   // exactly against the frame's claimed coverage while frozen
+   // operating rows from earlier lineages are excluded.
+   bool VerifiedCoverageForLineage(const string lineage_id,const string historical_digest,const long generation,AZClockCoverage &coverage,AZError &error)
+   {
+      if(!m_has_verified) return AZFail(error,"operating_candidate_proof","candidate replay produced no verified coverage");
+      AZClockCoverage out; coverage=out;
+      out.binding=m_binding; out.previous_digest=""; out.historical_digest=historical_digest; out.policy_generation=generation;
+      int n=0; for(int i=0;i<ArraySize(m_view_rows);i++) if(m_view_lineages[i]==lineage_id) n++;
+      out.sequence=n;
+      ArrayResize(out.rows,n); ArrayResize(out.row_proof_records,n); ArrayResize(out.proof_chain_digests,n);
+      int k=0; for(int i=0;i<ArraySize(m_view_rows);i++) if(m_view_lineages[i]==lineage_id) { out.rows[k]=m_view_rows[i]; out.row_proof_records[k]=m_view_proofs[i]; out.proof_chain_digests[k]=m_view_digests[i]; k++; }
+      string digest; if(!AZOperatingCoverageDigest(out,digest,error)) return false;
+      out.digest=digest; coverage=out; return true;
+   }
    int ResetAndVerify(const AZClockProofHead &head,IAZClockProofStore &store,const AZClockLineage &lineages[],AZError &error)
    {
       if(!VerifyHeadBasics(head,error)) { SetError(error.code); return m_status; }

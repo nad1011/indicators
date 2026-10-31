@@ -278,7 +278,7 @@ Native, BOTH branches, in `Controller.Apply`:
   policy must be confirmed. Absent, torn, foreign, stale, and
   revoked ALL refuse before acquisition, and `confirmed=true`
   alone is genuinely insufficient on every load path found:
-  `ReloadOperatingPolicy` (descriptor required), 
+  `ReloadOperatingPolicy` (descriptor required),
 ...[truncated 11064 chars]`ConfigureProducer` (journal-tip required when a journal
   exists), and `AZVerifyCommittedPolicyAuthority` itself. No
   fallback path was found that loads a policy on
@@ -585,7 +585,7 @@ Present and unchanged in value in the touched files and
 their neighbours: 258 path bound
 (`clock_producer.py:78`); 600/300/3000 clock limits
 (`OperatingClock.mqh:628-630`); 2000 ms agreement
-(`ValidateCandidate`, pair normalization); 
+(`ValidateCandidate`, pair normalization);
 `release_producer_unavailable` (`Controller.mqh:465`);
 Tester-only EffectiveLive (unchanged Controller guard
 shape); 1 GiB / 1048576-record / 1..256-batch limits

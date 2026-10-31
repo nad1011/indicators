@@ -235,6 +235,16 @@ private:
    // success (lease + coverage append + proof flush); any failure keeps
    // the previous lease/coverage/head and its original expiry.
    AZClockLeasePolicy m_operating_policy; bool m_operating_policy_loaded;
+   // ROUND18 Item 2 (a): the candidate request this service process
+   // acquired through AcquireClockCandidateRequest, and whether
+   // acquisition happened. A result may only be published for an
+   // acquired request, and acquisition is fail-closed on absence.
+   AZClockCandidateRequest m_candidate_request; string m_candidate_digest; bool m_candidate_acquired;
+   // ROUND18 Item 2 (c): true when the last ConfigureProducer pass
+   // needed the journal-tip repair to verify the export. It is
+   // observability only: a repaired export still passed the full
+   // tip verification before any acquisition.
+   bool m_operating_policy_repaired;
    // ROUND16 Section C: true only when the loaded policy was verified
    // against a committed journal tip (journal.bin present in this
    // home). Descriptor-only loads (journal absent, e.g. standalone
@@ -242,9 +252,11 @@ private:
    // carry journal.bin because the service home IS the EA owner
    // directory (AZ03Network uses the same AZStorageDirectory root),
    // so production acquisition always journal-verifies. Tightening
-   // journal-absent homes to refuse is OPEN with the Windows lane
-   // until that deployment home equality is confirmed on the real
-   // service host.
+   // journal-absent homes to refuse is RETAINED-OPEN by ROUND18
+   // Item 2 (c) with the Windows lane (see ConfigureProducer):
+   // standalone fixture behaviour is not proof of the production
+   // authority gate, and the closure condition is confirmation of
+   // the deployment-home equality on the real service host.
    bool m_operating_policy_journal_verified;
    AZClockLease m_operating_lease; AZClockCoverage m_operating_coverage; AZClockProofHead m_operating_head; bool m_operating_lease_valid;
    long m_operating_lease_sequence; long m_operating_next_sequence; string m_operating_last_digest;
@@ -660,11 +672,16 @@ private:
       return true;
    }
 public:
-   CAZServiceLoop() { m_cloudflare=NULL; m_google=NULL; m_calendar_http=NULL; m_credentials=NULL; m_outbox=NULL; m_telegram=NULL; m_delivery_mode=AZ_DELIVERY_DISABLED; m_home=""; m_map_loaded=false; m_map_digest=""; m_evidence_map_digest=""; m_collecting=false; m_stop=false; m_clock_resolved=false; m_calendar_resolved=false; m_calendar_fetch_status=""; m_next_calendar=0; m_next_clock=0; m_next_config=0; m_sequence=0; m_digest=""; m_calendar_verified_utc=0; m_calendar_server_at_fetch=0; m_last_action="idle"; m_last_error=""; m_last_served=""; m_outbox_status=""; m_bound_quote_set=false; m_operating_policy_loaded=false; m_operating_policy_journal_verified=false; m_operating_lease_valid=false; m_operating_lease_sequence=0; m_operating_next_sequence=1; m_operating_last_digest=""; m_operating_prev_batch_name=""; m_operating_prev_batch_sha=""; m_operating_pair_uptime=0; m_operating_produced_uptime=0; m_pair_before_set=false; m_pair_before_uptime=0; m_observation_source=NULL; m_producer_configured=false; }
+   CAZServiceLoop() { m_cloudflare=NULL; m_google=NULL; m_calendar_http=NULL; m_credentials=NULL; m_outbox=NULL; m_telegram=NULL; m_delivery_mode=AZ_DELIVERY_DISABLED; m_home=""; m_map_loaded=false; m_map_digest=""; m_evidence_map_digest=""; m_collecting=false; m_stop=false; m_clock_resolved=false; m_calendar_resolved=false; m_calendar_fetch_status=""; m_next_calendar=0; m_next_clock=0; m_next_config=0; m_sequence=0; m_digest=""; m_calendar_verified_utc=0; m_calendar_server_at_fetch=0; m_last_action="idle"; m_last_error=""; m_last_served=""; m_outbox_status=""; m_bound_quote_set=false; m_operating_policy_loaded=false; m_operating_policy_journal_verified=false; m_operating_policy_repaired=false; m_candidate_acquired=false; m_candidate_digest=""; m_operating_lease_valid=false; m_operating_lease_sequence=0; m_operating_next_sequence=1; m_operating_last_digest=""; m_operating_prev_batch_name=""; m_operating_prev_batch_sha=""; m_operating_pair_uptime=0; m_operating_produced_uptime=0; m_pair_before_set=false; m_pair_before_uptime=0; m_observation_source=NULL; m_producer_configured=false; }
    bool Configure(const AZDeliveryMode delivery_mode,IAZHttp *cloudflare,IAZHttp *google,IAZHttp *calendar_http,CAZCredentials *credentials,CAZOutbox *outbox,CAZTelegram *telegram,const string home,const AZBinding &binding,AZError &error)
    {
-      string root="AZ03-Native/",expected_home;
-      if(MQLInfoInteger(MQL_TESTER)) root="AZ03-Test/"+StringSubstr(home,10,32)+"/";
+      // ROUND18 Item 3 (d): the root is reconstructed from the
+      // home by segment parsing (AZStorageRootFromHome), never by
+      // fixed offsets: this accepts the long fixture root, the
+      // short fixture root, and the production root alike, and
+      // AZStorageDirectory below still enforces the namespace.
+      string root="",expected_home;
+      if(!AZStorageRootFromHome(home,root,error)) return AZFail(error,"service_loop_config","explicit delivery mode, bound home and clock/calendar transports required");
       if(CheckPointer(cloudflare)==POINTER_INVALID || CheckPointer(google)==POINTER_INVALID || CheckPointer(calendar_http)==POINTER_INVALID ||
          (delivery_mode!=AZ_DELIVERY_DISABLED && delivery_mode!=AZ_DELIVERY_TELEGRAM) ||
          !AZStorageDirectory(root,binding,expected_home,error) || expected_home!=home)
@@ -816,21 +833,38 @@ public:
    bool ConfigureProducer(AZError &error)
    {
       if(!m_operating_policy_loaded || !m_map_loaded) return AZFail(error,"operating_producer_config","producer requires a loaded policy and map");
-      // ROUND16 Section C (task 4, acquisition gate): when this home
-      // carries a committed journal, the loaded policy must verify
-      // against its tip (exact descriptor/journal/binding/generation/
-      // policy/config/history links). Absent, torn, foreign, stale
-      // and revoked exports refuse BEFORE acquisition. When no
-      // journal exists in this home (standalone test homes), the
-      // descriptor verification in ReloadOperatingPolicy is the load
-      // gate and this flag stays false; see the member comment for
-      // the production-home reasoning and the OPEN tightening item.
+      // ROUND16 Section C (task 4, acquisition gate) as repaired by
+      // ROUND18 Item 2 (c): when this home carries a committed
+      // journal, the loaded policy must verify against its tip
+      // (exact descriptor/journal/binding/generation/policy/config/
+      // history links) BEFORE acquisition. Verification that fails
+      // only because an ordinary later commit advanced the tip is
+      // repaired from the tip itself (AZVerifyOrRepair...), never
+      // by a new Confirm and never from caller bytes; a config
+      // change, a corrupt journal, or a tip that authorizes a
+      // different policy still refuses after the repair attempt.
+      // When no journal exists in this home (standalone test
+      // homes), the descriptor verification in
+      // ReloadOperatingPolicy is the load gate and this flag stays
+      // false. That journal-absent behaviour is RETAINED-OPEN by
+      // ROUND18 Item 2 (c) (owner: Windows lane): tightening it to
+      // refuse would brick standalone/test homes and any deployment
+      // whose journal lives outside the service home, and the
+      // production-home equality (service home IS the EA owner
+      // directory, which always carries journal.bin) is still
+      // unconfirmed on the real host. The closure condition is
+      // that confirmation on the real host, after which the else
+      // branch below must refuse instead of setting the flag
+      // false. Until then, descriptor verification plus
+      // binding/config/map linkage is the journal-absent gate, and
+      // it must never be presented as journal-tip proof.
       if(FileIsExist(m_home+"journal.bin",FILE_COMMON))
       {
-         if(!AZVerifyCommittedPolicyAuthority(m_home,m_binding,m_config.loaded ? m_config.config_id : m_operating_policy.config_id,m_config.loaded ? m_config.config_version : m_operating_policy.config_version,m_map_digest,error)) return false;
-         m_operating_policy_journal_verified=true;
+         bool repaired=false;
+         if(!AZVerifyOrRepairCommittedPolicyAuthority(m_home,m_binding,m_config.loaded ? m_config.config_id : m_operating_policy.config_id,m_config.loaded ? m_config.config_version : m_operating_policy.config_version,m_map_digest,repaired,error)) return false;
+         m_operating_policy_journal_verified=true; m_operating_policy_repaired=repaired;
       }
-      else m_operating_policy_journal_verified=false;
+      else { m_operating_policy_journal_verified=false; m_operating_policy_repaired=false; }
       AZClockChallenge challenge; if(!AZReadClockChallenge(m_home,challenge,error)) return false;
       if(!AZBindingSame(challenge.binding,m_binding)) return AZFail(error,"operating_challenge_binding","clock challenge binding mismatch");
       if(!m_proof_store.Configure(m_home,error)) return false;
@@ -841,7 +875,128 @@ public:
       lineages[0].coverage.binding=m_binding; lineages[0].proof_head.binding=m_binding; lineages[0].transition_digest="";
       if(!m_proof_writer.Begin(lineages,error)) return false;
       if(!m_producer.Configure(m_binding,m_operating_policy,m_map,m_service_instance,challenge,m_proof_writer,m_observation_source,m_cloudflare,m_google,error)) return false;
+      // ROUND18 Item 2 (b): production restart restore. The writer
+      // Begin above already verified the retained prefix and
+      // installed the retained head; the producer view is still
+      // empty at this point, and NO pair has been established yet
+      // (the producer holds no lease, and RestoreView refuses if
+      // one ever exists). When a retained head exists, drive a
+      // fresh replay cursor to READY over that head with the same
+      // lineages and restore the view DIRECTLY from the cursor's
+      // verified coverage — never from a rebuilt coverage. This
+      // preserves retained rows exactly, forces the next pair to be
+      // a NEW pair under the fresh challenge frozen at Configure
+      // (the restored producer is in gap with an empty coalesce
+      // group), preserves the outage gap between the last retained
+      // row and the next fresh-pair step (nothing is backfilled),
+      // and never revives a lease. A retained head under a
+      // different policy/generation refuses here (unknown lineage),
+      // so a policy change cannot silently restore under the wrong
+      // policy; that case needs the recovery path, not a restore.
+      // A fresh home (no retained head) skips the restore. On any
+      // restore failure m_producer_configured stays false, so the
+      // producer is unusable until the next ConfigureProducer
+      // attempt; the writer head is untouched by the failure.
+      // Note: this cursor re-verifies the retained prefix the
+      // writer Begin just verified. That double verification at
+      // startup is deliberate: the writer exposes no verified
+      // coverage, and only the cursor's READY output may restore.
+      if(m_proof_writer.HasHead())
+      {
+         AZClockProofHead retained_head; if(!m_proof_writer.Head(retained_head)) return AZFail(error,"operating_producer_restore","retained proof head unavailable for view restore");
+         CAZClockReplayCursor restore_cursor; int restore_status=restore_cursor.Advance(retained_head,m_proof_store,lineages,error); int restore_guard=0;
+         while(restore_status==AZ_CLOCK_REPLAY_PENDING && restore_guard++<1000000)
+            restore_status=restore_cursor.Advance(retained_head,m_proof_store,lineages,error);
+         if(restore_status!=AZ_CLOCK_REPLAY_READY)
+            return AZFail(error,StringLen(error.code)>0 ? error.code : "operating_replay_error","retained proof replay did not reach READY before view restore");
+         if(!m_producer.RestoreViewFromCursor(restore_cursor,retained_head,error)) return false;
+      }
       m_producer_configured=true; error.code=""; error.message=""; return true;
+   }
+   // ROUND18 Item 2 (a): production candidate acquisition for the
+   // service. Step's config block calls this when a candidate
+   // ceremony is in progress, BEFORE
+   // any pair request for that ceremony. It is FAIL-CLOSED on
+   // absence: unlike the EA Controller's legacy Panel-direct path
+   // (where no file means no ceremony), a service acquisition with
+   // no request file refuses with operating_candidate_absent —
+   // the test-only absent-returns-true behaviour must never leak
+   // into this path, because here "no request" means the operator
+   // ceremony was lost, not that no ceremony exists. A present
+   // request must also be bound to this service, carry a clock
+   // action, and not be expired against system uptime
+   // (GetTickCount64 is machine uptime, comparable across the EA
+   // and service processes on the same host); the retained
+   // artifact must be byte-identical or the read refuses. Only a
+   // successful acquisition arms PublishClockCandidateResult.
+   bool AcquireClockCandidateRequest(AZClockCandidateRequest &request,string &digest,AZError &error)
+   {
+      if(!FileIsExist(m_home+"clock-candidate-request.bin",FILE_COMMON))
+         return AZFail(error,"operating_candidate_absent","no candidate request to acquire; production service acquisition never passes on an absent request");
+      AZClockCandidateRequest acquired; string acquired_digest="";
+      if(!AZReadCandidateRequestFile(m_home,acquired,acquired_digest,error)) return false;
+      if(!AZBindingSame(acquired.binding,m_binding))
+         return AZFail(error,"operating_candidate_binding","acquired candidate binding mismatch");
+      if(acquired.action!="clock_lease_policy" && acquired.action!="clock_recovery")
+         return AZFail(error,"operating_candidate_action","acquired candidate action must be a clock action");
+      if((long)GetTickCount64()>acquired.expires_uptime_msc)
+         return AZFail(error,"operating_candidate_stale","acquired candidate request expired before service acquisition");
+      m_candidate_request=acquired; m_candidate_digest=acquired_digest; m_candidate_acquired=true;
+      request=acquired; digest=acquired_digest; return true;
+   }
+   bool CandidateRequestAcquired() { return m_candidate_acquired; }
+   // ROUND18 Item 2 (a): production candidate-result publication
+   // for the service. Publishes clock-candidate-result.bin for an
+   // ALREADY ACQUIRED request only: the result must name the
+   // acquired request id and digest, share its binding, and pass
+   // candidate-result shape validation (candidate status,
+   // evidence-local sequence 1, zero coverage). This method does
+   // NOT mint a result from a ready frame — a ready frame fails
+   // shape validation here — and it never fabricates result files
+   // externally: the candidate frame itself still comes from the
+   // producer candidate mode, which remains OPEN (service-side
+   // limitation L5). Until that mode exists, this publication path
+   // is wired and gated but cannot be fed a valid candidate frame
+   // from ordinary ready production, by design.
+   bool PublishClockCandidateResult(const AZClockCandidateResult &result,AZError &error)
+   {
+      if(!m_candidate_acquired)
+         return AZFail(error,"operating_candidate_absent","candidate result requires an acquired candidate request");
+      if(result.request_id!=m_candidate_request.request_id || result.request_digest!=m_candidate_digest)
+         return AZFail(error,"operating_candidate_request","candidate result must name the acquired request id and digest");
+      if(!AZProvisioningCandidateResultValid(result,error)) return false;
+      uchar payload[]; if(!AZProvisioningEncodeCandidateResult(result,payload,error)) return false;
+      return AZPublishCommittedFile(m_home+"clock-candidate-result.bin",AZ03_CLOCK_CANDIDATE_RESULT_WRAPPER,payload,error);
+   }
+   // ROUND18 Item 2 (c): a callable repair method, NOT an
+   // operator-invokable step. CORRECTION (ROUND18 Item 3, Item 2
+   // finding F3): the service program never calls this method —
+   // AZ03Network calls only Step — so there is no operator
+   // trigger (button, CLI, or service-program call) for this
+   // standalone step. The executable repair path in reality is
+   // ConfigureProducer's AUTOMATIC verify-or-repair sequence at
+   // startup (and on every restart, which re-runs
+   // ConfigureProducer); this method is an unwired callable that
+   // a future service owner may wire to a real trigger. It
+   // re-exports the ALREADY committed journal tip and nothing
+   // else: it is not a Confirm, it stages no policy, and it
+   // fabricates no record. A home with no journal tip, or a
+   // corrupt tip, refuses.
+   bool RepairPolicyExport(AZError &error)
+   {
+      return AZRepairPolicyExportFromJournal(m_home,error);
+   }
+   bool OperatingPolicyRepaired() { return m_operating_policy_repaired; }
+   // Read-only producer state for the production startup tests and
+   // for service observability. These expose no lease revival: the
+   // producer's lease after a restore is absent by construction.
+   bool ProducerConfigured() { return m_producer_configured; }
+   bool ProducerHasLease() { return m_producer.HasLease(); }
+   bool ProducerGap() { return m_producer.Gap(); }
+   bool ProducerCoverage(AZClockCoverage &coverage,AZError &error)
+   {
+      if(!m_producer_configured) return AZFail(error,"operating_producer_config","producer not configured");
+      return m_producer.Coverage(coverage,error);
    }
    bool SyncOperatingFromProducer(AZError &error)
    {
@@ -930,6 +1085,23 @@ public:
          AZError policy_error; bool policy_ok=true;
          if(FileIsExist(m_home+"clock-policy.bin",FILE_COMMON)) policy_ok=ReloadOperatingPolicy(policy_error);
          if(!policy_ok) m_last_error=policy_error.code;
+         // ROUND18 Item 2 (a): service candidate acquisition, file
+         // I/O only, in the config block. Once per config pass, if
+         // a candidate request file is present and not yet acquired,
+         // attempt acquisition; on failure the service keeps its
+         // historical path and retries at the next config pass
+         // (the operator re-publishes by re-Reviewing if the
+         // request expired). A successful acquisition arms
+         // PublishClockCandidateResult for the candidate frame the
+         // producer candidate mode will one day emit (Section C
+         // limitation L5, still open); Step never mints a result
+         // from an ordinary ready frame. Homes without a request
+         // file take no action here at all.
+         if(!m_candidate_acquired && FileIsExist(m_home+"clock-candidate-request.bin",FILE_COMMON))
+         {
+            AZClockCandidateRequest acquired_request; string acquired_digest=""; AZError candidate_error;
+            if(!AcquireClockCandidateRequest(acquired_request,acquired_digest,candidate_error)) m_last_error=candidate_error.code;
+         }
          m_next_config=now_server+(config_ok && credential_ok && policy_ok ? 300 : 60);
          SaveCheckpoint();
       }

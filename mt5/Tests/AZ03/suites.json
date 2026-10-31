@@ -60,7 +60,7 @@
     "expected_failures": 0
   },
   "services": {
-    "case_count": 348,
+    "case_count": 357,
     "expected_failures": 0
   },
   "migration": {
@@ -76,7 +76,7 @@
     "expected_failures": 0
   },
   "clock_provisioning": {
-    "case_count": 76,
+    "case_count": 81,
     "expected_failures": 0
   },
   "clock_producer": {
@@ -84,7 +84,7 @@
     "expected_failures": 0
   },
   "clock_integration": {
-    "case_count": 71,
+    "case_count": 84,
     "expected_failures": 0
   }
 }

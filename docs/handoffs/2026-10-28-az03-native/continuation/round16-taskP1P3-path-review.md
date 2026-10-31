@@ -450,7 +450,7 @@ than assuming the Loop block is the only affected block. Until (a) or
 Common ≥ 58 machine, and the services registry count (348) must not
 be quoted as a green result on such a machine.
 
-Controller case note (same pattern, different owner): 
+Controller case note (same pattern, different owner):
 `clock_recovery_timer_accepts_operating_frame`
 (`ControllerCases.mqh:769`) uses `AZStateRoot()` (43-char root,
 `ControllerCases.mqh:737` area `controller.Init(AZStateRoot(),...)`)

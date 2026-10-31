@@ -2084,6 +2084,48 @@ class ClockProducer:
 
 
 # ------------------------------------------------------------ capacity
+# (startup restore lives just above this section)
+
+
+def startup_restore_producer(fresh_producer, writer, store, lineages):
+    """ROUND18 Item 2 (b): the production service-startup restore,
+    mirroring native CAZServiceLoop.ConfigureProducer's restore
+    block. The caller has already run the writer's bounded
+    begin_step loop (writer.begin_step until READY, i.e. the
+    retained head is installed) and constructed the fresh producer
+    (the Configure equivalent: fresh challenge frozen, no lease,
+    empty view). This function then, BEFORE any pair is
+    established: drives a fresh replay cursor to READY over the
+    retained writer head, and restores the producer view DIRECTLY
+    from the cursor's verified coverage — never from a rebuilt
+    coverage. It returns the verified coverage. A fresh home (no
+    retained head: last_sequence 0) skips the restore and returns
+    None. A retained head under a different policy/generation
+    refuses (unknown lineage in the cursor), so a policy change
+    cannot silently restore under the wrong policy. After a
+    successful restore the producer still holds no lease and is in
+    gap, so the next pair is a NEW pair under the fresh challenge
+    and the outage gap is never backfilled. This function itself
+    verifies nothing from the store beyond what the cursor's READY
+    already proved; restore_from_coverage re-derives the coverage
+    digest and refuses a mismatch."""
+    head = dict(writer.head)
+    if head.get("last_sequence", 0) == 0:
+        return None
+    cursor = ReplayCursor()
+    status = cursor.reset_and_verify(head, store, lineages)
+    guard = 0
+    while status == ReplayStatus.PENDING and guard < 100000:
+        status = cursor.advance(head, store, lineages)
+        guard += 1
+    if status != ReplayStatus.READY:
+        _fail(cursor.error_code() or "operating_replay_error")
+    verified = cursor.ready_coverage()
+    fresh_producer.restore_from_coverage(verified, head)
+    if fresh_producer.lease is not None or not fresh_producer.gap:
+        _fail("operating_producer_restore")
+    return verified
+
 
 def measure_capacity_components():
     """Capacity evidence from ACTUAL measured encoder sizes (not

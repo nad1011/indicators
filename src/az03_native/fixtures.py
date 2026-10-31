@@ -327,6 +327,15 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             return {"accepted": False}
         if ("#define AZ03_CONTROLLER_SUITE" in header.splitlines()) != (suite == "controller"):
             return {"accepted": False}
+        # ROUND18 Item 4: the standalone diagnostic run executes only
+        # AZControllerLocalInputCases (13 literal asserts + 1 harness
+        # assert = 14), never the full controller suite. The flag must
+        # match the compile define exactly, and is controller-only.
+        if evidence.get("p4_standalone") and suite != "controller":
+            return {"accepted": False}
+        if (("#define AZ03_P4_DIAG_STANDALONE" in header.splitlines())
+                != bool(evidence.get("p4_standalone"))):
+            return {"accepted": False}
         if ("#define AZ03_SERVICES_SUITE" in header.splitlines()) != (suite == "services"):
             return {"accepted": False}
         if ("#define AZ03_MIGRATION_SUITE" in header.splitlines()) != (suite == "migration"):
@@ -358,9 +367,10 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
         )):
             return {"accepted": False}
         summary = json.loads(summary_path.read_text(encoding="utf-8-sig"))
+        expected_cases = 14 if evidence.get("p4_standalone") else registry[suite]["case_count"]
         if not validate_native_summary(summary, invocation_nonce,
             expected_failures=registry[suite]["expected_failures"],
-            expected_cases=registry[suite]["case_count"])["accepted"]:
+            expected_cases=expected_cases)["accepted"]:
             return {"accepted": False}
         if summary["cases"]["actual_native_version"] != int(
             evidence["terminal_file_version"].split(".")[-1]

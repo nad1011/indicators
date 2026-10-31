@@ -7,6 +7,7 @@ param(
     [string]$InputPack,
     [string]$PrivateDemoBinding,
     [switch]$ExecutionTestTrading,
+    [switch]$P4Standalone,
     [ValidateRange(60,3600)][int]$ReplayTimeoutSeconds = 1800
 )
 $ErrorActionPreference = 'Stop'
@@ -100,6 +101,7 @@ function Run-Terminal([string]$Config,[string]$Expected,[int]$TimeoutSeconds = 5
 $workspace=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $registry=Get-Content -LiteralPath (Join-Path $workspace 'mt5/Tests/AZ03/suites.json') -Raw|ConvertFrom-Json
 $suiteSpec=$registry.$Suite
+if ($P4Standalone -and $Suite -ne 'controller') { throw 'P4Standalone requires -Suite controller' }
 $guard=Join-Path $workspace '.tmp'
 $root=[IO.Path]::GetFullPath($RunRoot)
 if (-not $root.StartsWith($guard+'\',[StringComparison]::OrdinalIgnoreCase) -or
@@ -242,6 +244,7 @@ try {
     }
     if ($Suite -eq 'management') { $header+="#define AZ03_MANAGEMENT_SUITE`r`n" }
     if ($Suite -eq 'controller') { $header+="#define AZ03_CONTROLLER_SUITE`r`n" }
+    if ($P4Standalone) { $header+="#define AZ03_P4_DIAG_STANDALONE`r`n" }
     if ($Suite -eq 'migration') { $header+="#define AZ03_MIGRATION_SUITE`r`n" }
     if ($Suite -eq 'broker_sessions') { $header+="#define AZ03_BROKER_SESSIONS_SUITE`r`n" }
     if ($Suite -eq 'observe') { $header+="#define AZ03_OBSERVE_SUITE`r`n" }
@@ -504,6 +507,7 @@ ShutdownTerminal=1
         terminal_file_version=(Get-Item -LiteralPath (Join-Path $portable 'terminal64.exe')).VersionInfo.FileVersion
         compiler_file_version=(Get-Item -LiteralPath $MetaEditor).VersionInfo.FileVersion
         protected_before=$before; protected_after=$after}
+    $evidence['p4_standalone']=$P4Standalone.IsPresent
     $evidence['evaluation_data_roots']=$evaluationRoots
     $evidence['invoked_private_terminal_pids']=$invokedPids
     $evidence['remaining_private_agent_count']=$remainingAgents.Count

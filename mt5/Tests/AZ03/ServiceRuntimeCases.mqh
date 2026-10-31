@@ -26,6 +26,26 @@ public:
       return ok;
    }
 };
+// ROUND18 Item 2 (b) fake observation source (no asserts inside):
+// ConfigureProducer only stores the source pointer during
+// Configure/restore — it calls Quote only later, during PairStep.
+// A Quote that always refuses therefore proves the restore path
+// without ever establishing a pair: after the restart Step, the
+// producer must still hold the restored view, no lease, and gap.
+class CAZRuntimeFakeObservationSource : public IAZClockObservationSource
+{
+public:
+   virtual bool Quote(const AZBinding &binding,AZClockQuoteProof &quote,AZError &error) override
+   {
+      AZClockQuoteProof empty; quote=empty;
+      return AZFail(error,"operating_source_tick","fake observation source never quotes");
+   }
+   virtual long UptimeMsc() override { return 0; }
+   virtual bool ProcessMarker(AZClockProcessMarker &marker,AZError &error) override
+   {
+      return AZFail(error,"operating_source_marker","fake observation source has no marker");
+   }
+};
 bool AZRuntimeWriteCommitted(const string name,const string format,const uchar &payload[])
 {
    string digest; if(!AZBinaryDigest(payload,digest)) return false;
@@ -144,6 +164,32 @@ bool AZOperatingLoopProvision(CAZServiceProducer &producer,const string magic,AZ
    AZClockChallenge challenge; challenge.binding=producer.binding; challenge.owner_generation=1; challenge.consumer_instance="ea-test"; challenge.nonce="nonce-test"; challenge.issued_uptime_msc=1000;
    return AZPublishClockChallenge(producer.home,challenge,error);
 }
+// ROUND18 Item 2 (b) helper (no asserts inside): provision a fresh
+// standalone home and drive one legacy operating pair through it,
+// returning the home, binding and retained row count. The local
+// producer (and with it its journal session, which denies deletion
+// while held) is destroyed on return, so the caller may delete
+// journal.bin to obtain a journal-absent standalone home for the
+// restart test. The legacy pair's proof stream stays in the home
+// under this binding/policy/map, so the restart restore replays
+// the exact retained records.
+bool AZRound18RestartHome(string &home,AZBinding &binding,long &rows,AZError &error)
+{
+   CAZServiceProducer producer2;
+   if(!AZOperatingLoopProvision(producer2,"9819",error)) return false;
+   CAZRuntimeTransport fake2; CAZServiceLoop loop2;
+   if(!loop2.Configure(AZ_DELIVERY_DISABLED,GetPointer(fake2),GetPointer(fake2),GetPointer(fake2),NULL,NULL,NULL,producer2.home,producer2.binding,error)) return false;
+   AZServiceSnapshot snap2; const long t0=1767672000;
+   fake2.scripted_status=200; fake2.scripted_body="{}"; fake2.scripted_error=""; fake2.scripted_headers="Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n";
+   loop2.SetBoundQuote(AZOperatingLoopQuote(producer2.binding,t0));
+   if(!loop2.Step((datetime)t0,snap2,error)) return false;
+   fake2.scripted_headers="Date: Tue, 06 Jan 2026 01:00:01 GMT\r\n";
+   loop2.SetBoundQuote(AZOperatingLoopQuote(producer2.binding,t0+1));
+   if(!loop2.Step((datetime)(t0+1),snap2,error)) return false;
+   if(!loop2.OperatingLeaseValid() || ArraySize(snap2.coverage.rows)!=1) return false;
+   home=producer2.home; binding=producer2.binding; rows=ArraySize(snap2.coverage.rows);
+   return true;
+}
 // Task 2 FIX native Loop operating Step cases (UNCOMPILED on Linux;
 // Windows gate pending). Straight-line AZAssert calls only. The fake
 // transport's scripted Date header is changed between Steps (as the
@@ -165,6 +211,73 @@ void AZOperatingLoopCases()
    loop.SetBoundQuote(AZOperatingLoopQuote(producer.binding,t0+1)); requests=fake.requests;
    AZAssert(loop.Step((datetime)(t0+1),snap,error) && fake.requests==requests+1 && loop.LastAction()=="clock" && snap.service_instance==loop.ServiceInstance() && snap.lease.id=="az03-clock-lease-"+IntegerToString(utc0)+"-policy-1" && ArraySize(snap.coverage.rows)==1 && snap.proof_head.last_sequence==6 && loop.OperatingLeaseValid(),"operating_loop_pair_publishes_frame");
    AZAssert(FileIsExist(producer.home+"clock-proof/"+snap.proof_head.last_batch_name,FILE_COMMON) && FileIsExist(producer.home+"clock-proof-head.bin",FILE_COMMON),"operating_loop_proof_flushed_before_publication");
+   // ============ ROUND18 Item 2 (a)/(b): service restart ============
+   // A NEW loop on a freshly provisioned home (see
+   // AZRound18RestartHome: the helper's producer, and with it its
+   // journal session, is destroyed on return, so the caller can
+   // delete journal.bin and obtain a journal-absent standalone
+   // home) drives the REAL CAZServiceLoop.ConfigureProducer
+   // through a Step: the writer Begin verifies the retained
+   // prefix, the producer Configures under the fresh marker, and
+   // the restore block restores the retained view BEFORE any
+   // pair. The fake observation source never quotes, so no new
+   // pair can be established: the restarted producer must hold
+   // the retained coverage, no lease, and gap. With no journal.bin
+   // the journal-verified flag stays false — the RETAINED-OPEN
+   // journal-absent behaviour, documented here as descriptor-only,
+   // never journal-tip proof. Service candidate acquisition with
+   // no request file must refuse absent (fail-closed production
+   // acquisition), never pass silently. NOT RUN on Linux;
+   // WINDOWS-PENDING. Straight-line asserts only.
+   string r18_home=""; AZBinding r18_binding; long r18_retained_rows=0;
+   AZAssert(AZRound18RestartHome(r18_home,r18_binding,r18_retained_rows,error),"round18_restart_home_provisioned");
+   bool r18_jdel=FileDelete(r18_home+"journal.bin",FILE_COMMON);
+   AZAssert(r18_jdel && !FileIsExist(r18_home+"journal.bin",FILE_COMMON),"round18_restart_journal_absent_home");
+   CAZRuntimeFakeObservationSource r18_source;
+   CAZServiceLoop r18_loop;
+   AZAssert(r18_loop.Configure(AZ_DELIVERY_DISABLED,GetPointer(fake),GetPointer(fake),GetPointer(fake),NULL,NULL,NULL,r18_home,r18_binding,GetPointer(r18_source),error),"round18_restart_loop_configured");
+   AZClockCandidateRequest r18_req; string r18_digest=""; AZError r18_acq_error;
+   bool r18_acq=r18_loop.AcquireClockCandidateRequest(r18_req,r18_digest,r18_acq_error);
+   AZAssert(!r18_acq && r18_acq_error.code=="operating_candidate_absent","round18_service_acquisition_absent_refused");
+   AZServiceSnapshot r18_snap;
+   r18_loop.SetBoundQuote(AZOperatingLoopQuote(r18_binding,t0));
+   bool r18_step=r18_loop.Step((datetime)t0,r18_snap,error);
+   AZClockCoverage r18_cov; AZError r18_cov_error; bool r18_cov_ok=r18_loop.ProducerCoverage(r18_cov,r18_cov_error);
+   AZAssert(r18_step && r18_loop.ProducerConfigured() && !r18_loop.ProducerHasLease() && r18_loop.ProducerGap() && !r18_loop.OperatingPolicyJournalVerified(),"round18_restart_producer_restored_without_lease");
+   AZAssert(r18_cov_ok && ArraySize(r18_cov.rows)==r18_retained_rows,"round18_restart_producer_coverage_preserved");
+   // ============ ROUND18 Item 3 (d): services short-root fixture ============
+   // The services fixture now runs under the 40-character short
+   // root (CAZServiceProducer): the migrated Loop home must be
+   // exactly the short-root owner directory (105 relative
+   // characters) whose artifact destination fits the 258 bound on
+   // this machine's resolved path, and the store must Configure
+   // on it. The positive case fits only while the machine's
+   // Common path is at most 60 units (reporting machine: 58),
+   // exactly as for the Timer block; beyond that it refuses,
+   // fail-closed, like any overlimit home. NOT RUN on Linux;
+   // WINDOWS-PENDING. Straight-line asserts only.
+   string r18d_short_home=""; bool r18d_short_dir=AZStorageDirectory("AZ03-T/"+AZ03_RUN_NONCE+"/",producer.binding,r18d_short_home,error);
+   string r18d_short_resolved=""; bool r18d_short_res=r18d_short_dir && AZOperatingResolvedProofHome(r18d_short_home,r18d_short_resolved,error);
+   CAZFileProofStore r18d_store_short; bool r18d_short_conf=r18d_short_res && r18d_store_short.Configure(r18d_short_home,error);
+   AZAssert(StringLen(producer.home)==105 && r18d_short_dir && StringLen(r18d_short_home)==105 && producer.home==r18d_short_home && r18d_short_res && StringLen(r18d_short_resolved)+86<=258 && r18d_short_conf,"round18_item3_services_short_root_home_fits_bound");
+   // Segment parsing (AZStorageRootFromHome) must recover BOTH
+   // roots from their homes, and refuse a malformed home; the
+   // old fixed-offset reconstruction recovered only the long
+   // root. This is what makes the short-root migration safe for
+   // Loop.Configure and Credentials.Load.
+   string r18d_root_short=""; string r18d_root_long=""; string r18d_bad_root=""; AZError r18d_root_error;
+   string r18d_long_home=""; bool r18d_long_dir=AZStorageDirectory("AZ03-Test/"+AZ03_RUN_NONCE+"/",producer.binding,r18d_long_home,error);
+   bool r18d_root_ok=AZStorageRootFromHome(producer.home,r18d_root_short,r18d_root_error) && AZStorageRootFromHome(r18d_long_home,r18d_root_long,r18d_root_error);
+   bool r18d_bad=!AZStorageRootFromHome(StringSubstr(producer.home,0,StringLen(producer.home)-1),r18d_bad_root,r18d_root_error);
+   AZAssert(r18d_long_dir && StringLen(r18d_long_home)==108 && r18d_root_ok && r18d_root_short=="AZ03-T/"+AZ03_RUN_NONCE+"/" && r18d_root_long=="AZ03-Test/"+AZ03_RUN_NONCE+"/" && r18d_bad,"round18_item3_services_segment_root_parses_both_roots");
+   // The long root is NOT deleted or loosened: its store
+   // Configure accepts exactly when its destination fits the
+   // bound, so on the reporting machine (259) this evaluates to
+   // a refusal — the bound-consistency property, stated
+   // machine-relatively rather than hard-coding one machine.
+   string r18d_long_resolved=""; bool r18d_long_res=r18d_long_dir && AZOperatingResolvedProofHome(r18d_long_home,r18d_long_resolved,error);
+   CAZFileProofStore r18d_store_long; bool r18d_long_conf=r18d_long_res && r18d_store_long.Configure(r18d_long_home,error);
+   AZAssert(r18d_long_res && StringLen(r18d_long_resolved)==StringLen(r18d_short_resolved)+3 && r18d_long_conf==(StringLen(r18d_long_resolved)+86<=258),"round18_item3_services_long_root_bound_consistent");
    fake.scripted_body=AZRuntimeCalendarJson(); fake.scripted_headers="";
    AZAssert(loop.Step((datetime)(t0+2),snap,error) && loop.LastAction()=="calendar" && snap.calendar_status=="ready" && snap.service_instance==loop.ServiceInstance() && ArraySize(snap.coverage.rows)==1,"operating_loop_calendar_keeps_frame");
    requests=fake.requests;

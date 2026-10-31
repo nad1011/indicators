@@ -475,10 +475,46 @@ public:
    // request, stale challenge, unreplayed proof) refuses before any
    // guard or commit in Apply. The candidate policy must equal the
    // Panel-staged policy byte-for-byte (policy digest equality).
+   // ROUND18 Item 2 (a): the production candidate route is
+   // fail-closed on absence. CORRECTION (ROUND18 Item 3, Item 2
+   // finding F1): the production publication route is ChartEvent
+   // -> PublishStagedClockCandidateRequest -> PublishClockCandidate
+   // Request; StageClockCandidate is an available-but-unwired API
+   // with zero callers, NOT a production route, and Panel.
+   // PublishStagedCandidateRequest is test-only. When the Panel
+   // published a candidate for this staged action via the real
+   // route, the request file MUST still be the published file at
+   // Confirm time: absent means deleted-after-publish and refuses
+   // with operating_candidate_absent, and a different digest means
+   // a substituted file and refuses with operating_candidate_digest.
+   // Only the legacy path — no candidate ever published for this
+   // stage — may pass with no file, because there the Panel
+   // Stage/Confirm itself is the authorization, not a file.
+   // ROUND18 Item 3 (g): the attempted-publish latch (F2) closes
+   // the failed-publication seam. A publication that was
+   // attempted and failed sets the Panel latch; a later bare
+   // Confirm with no file then refuses with
+   // operating_candidate_publish_failed instead of silently
+   // falling back to the legacy path. The operator recovers by
+   // re-Reviewing (a successful republication clears the latch)
+   // or by Cancelling (explicit abandonment clears it). A present
+   // file is still validated in full below, latch or not, so
+   // valid evidence is never blocked by the latch.
    bool ClockCandidateCheck(const AZControlRequest &request,const string action,const AZClockLeasePolicy &policy,AZError &error)
    {
       string home=m_owner.Directory();
-      if(!FileIsExist(home+"clock-candidate-request.bin",FILE_COMMON)) return true;
+      string published_digest=""; bool published=m_panel.CandidatePublished(published_digest);
+      if(published)
+      {
+         AZClockCandidateRequest published_request; string file_digest="";
+         if(!AZVerifyPublishedCandidateRequest(home,published_digest,published_request,file_digest,error)) return false;
+      }
+      if(!FileIsExist(home+"clock-candidate-request.bin",FILE_COMMON))
+      {
+         if(m_panel.CandidatePublishFailed())
+            return AZFail(error,"operating_candidate_publish_failed","candidate publication was attempted and failed for this stage; re-Review to republish or Cancel to abandon it before Confirm");
+         return true;
+      }
       AZClockCandidateRequest cand; string digest;
       if(!AZReadCandidateRequestFile(home,cand,digest,error)) return false;
       if(cand.action!=action) return AZFail(error,"operating_candidate_action","candidate action must match the Confirm action");
@@ -707,6 +743,48 @@ public:
       AZError ready; RefreshReadiness(ready); return true;
    }
    bool Stage(const AZControlRequest &request,AZError &error) { return m_panel.Stage(request,m_account.server_epoch,error); }
+   // ROUND18 Item 2 (a): THE production Panel route for clock
+   // actions. Bare Stage() stages in memory only and is the legacy
+   // Panel-direct path; the EA program must call this method for a
+   // clock_lease_policy or clock_recovery action when it wants the
+   // candidate ceremony. It stages the action in the Panel AND
+   // publishes the evidence-only candidate request file (with the
+   // current challenge, journal sequence/generation/digest and a
+   // 60000 ms expiry) in one operator step, so the service can
+   // acquire the request before either HTTP request and Confirm
+   // can validate it. The staged policy stays unconfirmed; only
+   // Confirm (with flat/Observe/resolved guards and full candidate
+   // validation) can commit it. If publication fails, the stage is
+   // still held in the Panel but the candidate flag is clear, so a
+   // failed publication never masquerades as published: Confirm
+   // then treats any file left behind as an ordinary present
+   // candidate (validated in full) or, if no file exists and no
+   // publication was attempted, as the legacy path — while a
+   // failed publication sets the attempted-publish latch (Item 3
+   // (g)), so absent-after-failed-publish refuses instead of
+   // falling back to legacy. CORRECTION (Item 2 finding F1):
+   // StageClockCandidate itself has zero callers and is NOT a
+   // production route; it is an available API that would publish
+   // via PublishClockCandidateRequest if ever wired. The real
+   // production route is ChartEvent ->
+   // PublishStagedClockCandidateRequest below.
+   bool StageClockCandidate(const AZControlRequest &request,AZError &error)
+   {
+      if(!Stage(request,error)) return false;
+      return PublishClockCandidateRequest(request,error);
+   }
+   // ROUND18 Item 2 (a): the production route for the ReviewFile
+   // path. ReviewFile stages a clock action from a local input file
+   // (Panel.Stage, in memory only); the EA program then calls this
+   // to publish the candidate request for that staged action, using
+   // the current configuration clock map for a lease policy. This
+   // is the only way a file-reviewed clock action enters the
+   // candidate ceremony: ReviewFile alone never publishes.
+   bool PublishStagedClockCandidateRequest(AZError &error)
+   {
+      AZControlRequest staged; if(!m_panel.StagedRequest(staged,error)) return false;
+      return PublishClockCandidateRequest(staged,error);
+   }
    // ROUND16 Section C (task 1): publish the evidence-only candidate
    // request for a Panel-staged clock action. Stage alone is
    // in-memory; this is the file publication the service matches
@@ -1009,7 +1087,32 @@ public:
    }
    void TradeChanged() { m_trade_dirty=true; }
    bool ChartEvent(const int id,const string object,AZError &error)
-   { AZControlRequest request; bool confirmed=false; if(!m_panel.ChartEvent(id,object,m_account.server_epoch,request,confirmed,error)) return false; return !confirmed || Apply(request,error); }
+   {
+      AZControlRequest request; bool confirmed=false;
+      if(!m_panel.ChartEvent(id,object,m_account.server_epoch,request,confirmed,error)) return false;
+      if(confirmed) return Apply(request,error);
+      // ROUND18 Item 2 (a): the EA-program end of the production
+      // candidate route. Clock actions reach the Panel only through
+      // ReviewFile (the Review button with a local input filename);
+      // there is no clock button. A successful Review that staged
+      // a clock action therefore publishes its candidate request
+      // HERE, immediately, so the service can acquire it before
+      // either HTTP request and before Confirm. Non-clock reviews
+      // publish nothing, and a failed Review publishes nothing
+      // (the early return above). If publication fails, the stage
+      // is kept in the Panel but the failure is reported to the EA
+      // program: the operator retries Review, and Confirm can never
+      // mistake the failed publication for a published candidate
+      // (the Panel flag is clear on failure).
+      if(object=="AZ03.Review")
+      {
+         AZControlRequest staged; AZError staged_error;
+         if(m_panel.StagedRequest(staged,staged_error) &&
+            (staged.action=="clock_lease_policy" || staged.action=="clock_recovery") &&
+            !PublishStagedClockCandidateRequest(error)) return false;
+      }
+      return true;
+   }
    void State(AZState &state) { state=m_state.value; }
    void Health(AZHealth &health) { health=m_health; }
    bool Readiness(AZReadiness &ready,AZError &error) { bool ok=RefreshReadiness(error); ready=m_ready; return ok; }
