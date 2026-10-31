@@ -1,0 +1,283 @@
+{
+  "schema": "az03-windows-review-test-index-v1",
+  "evidence_class": "sanitized_local_test_index_not_release_certificate",
+  "recorded_utc": "2026-10-31T14:13:24.157862+00:00",
+  "received_commit": "9d3a5981a22439051d4f5dc54710bd4ffc6dd1f5",
+  "received_parent": "2c8e2909afedfbe9aaba58f49827a68fdd8e427a",
+  "status": "CODE_INCOMPLETE_NATIVE_INTEGRATION_PENDING",
+  "windows_role": "review_and_windows_tests_only",
+  "product_source_changed_here": false,
+  "ready_for_user_trade_test": false,
+  "live_enabled": false,
+  "telegram_enabled": false,
+  "compiler_version": "5.0.0.6230",
+  "compiler_sha256": "cf2750bde55d98a1f3b4e56bcdd4f59300d0cff5caa6760985f7ef2c2cc12229",
+  "reference_manifest_sha256": "84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a",
+  "source_hashes": {
+    "mt5/Experts/AZ03.mq5": "6ab11be2d05a51d846a00c4c9aadb7a55edddf19bd664e9ca2819a7ba0ea8b62",
+    "mt5/Experts/AZ03Harness.mq5": "4eb318df0b9e4d43175450ec9a5a995f6d14f87dd7a6f5977b1b16a8e05eb635",
+    "mt5/Include/AZ03/Activation.mqh": "fb66f62bc70c088307b0d0d2cc5a9fa47f0dc69135ca7b8a0aa20c9fab7e04ef",
+    "mt5/Include/AZ03/BinaryIO.mqh": "06def9f36a4b2f7a84465d6dfd3eaa44567b19a988fff59796bedbf11e34cc07",
+    "mt5/Include/AZ03/Broker.mqh": "53bd2bf09f4086b33d8f3fd058ad4de7e7ccc96996d2857b87cb613504db5051",
+    "mt5/Include/AZ03/BrokerSessions.mqh": "2c0f95fc6ef0d12446e996f2265a021c7d882b4fd25c176f5ff7874d26981ddb",
+    "mt5/Include/AZ03/BrokerSessionsDriver.mqh": "66e12fd1c3198237507b3f093a442d7db0d040c3936f65823cea6a875f10c932",
+    "mt5/Include/AZ03/Clock.mqh": "027310ef2cf3e15314ed9608667dea458d1ee4c158e16d229acc9eb4c3d6628a",
+    "mt5/Include/AZ03/ClockMaintenance.mqh": "e58f094a11462b1f7bb97dcdfa3f6c118c501cea5aa601bd78fbae01f6d6494f",
+    "mt5/Include/AZ03/ClockProvisioning.mqh": "e0e853758d6c4da3e1b464778207098fe681dd2b903eff6399ee15225dc6a5be",
+    "mt5/Include/AZ03/Controller.mqh": "2c8fe2e417176ba257d526705947ad35cac14c8970a9ce8a955809a0dec791b6",
+    "mt5/Include/AZ03/DailyLimits.mqh": "ca10241110a52e80d52a8cd13d540e53e25abdaf1fb3faab76d857f9ad7d8a87",
+    "mt5/Include/AZ03/Execution.mqh": "cb8cb0a78d62c9745ef81ba59d929aee3422e9ac2775174387b1924e482bb210",
+    "mt5/Include/AZ03/Feed.mqh": "c6654e767b7003b5fb8419f8fa4ff6af9400b5f43a734760621bcc3ff38b2b99",
+    "mt5/Include/AZ03/H1Context.mqh": "84feae76bc1ddd7a0b30221e4b88655f46b144bbbe8abf53ef6d7e916cca150d",
+    "mt5/Include/AZ03/Identity.mqh": "b379d5149330e565b41c4bb630d715959d3d4926d50586da09302e1633639509",
+    "mt5/Include/AZ03/Ifvg.mqh": "5c1ecad1b607b3369b974900854a7a2968fa50b1744d2cd63bed586eade5aaf3",
+    "mt5/Include/AZ03/Journal.mqh": "e2e67b288e3ef57f5e69cede9f749c16da487fff6cf9f4b23d683d79d72a7497",
+    "mt5/Include/AZ03/Liquidity.mqh": "14204b4d3461b49197b0b9b496562a2976cb039381b2d82c0b1d3986df2338c3",
+    "mt5/Include/AZ03/M5Protection.mqh": "56dff3bfcc75f61d6484a076b562f521330cafde2df0638c801b326be6599d29",
+    "mt5/Include/AZ03/Management.mqh": "1d6e84ede9e3f440ab21adcc3f93e14af88b5fe1acb2f1a0eefb4513fe2d6a59",
+    "mt5/Include/AZ03/ManualBE.mqh": "d78b4db135b4ba2195116fc1a33be144e06ba419573d16652b2faf918d0a54fc",
+    "mt5/Include/AZ03/Migration.mqh": "92e046abb480cbd5507143c371b13c47a1f559bb7b6c0754dff33f09436cd2f9",
+    "mt5/Include/AZ03/Numeric.mqh": "8e2f34079a03059ec74d353e00aef9b0147d15a82f9414ad441b7fba782303b4",
+    "mt5/Include/AZ03/Observe.mqh": "37946c1773fe7e03930c226aacc93bccfae9abf0feb1b490744c672e5877cf3b",
+    "mt5/Include/AZ03/ObservedCalendar.mqh": "373614a0dfd8505f27b4b5e84671077cce012674f248771b8bac591a1a86cc8f",
+    "mt5/Include/AZ03/Opening.mqh": "c92e9eb7ecf9b9cb5379422e9822100439d112e6987416b13c6c3a33bc3e57d0",
+    "mt5/Include/AZ03/OperatingClock.mqh": "4e50396c9b64822bcfebe9e62c7237410ae3a258d988d982530f84cd295b6272",
+    "mt5/Include/AZ03/OrderBlock.mqh": "63fa7ef487c5fad8e914f0614a9c84da46cfe8c47ca8fbf4bed2fed6cf10754c",
+    "mt5/Include/AZ03/Ownership.mqh": "e0c465cb487cd2d0f42acabcf37d9ad6eab4578e042b9f3d50c357466f85b178",
+    "mt5/Include/AZ03/Panel.mqh": "d6e9d9ff6c28f513211a060c16cf542e8c095efaed45e6551eb4b3798b841229",
+    "mt5/Include/AZ03/Readiness.mqh": "f86b638f980a1ef1b0998f8950de08b60e9c607065801e6e27e8e3cdc74d7157",
+    "mt5/Include/AZ03/Regions.mqh": "6bd38637954a8172b71594e4659baa4469420d74782ca18c1f21c4052ab27b63",
+    "mt5/Include/AZ03/Risk.mqh": "2c0b2f26f9c946ff45f05dc1aea8bc83aa56de951ab7cfcabb6d7efaf8df65c8",
+    "mt5/Include/AZ03/S04Regions.mqh": "5d93850001ee7ee75a87b92f8b2b27a255cd5617175e189fc8c351fbe696d030",
+    "mt5/Include/AZ03/ServiceInputs.mqh": "2bf7aedc2c511112e8ca8d0f9de8b27b03ac784e962d6ecacbfa4470251b04ba",
+    "mt5/Include/AZ03/Services/Calendar.mqh": "739712ac5b575b9ccbd9df9df9c3cadd563281a2170b7ac8986d47dd6f5bceb5",
+    "mt5/Include/AZ03/Services/ClockEvidence.mqh": "3d922d4f7f2575bc9dff6c8a0c8fddf1adc7a9ef491e5c0239a814a23f7f90be",
+    "mt5/Include/AZ03/Services/ClockProducer.mqh": "ca8bd49cc9870b51599f2d0b726f259472f0543fa6c569ae6bde595f39f5f94d",
+    "mt5/Include/AZ03/Services/Credentials.mqh": "d980ffb4d6441478b350a8f0c355919f13dbe25f73e72b50ee5d4b24076df48b",
+    "mt5/Include/AZ03/Services/DeliveryMode.mqh": "0b835717ddbdf4562ff224d1156702dc7229961362956518efcae3aaa1b36442",
+    "mt5/Include/AZ03/Services/Json.mqh": "72930a51e844fc16cc5ce9b118ef785f0886b73b51edbcf4734efcaa7d863ebb",
+    "mt5/Include/AZ03/Services/Loop.mqh": "cb3bd19ac15a7fee8f91d40c3269103d1e4ffe26079b64e9bb91ba98ad945450",
+    "mt5/Include/AZ03/Services/Outbox.mqh": "7bf3edc0964305e8d34ae23ce9946d45a1df645425606fb84acc407675a1b065",
+    "mt5/Include/AZ03/Services/Telegram.mqh": "380233739ca4c96d981622c595c9a38fd155510048e35d6e83deb02b6126a9bf",
+    "mt5/Include/AZ03/Services/Transport.mqh": "69a8cee835e97e20cca954eeb43a9aa9754d8dac9275db761b80cb61716121cb",
+    "mt5/Include/AZ03/StateCodec.mqh": "fe664ec1ff9cc5d86f6308305e0abfd01ca746cba73f0be04a4e988b30fad77c",
+    "mt5/Include/AZ03/Strategy.mqh": "72e20f90b4e4ca52c2c9fc8ed78621f2297bbea224f480543e84ea84350f774b",
+    "mt5/Include/AZ03/Telemetry.mqh": "fabddde621ca8453436f29480c0b8df93cbdadad1e190b40df4068a9678e8368",
+    "mt5/Include/AZ03/Trend.mqh": "90daf4248c0b665a514d9b294116cd2e68798f8c2733c86ec0612898c3dfb571",
+    "mt5/Include/AZ03/Types.mqh": "c4f223f04f19582f72429dd4681ca0d84768c2048e2a5eee00a56ee6feb10759",
+    "mt5/Include/AZ03/Wire.mqh": "27d85732db05780e2997a079507f94e1e9de01be8832972ff1691e6898a15cfb",
+    "mt5/Services/AZ03Network.mq5": "63167cb03724a227c9c4281fae29dcbd5bc7a07859485377f971047d3424b1a2",
+    "mt5/Tests/AZ03/Assert.mqh": "22e30ebbecc8f64cd9e9e9547fc0b30d0644b0e03fc2f508cc0dbd1974ee0e57",
+    "mt5/Tests/AZ03/BrokerSessionsCases.mqh": "6fbd9dd6621e6a25fe03bb1e5f856ee863c34d2d0e54ecf8e83ac0431367be71",
+    "mt5/Tests/AZ03/BrokerSessionsDriverCases.mqh": "cd1553718b7c834a98f1d0b40d3e4b367809384bcee91c4e1fe62439a0eab98f",
+    "mt5/Tests/AZ03/ClockIntegrationCases.mqh": "4d5288da8f065ac6dfa776321b287daa058399dce56cc661b316216bbe3ddbaf",
+    "mt5/Tests/AZ03/ClockMaintenanceCases.mqh": "b3bac0722bc046677fc12b12937e5f06d6dec2695ffa8a2f6bba941dd59faab3",
+    "mt5/Tests/AZ03/ClockProducerCases.mqh": "b1557e5d5c320ce10393af96dd2c038cee9e046f55eb6577161aa3432f70be54",
+    "mt5/Tests/AZ03/ClockProvisioningCases.mqh": "abb149cb9f1a1627134ab49bcaf1afb1b9b68a1d1639ddd8abba6b6e533df6bb",
+    "mt5/Tests/AZ03/ContractCases.mqh": "5ad5845034ddbf388357416939735780a1f391b679506ff23cae2ef74b08209b",
+    "mt5/Tests/AZ03/ContractVectors.mqh": "31d4b7c8fc5cd070d957591805b21cd9fa05622dd212b67d0d4a585ef0556eb7",
+    "mt5/Tests/AZ03/ControllerCases.mqh": "cadb16faab58ea089d3196363d17805d2a5245783f1876d0a0ea81acce6850ae",
+    "mt5/Tests/AZ03/ExecutionCases.mqh": "84cb5a06424039d1ba6f6a35f321d11ec8f8e807af623f60e123559e6de61ead",
+    "mt5/Tests/AZ03/FakeBroker.mqh": "4c90e93c7683f1f2b3bb22d8cebecea4c740f1da38ab4ada4f75d01c2ae31f47",
+    "mt5/Tests/AZ03/FakeTransport.mqh": "e518d094ccd87217c2c0e9a87cec0db5f3ea21e57b4f0f2a083c2f31f649d997",
+    "mt5/Tests/AZ03/FeedCases.mqh": "ed35357825e977e6f297d18c11214df74176788d3b8c0251ba6953f4c70a914d",
+    "mt5/Tests/AZ03/H1Cases.mqh": "863a7e45599b5b758de9277190da757d30eecc5457a4986b4a5a9619b15deb2d",
+    "mt5/Tests/AZ03/H1ExpectedVectors.mqh": "7a489e1123636f080a42825a2fd6447f25aff6fb48b246ec4f1940ec16c72a03",
+    "mt5/Tests/AZ03/IfvgCases.mqh": "735125d6ce63051739b691ecefc7d63377511d0954e9c97d32e4a798b81b8d56",
+    "mt5/Tests/AZ03/IfvgExpectedVectors.mqh": "e635722bde9999df10b0db25b40fcb59633a6b66525dd3fefe2377c5da8671fb",
+    "mt5/Tests/AZ03/ManagementCases.mqh": "bb3a913a7c38599cf8febc5bdaadc416bc9bc6f070d5521a1639cb7ec270ee10",
+    "mt5/Tests/AZ03/ManagementExpectedVectors.mqh": "c70868a0c283f5a9c9f9f5b4c82bc29c5ac05ad175be7abc24a406df76fb394d",
+    "mt5/Tests/AZ03/MigrationCases.mqh": "70b1d25780e2bb39b220619c7e7246b75120892e74efd8805737021191462e47",
+    "mt5/Tests/AZ03/ObserveCases.mqh": "4fbcbdb0e3dd3d2832ec6bff9b0c112242e7f991b5e4444637543218a8367f7f",
+    "mt5/Tests/AZ03/OrderBlockCases.mqh": "8807e9e74a279f97d9557d4c8e8cb8564814647a712c07c168befb26f1890d6b",
+    "mt5/Tests/AZ03/OrderBlockExpectedVectors.mqh": "bc10791fcbc6d7a6a7bb00a853b39fac51ff7ded16902143442bf243d2be6ff0",
+    "mt5/Tests/AZ03/RawProofCodecCases.mqh": "7d4672b62a0a2f6c0c1ccb8d3b8a6cce34603d403b3b5094095fef6d992b6518",
+    "mt5/Tests/AZ03/ReplayCases.mqh": "c61da4d9c97e8245a1ee5570126090ed19a70a6b08c6d15dbaab2a2c9cd3ec30",
+    "mt5/Tests/AZ03/ReplayCodec.mqh": "711fcd5ea0994cf67af151d5d0b6f9a14ed403ad43ac3cad7538ddc002f54cea",
+    "mt5/Tests/AZ03/ReplayIO.mqh": "09b152a23a35ec27284b9a837d4b9d159d6f6a3dedfdd6a318b58da296b4cf0d",
+    "mt5/Tests/AZ03/ReplayStream.mqh": "5ec4e5f33060801b0070aa340f47bc8e1bfa2b94ca0c4a262698eb88f2893782",
+    "mt5/Tests/AZ03/RiskCases.mqh": "f716035d0e60940b01317642aa3cef32e286784683faf2e2d0b2e6d0cd9f7aeb",
+    "mt5/Tests/AZ03/ServiceCases.mqh": "365685037dbacb2d6278428b3e0d0dcc79110cdb650e980c31cf58ce26af2b84",
+    "mt5/Tests/AZ03/ServiceDeliveryCases.mqh": "cf9814de0e4c37580759e1f12220795cb17dfacd9c08f00ac452ae6063ea8610",
+    "mt5/Tests/AZ03/ServiceOptionalDeliveryCases.mqh": "8d4862ead8a58ff50dc954e0b5d35a8ccde8ce990fc32b7335ebae17143ab68d",
+    "mt5/Tests/AZ03/ServiceRuntimeCases.mqh": "5eafecd49b60970e05333a8eed137e141ceb8519acae2209d541014944178e77",
+    "mt5/Tests/AZ03/StateCases.mqh": "62ce6cd3e01fe8fdd94f7069f11cc374cfffb164c548cc3e915898b3b09487d1",
+    "mt5/Tests/AZ03/StateVectors.mqh": "e0031894fa1c7e0ffa7e2bc5e1c6e5d93e9a1979d300952b4c76c45ed0fa25a9",
+    "mt5/Tests/AZ03/StrategyCases.mqh": "d039733fb8a982cd618cc75f622aa79809c6d585e4fe4cee888b61846299bc5e",
+    "mt5/Tests/AZ03/StrategyExpectedVectors.mqh": "3211cd76cb47f2100973f5bd7b250f5149e82e4ff6de9a9c9744ff5ca4088e18",
+    "mt5/Tests/AZ03/suites.json": "739b2b930f85bda3cb1e6f484d3a943bd1033eaadd586e970c439eecc61ab1ca",
+    "scripts/StateLockHelper.ps1": "13dafc9aa9657233784b995f12981d86f336efd5e902ccbe81f87baf1b59297c",
+    "scripts/test_az03_mql5.ps1": "647da83f3c35ba6544618a045293ce80f4f87ca3dd69d91a63553ada832cf2c2"
+  },
+  "python": {
+    "command": "C:/Dev/indicators/.venv/Scripts/python.exe -m pytest -q -ra",
+    "passed": 2958,
+    "skipped": 22,
+    "failed": 0,
+    "errors": 0,
+    "elapsed_seconds": 224.18,
+    "exit_code": 0,
+    "skip_summary": [
+      "SKIPPED [1] tests\\test_az03_native_contracts.py:229: opt-in native contracts gate",
+      "SKIPPED [1] tests\\test_az03_native_controller.py:386: guarded native fixture lane",
+      "SKIPPED [1] tests\\test_az03_native_execution.py:34: explicit guarded native execution only",
+      "SKIPPED [1] tests\\test_az03_native_h1.py:184: opt-in authorized private DEMO native test",
+      "SKIPPED [1] tests\\test_az03_native_ifvg.py:47: opt-in private DEMO native gate",
+      "SKIPPED [1] tests\\test_az03_native_management.py:47: guarded private demo native fixtures only",
+      "SKIPPED [1] tests\\test_az03_native_migration_strict.py:258: Windows derives a real CommonFiles root",
+      "SKIPPED [1] tests\\test_az03_native_observe_writer.py:84: guarded native fixture lane",
+      "SKIPPED [1] tests\\test_az03_native_order_block.py:38: opt-in private DEMO native gate",
+      "SKIPPED [1] tests\\test_az03_native_replay.py:34: set AZ03_REPLAY_INTEGRATION=1 for prepared historical/frozen replay inputs",
+      "SKIPPED [1] tests\\test_az03_native_replay.py:63: set AZ03_REPLAY_INTEGRATION=1 for prepared historical/frozen replay inputs",
+      "SKIPPED [1] tests\\test_az03_native_replay.py:74: set AZ03_REPLAY_INTEGRATION=1 for prepared historical/frozen replay inputs",
+      "SKIPPED [1] tests\\test_az03_native_risk.py:263: opt-in guarded private DEMO fixture risk gate",
+      "SKIPPED [1] tests\\test_az03_native_runner.py:42: opt-in native gate BLOCKED: isolated MT5 Tester requires account authorization",
+      "SKIPPED [1] tests\\test_az03_native_runner.py:258: opt-in native gate BLOCKED: genuine native deliberate assertion has not executed",
+      "SKIPPED [1] tests\\test_az03_native_runner.py:416: opt-in native broker-session gate requires isolated MT5",
+      "SKIPPED [1] tests\\test_az03_native_state.py:78: opt-in guarded private DEMO state gate",
+      "SKIPPED [1] tests\\test_az03_native_strategy.py:77: opt-in private DEMO native gate",
+      "SKIPPED [1] tests\\test_az03_native_timepack.py:70: opt-in fresh native feed gate",
+      "SKIPPED [1] tests\\test_s04_browser.py:39: verified local replay export required",
+      "SKIPPED [1] tests\\test_s04_browser.py:58: verified local replay export required",
+      "SKIPPED [1] tests\\test_s04_browser.py:80: verified local replay export required"
+    ],
+    "native_opt_in_enabled": false
+  },
+  "scoped_ruff": {
+    "scope": "all Python files changed between received parent and received commit",
+    "exit_code": 0
+  },
+  "native_invocation": {
+    "suite": "clock_integration",
+    "tag": "round17-integration01",
+    "exit_code": 1,
+    "accepted": false,
+    "stage": "harness_compile",
+    "compile_errors": 3,
+    "compile_warnings": 0,
+    "diagnostics": [
+      {
+        "source": "mt5/Tests/AZ03/ClockProducerCases.mqh",
+        "line": 586,
+        "column": 28,
+        "code": 199,
+        "message": "wrong parameters count, 3 passed, but 4 requires"
+      },
+      {
+        "source": "mt5/Tests/AZ03/ClockIntegrationCases.mqh",
+        "line": 909,
+        "column": 106,
+        "code": 256,
+        "message": "undeclared identifier 'scleases'"
+      },
+      {
+        "source": "mt5/Tests/AZ03/ClockIntegrationCases.mqh",
+        "line": 909,
+        "column": 106,
+        "code": 200,
+        "message": "parameter passed as reference, variable expected"
+      }
+    ],
+    "runtime_assertions": null,
+    "runtime_status": "NOT_RUN",
+    "native_proof_revalidation": "NOT_AVAILABLE_COMPILE_REJECTED",
+    "isolated_demo_tools_restored_and_hash_checked": true
+  },
+  "product_compile_only": [
+    {
+      "source": "Experts\\AZ03.mq5",
+      "result": "Result: 0 errors, 0 warnings, 26328 ms elapsed, cpu='X64 Regular'",
+      "source_sha256": "6ab11be2d05a51d846a00c4c9aadb7a55edddf19bd664e9ca2819a7ba0ea8b62",
+      "log_sha256": "e177f9659453af74842ebf3c75f77575ebaad05db75dd85c6fbc4f3a487d4f25",
+      "deployed": false,
+      "executed": false
+    },
+    {
+      "source": "Services\\AZ03Network.mq5",
+      "result": "Result: 0 errors, 0 warnings, 7142 ms elapsed, cpu='X64 Regular'",
+      "source_sha256": "63167cb03724a227c9c4281fae29dcbd5bc7a07859485377f971047d3424b1a2",
+      "log_sha256": "2a63af9fcb8819fce35b478525a71c8335e3b8d3812bca8f5edb06f0cbe398bc",
+      "deployed": false,
+      "executed": false
+    }
+  ],
+  "product_compile_identity": "local_compile_only_not_installer_or_release_identity",
+  "native_registry_predicted_assertions": 3650,
+  "native_counts_observed": false,
+  "path_measurements": {
+    "common_data_utf16_units": 58,
+    "common_files_with_separator_utf16_units": 65,
+    "short_timer_home_relative_units": 105,
+    "short_timer_artifact_units": 256,
+    "long_timer_home_relative_units": 108,
+    "long_timer_artifact_units": 259,
+    "native_capacity_units": 258
+  },
+  "windows_downstream_gates": {
+    "native_runtime_matrix": "NOT_RUN_AFTER_COMPILE_BLOCKER",
+    "P4_runtime_diagnostics": "NOT_RUN_AFTER_COMPILE_BLOCKER",
+    "installer": "NOT_RUN_AFTER_COMPILE_BLOCKER",
+    "monitor": "NOT_RUN_AFTER_COMPILE_BLOCKER",
+    "operator_migration": "NOT_RUN_AFTER_COMPILE_BLOCKER",
+    "real_observe": "NOT_RUN_AFTER_COMPILE_BLOCKER",
+    "trust_ceremony": "NOT_RUN_AFTER_COMPILE_BLOCKER"
+  },
+  "local_raw_evidence": [
+    {
+      "path": ".tmp/round17-validation/pytest-full.log",
+      "sha256": "cd2e69f9e48648ab6d2eb3992556370c9fdbb8a2bdcb5bfde2fb9535f33d6d7d",
+      "size_bytes": 11326
+    },
+    {
+      "path": ".tmp/round17-validation/pytest-full.exit",
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354",
+      "size_bytes": 3
+    },
+    {
+      "path": ".tmp/round14-validation/round17-integration01/c422d6fb5ca1424693f9a4aa49d56c23/compile.log",
+      "sha256": "85d4718601a2930944dede463b384165bef93ce50b7bf997c7ea1cf270a570b9",
+      "size_bytes": 67412
+    },
+    {
+      "path": ".tmp/round14-validation/round17-integration01/c422d6fb5ca1424693f9a4aa49d56c23/rejected.json",
+      "sha256": "1a23ecb21ce3034201966b1519138de6e8f4202e50f6149d102bf83613958e26",
+      "size_bytes": 287
+    },
+    {
+      "path": ".tmp/round17-validation/product-compile/AZ03-compile.log",
+      "sha256": "e177f9659453af74842ebf3c75f77575ebaad05db75dd85c6fbc4f3a487d4f25",
+      "size_bytes": 23796
+    },
+    {
+      "path": ".tmp/round17-validation/product-compile/AZ03Network-compile.log",
+      "sha256": "2a63af9fcb8819fce35b478525a71c8335e3b8d3812bca8f5edb06f0cbe398bc",
+      "size_bytes": 16582
+    },
+    {
+      "path": ".tmp/round17-validation/product-compile/compile-evidence.json",
+      "sha256": "38cf7caaa13d4dfea0d825b4573cd35b43fa3e061007b250cbdedca7342681a2",
+      "size_bytes": 14236
+    },
+    {
+      "path": ".tmp/round17-validation/product-compile/native-source-closure.txt",
+      "sha256": "ade0ef43da4a0adf6a0c1c1d10cec60ed11a64955e96f63a7b5d42f12c605a00",
+      "size_bytes": 8704
+    },
+    {
+      "path": ".tmp/round17-validation/path-measurement.json",
+      "sha256": "ae6d03b7aa58959118a0140ffddec075f48ac6fd32eec2b747cbc2b14fd4e4ad",
+      "size_bytes": 303
+    },
+    {
+      "path": ".tmp/round14-validation/round17-integration01.log",
+      "sha256": "31fbe1e78c5f37016dce6919507c4f075b3500ca784e1984c19f43912c10019c",
+      "size_bytes": 2314
+    },
+    {
+      "path": ".tmp/round14-validation/round17-integration01.exit",
+      "sha256": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04",
+      "size_bytes": 3
+    }
+  ],
+  "raw_private_state_committed": false
+}

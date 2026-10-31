@@ -30,6 +30,18 @@ Trạng thái `CODE_INCOMPLETE_NATIVE_INTEGRATION_PENDING`; Live/Telegram tắt.
 Các sửa đổi trước lúc đổi phạm vi được giữ nguyên và liệt kê trong handoff;
 Python path258/native path259 hiện là WIP, chưa phải hợp đồng đã hoàn tất.
 
+**Checkpoint ROUND17 / Windows review-only (2026-10-31):** Đã nhận đúng
+`9d3a5981a22439051d4f5dc54710bd4ffc6dd1f5`. Full Python2958passed/22skipped,
+scoped Ruff đạt; EA và service compile riêng trên6230 đều0errors/0warnings.
+Harness bị chặn ngay compile bởi3errors/0warnings trong2dòng fixture;
+không có assertion native nào được chạy trên closure này,3650vẫn là số dự kiến.
+Candidate ceremony và restore coverage sau restart vẫn thiếu caller production;
+export repair, candidate artifact boundary và các quyết định source/spec vẫn mở.
+Không sửa product/test/runner/config trên máy Windows. Máy kia tiếp tục từ
+`docs/handoffs/2026-10-28-az03-native/CONTINUE-HERE-ROUND18.md`; ledger chi tiết
+ở `continuation/round17-windows-validation.md`. Chưa installer/monitor/Observe
+mới, chưa release; Live/Telegram tắt. Các số ROUND15 phía trên là lịch sử.
+
 **Spec:**
 - `docs/superpowers/specs/2026-10-24-az03-mql5-ea-design.md` — kiến trúc, migration, parity, release.
 - `docs/superpowers/specs/2026-10-30-az03-observe-provisioning-design.md` — risk và historical clock maintenance đã triển khai.
