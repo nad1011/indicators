@@ -198,6 +198,16 @@ Cấu hình private ROUND11 hết hạn tại2026-10-30T06:55:08Z, chưa nằm t
 
 Agent: chuẩn bị, code/tests, read-only checks, artifact validation, installer/monitor trong phạm vi cho phép và báo cáo. Operator: MT5 attach/Review/Confirm/Import/Commit, quyền terminal và quyết định Live. Reviewer/owner khóa: nhận diện, trust approval, signing/revocation theo C1–C8.
 
+**Checkpoint Windows 01/11 — ROUND19:** source `9e73bf2` đã compile EA/service/harness0/0;
+Python2988 passed/22 skipped/0 failed. Đã gọi đủ22 native suites:14 PASS,
+1 expected RED verified,4 FAIL,3 timeout;19 summaries tổng2930 cases,
+42 failures ngoài expected RED. P4 standalone14/14 và sáu management-phase
+assertions trong full Controller đều đạt; full Controller vẫn36 failures.
+Replay13/13 đạt. Không mở installer/monitor/Observe thật vì native chưa đạt.
+Chi tiết và việc sửa trên máy implement:
+[ROUND20](../../handoffs/2026-10-28-az03-native/CONTINUE-HERE-ROUND20.md).
+Máy Windows chỉ review/test; không sửa product/fixture/runner. Live/Telegram tắt.
+
 Thời gian A phụ thuộc giải quyết clock và operator MT5; không hứa ngày Live trước khi các gate đóng. C cần ít nhất hai ngày giao dịch trọn vẹn trên bản cuối, lâu hơn nếu thiếu setup/gap/restart. Ngày thứ Sáu30/10 theo Asia/Bangkok không tự tính là một ngày Observe đầy đủ; broker DST vẫn phải được chứng minh độc lập.
 
 ## Execution handoff
