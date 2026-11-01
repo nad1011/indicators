@@ -3,8 +3,8 @@
 These Python checks read the committed MQL bytes and assert exact
 Vietnamese code points / UTF-8 hex, producer timestamp wiring and
 outbox fail-closed behaviour. They are NOT native proof: the real
-evidence is the Windows MetaEditor services suite (357 assertions:
-145 base, 160 runtime and 52 optional-delivery assertions; see
+evidence is the Windows MetaEditor services suite (372 assertions:
+145 base, 175 runtime and 52 optional-delivery assertions; see
 mt5/Tests/AZ03/suites.json). These checks do not run native MQL5.
 """
 
@@ -151,9 +151,9 @@ def test_services_suite_count_reflects_new_native_assertions():
     base_count = 1 + cases.count("AZAssert(") + delivery.count("AZAssert(")
     base_count += 3 + 7 + 27 + 4 + 5
     assert base_count == 145
-    assert base_count + runtime.count("AZAssert(") == 305
+    assert base_count + runtime.count("AZAssert(") == 320
     assert optional.count("AZAssert(") == 52
-    assert suites["services"]["case_count"] == 305 + optional.count("AZAssert(")
+    assert suites["services"]["case_count"] == 320 + optional.count("AZAssert(")
     assert suites["services"]["expected_failures"] == 0
     # Execution counts belong to its own regression tests; O1 later added 17
     # assertions there without changing the S2 service contract.

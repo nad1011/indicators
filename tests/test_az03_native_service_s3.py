@@ -296,10 +296,10 @@ def test_native_s3_runtime_sources_and_suite_arithmetic():
         assert forbidden not in network, forbidden
     assert "TimeCurrent" in network and "IsStopped" in network
     runtime = read_mqh("mt5/Tests/AZ03/ServiceRuntimeCases.mqh")
-    assert runtime.count("AZAssert(") == 160
+    assert runtime.count("AZAssert(") == 175
     suites = json.loads((ROOT / "mt5/Tests/AZ03/suites.json").read_text())
-    # 145 base + 160 runtime (131 legacy + 5 operating service + 15 operating loop
-    # + 9 ROUND18 Items 2+3).
+    # 145 base + 175 runtime (131 legacy + 5 operating service + 15 operating loop
+    # + 9 ROUND18 Items 2+3 + 11 ROUND20 Item 1 + 4 ROUND20 Item 2 fix).
     optional = read_mqh("mt5/Tests/AZ03/ServiceOptionalDeliveryCases.mqh")
     assert suites["services"]["case_count"] == (
         145 + runtime.count("AZAssert(") + optional.count("AZAssert(")

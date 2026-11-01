@@ -328,13 +328,14 @@ def test_native_activation_case_count_matches_suites_json():
     # ClockExtension own +12) -> 237 direct executed asserts. Called
     # subfunctions add 96 (AppendBoundary 8, Populated 14,
     # OperatingClockCases 60, OperatingFixCases 14). 237 + 96 = 333,
-    # + 1 runtime harness assert (AZ03Harness.mq5) = 334 = the registry
-    # value. This replaces the stale 289 + 40 + 3 = 332 formula, which
+    # + 4 new straight-line Item 3 asserts = 337, + 1 runtime harness
+    # assert (AZ03Harness.mq5) = 338 = the registry value. This replaces
+    # the stale 289 + 40 + 3 = 332 formula, which
     # predated the executed-count reconciliation; it changes no
     # production behaviour and no other expectation. The Windows lane
-    # must still confirm 334 as the OBSERVED runtime count (registry
+    # must still confirm 338 as the OBSERVED runtime count (registry
     # I-4) before any controller pass claim.
-    assert suites["controller"]["case_count"] == 334, (
+    assert suites["controller"]["case_count"] == 338, (
         count,
         suites["controller"]["case_count"],
     )
