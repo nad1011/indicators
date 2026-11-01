@@ -169,9 +169,102 @@ bool AZStrategySeed(const int f,const int stop,AZState &saved,AZBar &bars[],AZBa
    }
    return ok && strategy.Save(saved,error);
 }
+// ROUND20 Item 4: isolated seeded-state guards for the two Windows-failing
+// variants (5 and 6). These duplicate the original guard's seed/good/bad
+// construction exactly, but test each requirement on a FRESH object pair
+// without any preceding bad step (retry) or clean-restore conjunct (bad).
+// That separation is the diagnosis: the original rejected assert differs
+// from isolated_bad_rejected ONLY by the clean_restore conjunct, and the
+// original valid_retry differs from isolated_retry_step ONLY by running
+// the retry on the same target that already attempted the bad step.
+// Isolated step_equal/state_equal are vacuous-true when either retry Step
+// fails, so a failure of step_equal/state_equal alone means both Steps
+// succeeded but their outputs/states diverged. CAUTION: retry_step conjoins
+// restores AND Steps (retry_target_restored && retry_clean_restored &&
+// retry_target && retry_clean), and bad_rejected likewise includes
+// bad_restored, so a retry_step / bad_rejected failure alone does NOT prove
+// a Step failure: check the restore booleans and error fields first.
+// All diagnostics below are nonsecret:
+// variant, seed/restore/step booleans, guard error codes, array sizes
+// and the seed index only. No prices, setup ids, bindings or paths.
+// Straight-line (no loop): each AZAssert below executes exactly once
+// per variant block, so literal count equals executed count.
+string AZStrategyItem4Isolated(bool &isolated_all)
+{
+   string out=""; AZError error;
+   {
+      int variant=5;
+      AZState saved; AZBar bars[],h1[]; bool ready=AZStrategySeed(8,17,saved,bars,h1,error);
+      AZBar good=bars[0]; AZIfvgInput(good,bars[17].server_close,103,104,102,103);
+      AZBar bad=good; bad.high=1e20; bad.close=1e20; AZBar empty[];
+      CAZStrategy bad_target; bool bad_restored=bad_target.Restore(saved,error);
+      AZDecision ds[]; AZSetup ps[]; ArrayResize(ds,1); ArrayResize(ps,1);
+      bool bad_ok=bad_target.Step(bad,empty,ds,ps,error); string bad_error=error.code;
+      bool bad_rejected=bad_restored && !bad_ok && ArraySize(ds)==0 && ArraySize(ps)==0;
+      AZState after; bad_target.Save(after,error); bool bad_rollback=AZStrategyStateText(after)==AZStrategyStateText(saved);
+      Print("strategy_item4_isolated variant=",variant," ready=",ready," bad_restored=",bad_restored," bad_ok=",bad_ok,
+         " bad_ds=",ArraySize(ds)," bad_ps=",ArraySize(ps)," bad_error=",bad_error," seed_index=",saved.strategy.index);
+      AZAssert(bad_rejected,"round20_item4_isolated_bad_rejected_5"); AZAssert(bad_rollback,"round20_item4_isolated_bad_rollback_5");
+      CAZStrategy target,clean;
+      bool retry_target_restored=target.Restore(saved,error); bool retry_clean_restored=clean.Restore(saved,error);
+      AZDecision rds[],cds[]; AZSetup rps[],cps[]; AZBar none[];
+      bool retry_target=target.Step(good,none,rds,rps,error); string retry_target_error=error.code;
+      bool retry_clean=clean.Step(good,none,cds,cps,error); string retry_clean_error=error.code;
+      bool retry_step=retry_target_restored && retry_clean_restored && retry_target && retry_clean;
+      bool retry_step_equal=(!retry_target || !retry_clean) ? true : AZStrategyStepText(rds,rps)==AZStrategyStepText(cds,cps);
+      AZState a,b; target.Save(a,error); clean.Save(b,error);
+      bool retry_state_equal=(!retry_target || !retry_clean) ? true : AZStrategyStateText(a)==AZStrategyStateText(b);
+      Print("strategy_item4_isolated variant=",variant," retry_target_restored=",retry_target_restored," retry_clean_restored=",retry_clean_restored,
+         " retry_target=",retry_target," retry_clean=",retry_clean," retry_target_error=",retry_target_error," retry_clean_error=",retry_clean_error,
+         " retry_step_equal=",retry_step_equal," retry_state_equal=",retry_state_equal," seed_index=",saved.strategy.index);
+      AZAssert(retry_step,"round20_item4_isolated_retry_step_5"); AZAssert(retry_step_equal,"round20_item4_isolated_retry_step_equal_5"); AZAssert(retry_state_equal,"round20_item4_isolated_retry_state_equal_5");
+      isolated_all=isolated_all && bad_rejected && bad_rollback && retry_step && retry_step_equal && retry_state_equal;
+      AZAppendJSON(out,"{\"variant\":5,\"ready\":"+AZH1Bool(ready)+",\"bad_target_restore\":"+AZH1Bool(bad_restored)+",\"bad_rejected\":"+AZH1Bool(bad_rejected)+
+         ",\"bad_rollback\":"+AZH1Bool(bad_rollback)+",\"bad_error\":"+AZJsonString(bad_error)+",\"retry_target_restore\":"+AZH1Bool(retry_target_restored)+
+         ",\"retry_clean_restore\":"+AZH1Bool(retry_clean_restored)+",\"retry_step\":"+AZH1Bool(retry_step)+",\"retry_step_equal\":"+AZH1Bool(retry_step_equal)+
+         ",\"retry_state_equal\":"+AZH1Bool(retry_state_equal)+",\"retry_target_error\":"+AZJsonString(retry_target_error)+",\"retry_clean_error\":"+AZJsonString(retry_clean_error)+"}");
+   }
+   {
+      int variant=6;
+      AZState saved; AZBar bars[],h1[]; bool ready=AZStrategySeed(8,17,saved,bars,h1,error);
+      AZBar good=bars[0]; AZIfvgInput(good,bars[17].server_close,103,104,102,103);
+      AZBar bad=good; bad.server_open+=3600; bad.server_close+=3600; AZBar empty[];
+      CAZStrategy bad_target; bool bad_restored=bad_target.Restore(saved,error);
+      AZDecision ds[]; AZSetup ps[]; ArrayResize(ds,1); ArrayResize(ps,1);
+      bool bad_ok=bad_target.Step(bad,empty,ds,ps,error); string bad_error=error.code;
+      bool bad_rejected=bad_restored && !bad_ok && ArraySize(ds)==0 && ArraySize(ps)==0;
+      AZState after; bad_target.Save(after,error); bool bad_rollback=AZStrategyStateText(after)==AZStrategyStateText(saved);
+      Print("strategy_item4_isolated variant=",variant," ready=",ready," bad_restored=",bad_restored," bad_ok=",bad_ok,
+         " bad_ds=",ArraySize(ds)," bad_ps=",ArraySize(ps)," bad_error=",bad_error," seed_index=",saved.strategy.index);
+      AZAssert(bad_rejected,"round20_item4_isolated_bad_rejected_6"); AZAssert(bad_rollback,"round20_item4_isolated_bad_rollback_6");
+      CAZStrategy target,clean;
+      bool retry_target_restored=target.Restore(saved,error); bool retry_clean_restored=clean.Restore(saved,error);
+      AZDecision rds[],cds[]; AZSetup rps[],cps[]; AZBar none[];
+      bool retry_target=target.Step(good,none,rds,rps,error); string retry_target_error=error.code;
+      bool retry_clean=clean.Step(good,none,cds,cps,error); string retry_clean_error=error.code;
+      bool retry_step=retry_target_restored && retry_clean_restored && retry_target && retry_clean;
+      bool retry_step_equal=(!retry_target || !retry_clean) ? true : AZStrategyStepText(rds,rps)==AZStrategyStepText(cds,cps);
+      AZState a,b; target.Save(a,error); clean.Save(b,error);
+      bool retry_state_equal=(!retry_target || !retry_clean) ? true : AZStrategyStateText(a)==AZStrategyStateText(b);
+      Print("strategy_item4_isolated variant=",variant," retry_target_restored=",retry_target_restored," retry_clean_restored=",retry_clean_restored,
+         " retry_target=",retry_target," retry_clean=",retry_clean," retry_target_error=",retry_target_error," retry_clean_error=",retry_clean_error,
+         " retry_step_equal=",retry_step_equal," retry_state_equal=",retry_state_equal," seed_index=",saved.strategy.index);
+      AZAssert(retry_step,"round20_item4_isolated_retry_step_6"); AZAssert(retry_step_equal,"round20_item4_isolated_retry_step_equal_6"); AZAssert(retry_state_equal,"round20_item4_isolated_retry_state_equal_6");
+      isolated_all=isolated_all && bad_rejected && bad_rollback && retry_step && retry_step_equal && retry_state_equal;
+      AZAppendJSON(out,"{\"variant\":6,\"ready\":"+AZH1Bool(ready)+",\"bad_target_restore\":"+AZH1Bool(bad_restored)+",\"bad_rejected\":"+AZH1Bool(bad_rejected)+
+         ",\"bad_rollback\":"+AZH1Bool(bad_rollback)+",\"bad_error\":"+AZJsonString(bad_error)+",\"retry_target_restore\":"+AZH1Bool(retry_target_restored)+
+         ",\"retry_clean_restore\":"+AZH1Bool(retry_clean_restored)+",\"retry_step\":"+AZH1Bool(retry_step)+",\"retry_step_equal\":"+AZH1Bool(retry_step_equal)+
+         ",\"retry_state_equal\":"+AZH1Bool(retry_state_equal)+",\"retry_target_error\":"+AZJsonString(retry_target_error)+",\"retry_clean_error\":"+AZJsonString(retry_clean_error)+"}");
+   }
+   return out;
+}
 string AZStrategyGuards()
 {
    string steps="",restores=""; bool all=true; AZError error;
+   // ROUND20 Item 7: guards-section monotonic clock (GetTickCount64 is
+   // real monotonic time). Prints carry variant + booleans + elapsed
+   // ms only: no prices, setup ids, bindings or paths.
+   long item7_guard_t0=(long)GetTickCount64();
    for(int variant=0;variant<7;variant++)
    {
       AZState saved; AZBar bars[],h1[],supplied[],bad_h1[]; bool ready=AZStrategySeed(8,variant>=5 ? 17 : -1,saved,bars,h1,error);
@@ -187,15 +280,51 @@ string AZStrategyGuards()
       if(variant==4) { int n=ArraySize(bad_h1); ArrayResize(bad_h1,n+1); AZH1Input(bad_h1[n],bad.server_open,100,101,99,100); }
       if(variant==5) { bad.high=1e20; bad.close=1e20; }
       if(variant==6) { bad.server_open+=3600; bad.server_close+=3600; }
-      CAZStrategy target,clean; bool loaded=ready && target.Restore(saved,error) && clean.Restore(saved,error);
+      // ROUND20 Item 4: decomposed evaluation of the same three requirements.
+      // The original single-expression booleans hid which component failed:
+      // loaded conflated target+clean Restore, rejected conflated loaded /
+      // bad-step / output sizes, and continued short-circuited clean.Step
+      // whenever target.Step failed. The booleans below are computed from
+      // separately captured components with no short-circuit masking, but
+      // their final values are IDENTICAL to the original formulas by AND
+      // associativity: rejected is still loaded && !bad && ds==0 && ps==0,
+      // unchanged is still state-text equality, and continued is still
+      // good_target && good_clean && step_equal && state_equal. Evaluating
+      // clean.Restore/clean.Step even when the target side fails cannot
+      // turn a false continued/rejected into true, and it cannot change
+      // unchanged (target.Save only). No requirement is weakened and no
+      // production code is touched. Diagnostics are nonsecret only:
+      // variant, seed/restore/step booleans, guard error codes, output
+      // sizes and the seed index. No prices, setup ids, bindings or paths.
+      CAZStrategy target,clean;
+      bool target_restored=target.Restore(saved,error); bool clean_restored=clean.Restore(saved,error);
+      bool loaded=ready && target_restored && clean_restored;
       AZDecision ds[],clean_ds[]; AZSetup ps[],clean_ps[]; ArrayResize(ds,1); ArrayResize(ps,1);
-      bool rejected=loaded && !target.Step(bad,bad_h1,ds,ps,error) && ArraySize(ds)==0 && ArraySize(ps)==0;
+      bool bad_ok=target.Step(bad,bad_h1,ds,ps,error); string bad_error=error.code;
+      bool rejected=loaded && !bad_ok && ArraySize(ds)==0 && ArraySize(ps)==0;
       AZState after; target.Save(after,error); bool unchanged=AZStrategyStateText(after)==AZStrategyStateText(saved);
-      bool continued=target.Step(good,supplied,ds,ps,error) && clean.Step(good,supplied,clean_ds,clean_ps,error) && AZStrategyStepText(ds,ps)==AZStrategyStepText(clean_ds,clean_ps);
-      AZState a,b; target.Save(a,error); clean.Save(b,error); continued=continued && AZStrategyStateText(a)==AZStrategyStateText(b);
+      bool good_target=target.Step(good,supplied,ds,ps,error); string good_target_error=error.code;
+      bool good_clean=clean.Step(good,supplied,clean_ds,clean_ps,error); string good_clean_error=error.code;
+      bool step_equal=AZStrategyStepText(ds,ps)==AZStrategyStepText(clean_ds,clean_ps);
+      AZState a,b; target.Save(a,error); clean.Save(b,error); bool state_equal=AZStrategyStateText(a)==AZStrategyStateText(b);
+      bool continued=good_target && good_clean && step_equal && state_equal;
+      Print("strategy_guard_diag variant=",variant," ready=",ready," target_restore=",target_restored," clean_restore=",clean_restored,
+         " bad_ok=",bad_ok," bad_ds=",ArraySize(ds)," bad_ps=",ArraySize(ps)," bad_error=",bad_error,
+         " good_target=",good_target," good_clean=",good_clean," good_target_error=",good_target_error," good_clean_error=",good_clean_error," step_equal=",step_equal," state_equal=",state_equal,
+         " seed_index=",saved.strategy.index);
       AZAssert(rejected,"strategy_bad_step_rejected_"+IntegerToString(variant)); AZAssert(unchanged,"strategy_bad_step_rollback_"+IntegerToString(variant)); AZAssert(continued,"strategy_bad_step_valid_retry_"+IntegerToString(variant));
-      all=all && rejected && unchanged && continued; AZAppendJSON(steps,"{\"variant\":"+IntegerToString(variant)+",\"rejected\":"+AZH1Bool(rejected)+",\"unchanged\":"+AZH1Bool(unchanged)+",\"continued\":"+AZH1Bool(continued)+"}");
+      all=all && rejected && unchanged && continued; AZAppendJSON(steps,"{\"variant\":"+IntegerToString(variant)+",\"rejected\":"+AZH1Bool(rejected)+",\"unchanged\":"+AZH1Bool(unchanged)+",\"continued\":"+AZH1Bool(continued)+
+         ",\"ready\":"+AZH1Bool(ready)+",\"target_restore\":"+AZH1Bool(target_restored)+",\"clean_restore\":"+AZH1Bool(clean_restored)+",\"bad_ok\":"+AZH1Bool(bad_ok)+
+         ",\"bad_ds\":"+IntegerToString(ArraySize(ds))+ ",\"bad_ps\":"+IntegerToString(ArraySize(ps))+ ",\"bad_error\":"+AZJsonString(bad_error)+
+         ",\"good_target\":"+AZH1Bool(good_target)+",\"good_clean\":"+AZH1Bool(good_clean)+",\"good_target_error\":"+AZJsonString(good_target_error)+",\"good_clean_error\":"+AZJsonString(good_clean_error)+",\"step_equal\":"+AZH1Bool(step_equal)+",\"state_equal\":"+AZH1Bool(state_equal)+
+         ",\"seed_index\":"+IntegerToString(saved.strategy.index)+"}");
    }
+   // ROUND20 Item 7: ROUND19 timed out after the bad-step guard loop
+   // (journal 486 incl. the harness version assert = file assert 485,
+   // strategy_bad_step_valid_retry_6); the next work is this
+   // corrupt-restore loop. One print per variant bounds the stall to
+   // a single variant (or shows the loop never reaching variant 0).
+   Print("AZ03 item7 stage=strategy_corrupt_start elapsed_ms=",(long)GetTickCount64()-item7_guard_t0);
    for(int variant=0;variant<17;variant++)
    {
       AZState saved; AZBar bars[],h1[]; bool ready=AZStrategySeed(8,variant==14 ? 16 : 17,saved,bars,h1,error); AZState corrupt=saved;
@@ -224,9 +353,16 @@ string AZStrategyGuards()
       bool continued=target.Step(next,none,ds,ps,error) && clean.Step(next,none,clean_ds,clean_ps,error) && AZStrategyStepText(ds,ps)==AZStrategyStepText(clean_ds,clean_ps);
       AZState a,b; target.Save(a,error); clean.Save(b,error); continued=continued && (variant==14 || ArraySize(a.strategy.selected)==0) && AZStrategyStateText(a)==AZStrategyStateText(b);
       AZAssert(rejected,"strategy_corrupt_restore_rejected_"+IntegerToString(variant)); AZAssert(unchanged,"strategy_corrupt_restore_rollback_"+IntegerToString(variant)); AZAssert(continued,"strategy_corrupt_restore_valid_continuation_"+IntegerToString(variant));
+      Print("AZ03 item7 stage=strategy_corrupt_variant variant=",variant," rejected=",(rejected ? 1 : 0)," unchanged=",(unchanged ? 1 : 0)," continued=",(continued ? 1 : 0)," elapsed_ms=",(long)GetTickCount64()-item7_guard_t0);
       all=all && rejected && unchanged && continued; AZAppendJSON(restores,"{\"variant\":"+IntegerToString(variant)+",\"rejected\":"+AZH1Bool(rejected)+",\"unchanged\":"+AZH1Bool(unchanged)+",\"continued\":"+AZH1Bool(continued)+"}");
    }
-   return "\"strategy_guards\":{\"passed\":"+AZH1Bool(all)+",\"steps\":["+steps+"],\"restores\":["+restores+"]}";
+   // ROUND20 Item 4 fix note: AZStrategyItem4Isolated takes all by reference
+   // and ANDs the isolated outcomes into it, so strategy_guards.passed
+   // conjoins the isolated results: an isolated-only failure fails passed
+   // even if all original guards pass. Original failures still fail passed
+   // independently, so nothing is masked. Logic unchanged.
+   string isolated=AZStrategyItem4Isolated(all);
+   return "\"strategy_guards\":{\"passed\":"+AZH1Bool(all)+",\"steps\":["+steps+"],\"restores\":["+restores+"],\"item4_isolated\":["+isolated+"]}";
 }
 bool AZLifecycleContinue(CAZStrategy &target,CAZStrategy &clean,const AZState &saved,const AZBar &bars[],const int variant,int &openings)
 {
@@ -292,6 +428,8 @@ string AZStrategyLifecycleCases()
 string AZStrategyCases()
 {
    string output=""; bool restarts=true;
+   // ROUND20 Item 7: suite-start monotonic clock (see Guards note).
+   long item7_t0=(long)GetTickCount64();
    string fields[]={"s04","opening","prepared","trend","required","setups","opening_decisions","protection_timeline","trend_decisions","trend_merge","required_protection","required_merge","optional_protection","optional_merge"};
    for(int f=0;f<AZ_STRATEGY_FIXTURE_COUNT;f++)
    {
@@ -304,6 +442,19 @@ string AZStrategyCases()
       AZAssert(match,name+"_fresh_midpoint_restart"); restarts=restarts && match;
       string item=""; for(int i=0;i<14;i++) AZAppendJSON(item,AZJsonString(fields[i])+":"+actual[i]); AZAppendJSON(output,AZJsonString(name)+":{"+item+"}");
    }
-   AZAppendJSON(output,"\"strategy_restart\":{\"matches\":"+AZH1Bool(restarts)+"}"); AZAppendJSON(output,AZStrategyGuards()); AZAppendJSON(output,AZStrategyLifecycleCases()); return output;
+   AZAppendJSON(output,"\"strategy_restart\":{\"matches\":"+AZH1Bool(restarts)+"}");
+   // ROUND20 Item 7: section boundaries. Statement split only; the
+   // appended JSON order (restart, guards, lifecycle) is unchanged.
+   // If fixtures_done prints but guards_done does not, the stall is
+   // inside AZStrategyGuards (see its corrupt-variant prints); if
+   // cases_complete prints but no summary follows, the stall is in
+   // the harness summary write / tester shutdown, not in these cases.
+   Print("AZ03 item7 stage=strategy_fixtures_done elapsed_ms=",(long)GetTickCount64()-item7_t0);
+   string item7_guards_json=AZStrategyGuards();
+   Print("AZ03 item7 stage=strategy_guards_done elapsed_ms=",(long)GetTickCount64()-item7_t0);
+   AZAppendJSON(output,item7_guards_json);
+   string item7_lifecycle_json=AZStrategyLifecycleCases();
+   Print("AZ03 item7 stage=strategy_cases_complete elapsed_ms=",(long)GetTickCount64()-item7_t0);
+   AZAppendJSON(output,item7_lifecycle_json); return output;
 }
 #endif

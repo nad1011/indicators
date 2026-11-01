@@ -51,10 +51,10 @@ void AZRawProofLocatorCases()
    records[0].sequence=1048576; AZOperatingProofRecordDigest(records[0],records[0].digest,error);
    AZAssert(AZOperatingEncodeProofBatch(records,"","",second,name2,error) && AZBinaryDigest(second,sha2) &&
             name2=="v2-"+sha2+".bin" && StringLen(name2)==71,"raw_v2_max_sequence_fixed_locator");
-   string fill; StringInit(fill,169,97);
+   string fill; StringInit(fill,168,97);
    AZAssert(AZOperatingProofPathCapacity("C:/"+fill+"/",error),"raw_v2_final_path_limit");
    AZAssert(!AZOperatingProofPathCapacity("C:/"+fill+"a/",error) && error.code=="operating_path_capacity","raw_v2_final_path_limit_plus_one");
-   StringInit(fill,167,97);
+   StringInit(fill,166,97);
    AZAssert(AZOperatingProofPathCapacity("C:/"+fill+"😀/",error),"raw_v2_utf16_path_limit");
    AZAssert(!AZOperatingProofPathCapacity("C:/"+fill+"a😀/",error),"raw_v2_utf16_path_limit_plus_one");
    AZAssert(!AZOperatingProofPathCapacity("relative/",error),"raw_v2_relative_path_refused");

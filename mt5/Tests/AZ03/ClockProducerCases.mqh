@@ -154,6 +154,11 @@ bool AZCPEncodeQuote(const AZClockQuoteProof &q,uchar &payload[],AZError &error)
 string AZClockProducerCases()
 {
    AZError error; AZBinding binding; AZCPBinding(binding);
+   // ROUND20 Item 7: suite-start monotonic clock for section diagnostics.
+   // GetTickCount64 is real monotonic time (Tester Sleep advances virtual
+   // time, so it is never used for elapsed figures). Prints only stage,
+   // counts and elapsed ms: no payloads, digests, bindings or paths.
+   long item7_t0=(long)GetTickCount64();
    // ---- Native provider: wrong account refuses (fixture binding
    // never matches the tester account), Configure still validates.
    CAZNativeClockObservationSource native_source;
@@ -261,15 +266,24 @@ string AZClockProducerCases()
    // head_now after the restart commit advanced the writer head).
    // ---- Restart: a new writer on the same home restores the head
    // and allocates the next sequence (no reset, no rollback).
+   // ROUND20 Item 7: second-writer boundary. ROUND19 timed out after the
+   // proves_coverage_advance assert (journal 33 incl. the harness version
+   // assert); the next block is this Configure/Begin. The before-print
+   // carries the head prefix size so Windows can tell a Begin that never
+   // returns from a Begin that returns slowly; the done-print carries
+   // the result and the next sequence. Counts only, no names/digests.
+   Print("AZ03 item7 stage=producer_restart_begin head_seq=",head_now.last_sequence," retained_records=",head_now.retained_record_count," retained_bytes=",head_now.retained_byte_count," elapsed_ms=",(long)GetTickCount64()-item7_t0);
    CAZFileProofStore store2; CAZClockProofWriter writer2;
    long next_before=0; bool begin2=false;
    if(store2.Configure(home,error) && writer2.Configure(store2,home,binding,error)) { begin2=writer2.Begin(lineages,error); next_before=writer2.NextSequence(); }
+   Print("AZ03 item7 stage=producer_restart_begin_done begin=",(begin2 ? 1 : 0)," next_seq=",next_before," elapsed_ms=",(long)GetTickCount64()-item7_t0);
    AZAssert(begin2 && next_before==head_now.last_sequence+1,"clockprod_global_stream_restart_sequence_not_reset");
    AZClockQuoteProof restart_quote; restart_quote.symbol="NAS100"; restart_quote.server_msc=1700010812000; restart_quote.observed_uptime_msc=21501; restart_quote.active_lease_record=0; restart_quote.bid=1.0; restart_quote.ask=1.1;
    uchar restart_payload[]; bool restart_enc=AZCPEncodeQuote(restart_quote,restart_payload,error);
    bool restart_commit=restart_enc && AZCPCommitOne(writer2,"quote",cp_lineage,restart_payload,error);
    AZClockProofHead head_restart; bool head_restart_ok=writer2.Head(head_restart);
    AZAssert(restart_commit && head_restart_ok && head_restart.last_sequence==head_now.last_sequence+1,"clockprod_restart_commit_advances_sequence");
+   Print("AZ03 item7 stage=producer_restart_commit_done elapsed_ms=",(long)GetTickCount64()-item7_t0);
    // ---- Wrapped preflight: an oversize record refuses.
    uchar huge[]; ArrayResize(huge,70000);
    bool huge_commit=AZCPCommitOne(writer2,"quote",cp_lineage,huge,error);
@@ -690,6 +704,11 @@ string AZClockProducerCases()
    int rb_bfirst=rb_wconf ? rb_writer.BeginStep(c2_lineages,error) : AZ_CLOCK_REPLAY_ERROR;
    int rb_bcalls=1; int rb_bstatus=rb_bfirst; int rb_bguard=0;
    while(rb_bstatus==AZ_CLOCK_REPLAY_PENDING && rb_bguard++<100000) { rb_bstatus=rb_writer.BeginStep(c2_lineages,error); rb_bcalls++; }
+   // ROUND20 Item 7: the two bounded sliced-replay loops above (cursor
+   // Advance and writer BeginStep, each one batch per call, guard
+   // 100000) are the heaviest replay work in this suite (521-record
+   // coalesce stream). Call counts, not batch contents, are printed.
+   Print("AZ03 item7 stage=producer_beginstep_calls cursor_calls=",rb_calls," writer_calls=",rb_bcalls," elapsed_ms=",(long)GetTickCount64()-item7_t0);
    AZClockProofHead rb_whead; bool rb_whead_ok=rb_bstatus==AZ_CLOCK_REPLAY_READY && rb_writer.Head(rb_whead);
    AZAssert(rb_wconf && rb_bfirst==AZ_CLOCK_REPLAY_PENDING && rb_bcalls>10 && rb_whead_ok && rb_whead.last_digest==c2_head2.last_digest && rb_whead.last_sequence==c2_head2.last_sequence,
       "sectionB_restore_writer_begin_step_sliced");
@@ -742,6 +761,10 @@ string AZClockProducerCases()
    AZClockCoverage rb_cov_t; bool rb_cov_t_ok=rb_producer2.Coverage(rb_cov_t,error);
    AZAssert(rb_config2 && !rb_tampered_ok && rb_cov_t_ok && ArraySize(rb_cov_t.rows)==0,
       "sectionB_restore_tampered_digest_refused");
+   // ROUND20 Item 7: final-summary boundary. If this print appears in
+   // the journal but no native_summary.json follows, the stall is in
+   // the harness summary write / tester shutdown, not in these cases.
+   Print("AZ03 item7 stage=producer_cases_complete elapsed_ms=",(long)GetTickCount64()-item7_t0);
    string result="\"clock_producer\":{\"passed\":"+IntegerToString(az_assertions-az_failures)+",\"failed\":"+IntegerToString(az_failures)+"}";
    return result;
 }

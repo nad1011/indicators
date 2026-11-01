@@ -1,90 +1,90 @@
 {
-  "smoke": {
-    "case_count": 1,
-    "expected_failures": 0
-  },
-  "smoke-red": {
-    "case_count": 1,
-    "expected_failures": 1
-  },
-  "contracts": {
-    "case_count": 135,
-    "expected_failures": 0
-  },
-  "feed": {
-    "case_count": 72,
-    "expected_failures": 0
-  },
-  "h1": {
-    "case_count": 118,
-    "expected_failures": 0
-  },
-  "ifvg": {
-    "case_count": 253,
-    "expected_failures": 0
-  },
-  "strategy": {
-    "case_count": 578,
-    "expected_failures": 0
-  },
-  "order_block": {
-    "case_count": 431,
-    "expected_failures": 0
-  },
-  "state": {
-    "case_count": 103,
-    "expected_failures": 0
-  },
-  "risk": {
-    "case_count": 112,
-    "expected_failures": 0
-  },
-  "replay": {
-    "case_count": 13,
-    "expected_failures": 0
-  },
-  "execution": {
-    "case_count": 234,
-    "expected_failures": 0
-  },
-  "execution_tester": {
-    "case_count": 64,
-    "expected_failures": 0
-  },
-  "controller": {
-    "case_count": 334,
-    "expected_failures": 0
-  },
-  "management": {
-    "case_count": 403,
-    "expected_failures": 0
-  },
-  "services": {
-    "case_count": 357,
-    "expected_failures": 0
-  },
-  "migration": {
-    "case_count": 33,
-    "expected_failures": 0
-  },
-  "observe": {
-    "case_count": 52,
-    "expected_failures": 0
-  },
-  "broker_sessions": {
-    "case_count": 133,
-    "expected_failures": 0
-  },
-  "clock_provisioning": {
-    "case_count": 81,
-    "expected_failures": 0
-  },
-  "clock_producer": {
-    "case_count": 85,
-    "expected_failures": 0
-  },
-  "clock_integration": {
-    "case_count": 84,
-    "expected_failures": 0
-  }
+ "smoke": {
+  "case_count": 1,
+  "expected_failures": 0
+ },
+ "smoke-red": {
+  "case_count": 1,
+  "expected_failures": 1
+ },
+ "contracts": {
+  "case_count": 135,
+  "expected_failures": 0
+ },
+ "feed": {
+  "case_count": 72,
+  "expected_failures": 0
+ },
+ "h1": {
+  "case_count": 118,
+  "expected_failures": 0
+ },
+ "ifvg": {
+  "case_count": 253,
+  "expected_failures": 0
+ },
+ "strategy": {
+  "case_count": 588,
+  "expected_failures": 0
+ },
+ "order_block": {
+  "case_count": 431,
+  "expected_failures": 0
+ },
+ "state": {
+  "case_count": 103,
+  "expected_failures": 0
+ },
+ "risk": {
+  "case_count": 112,
+  "expected_failures": 0
+ },
+ "replay": {
+  "case_count": 13,
+  "expected_failures": 0
+ },
+ "execution": {
+  "case_count": 234,
+  "expected_failures": 0
+ },
+ "execution_tester": {
+  "case_count": 64,
+  "expected_failures": 0
+ },
+ "controller": {
+  "case_count": 338,
+  "expected_failures": 0
+ },
+ "management": {
+  "case_count": 403,
+  "expected_failures": 0
+ },
+ "services": {
+  "case_count": 372,
+  "expected_failures": 0
+ },
+ "migration": {
+  "case_count": 33,
+  "expected_failures": 0
+ },
+ "observe": {
+  "case_count": 52,
+  "expected_failures": 0
+ },
+ "broker_sessions": {
+  "case_count": 134,
+  "expected_failures": 0
+ },
+ "clock_provisioning": {
+  "case_count": 81,
+  "expected_failures": 0
+ },
+ "clock_producer": {
+  "case_count": 85,
+  "expected_failures": 0
+ },
+ "clock_integration": {
+  "case_count": 97,
+  "expected_failures": 0
+ }
 }

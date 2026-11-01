@@ -590,6 +590,30 @@ public:
          if(m_operating_present) staged=m_operating;
          else { staged.last_server=m_account.server_epoch; long utc=0; if(!MappedNow(utc,error)) return false; staged.last_utc=utc; staged.accepted_service_sequence=m_state.value.controller.service_sequence; }
          staged.policy=policy; staged.policy.confirmed=true;
+         // ROUND20 Item 3 FIX: a first policy authorization MUST
+         // install its lineage in the staged checkpoint. Before this
+         // fix staged.lineages stayed empty, so the first Timer
+         // replay after authorization ran in cursor "learn" mode
+         // instead of against the retained authorized policy: lease
+         // records skipped the retained-policy structural check and
+         // the digest-qualified anti-aliasing check, and coverage
+         // historical/generation tracking stayed empty. The lineage
+         // is built from the CONFIRMED policy bytes (so its id
+         // matches the retained policy the cursor checks), the
+         // current configuration clock, an empty coverage and an
+         // empty proof head (no operating evidence exists yet), and
+         // no transition digest. On an operating home the retained
+         // lineages are carried in staged=m_operating unchanged;
+         // appending a second lineage there stays a design-owner
+         // decision (carried-OPEN), not done here.
+         if(!m_operating_present)
+         {
+            string lineage_id; if(!AZClockLineageId(staged.policy,lineage_id,error)) return false;
+            ArrayResize(staged.lineages,1);
+            staged.lineages[0].id=lineage_id; staged.lineages[0].historical_digest=staged.policy.historical_digest;
+            staged.lineages[0].historical=next.controls.configuration.clock; staged.lineages[0].policy=staged.policy;
+            staged.lineages[0].coverage.binding=request.binding; staged.lineages[0].proof_head.binding=request.binding; staged.lineages[0].transition_digest="";
+         }
          uchar trailer[]; if(!AZOperatingTrailerEncode(staged,trailer,error)) return false;
          if(!m_journal.SetOperatingTrailer(trailer,error)) return false;
          operating_commit=true; operating_staged=staged;
@@ -621,6 +645,20 @@ public:
          // for this recovery, it must validate (including cursor
          // proof replay of the candidate head) before StageWithCheckpoint.
          if(!ClockCandidateCheck(request,"clock_recovery",proposal.policy,error)) return false;
+         // ROUND20 Item 3 FIX (review C1): Confirm flips the LOCAL
+         // proposal copy to confirmed here — after ClockCandidateCheck
+         // (so the candidate-file digest check still sees the
+         // unconfirmed proposal bytes, and after the self-confirm
+         // refusal above, which must see them unconfirmed) and before
+         // AZClockRecoveryStageWithCheckpoint (so the staged checkpoint
+         // policy, the new lineage policy, the transition digests and
+         // the lineage root all derive from confirmed bytes
+         // consistently). proposal is already a local copy of the
+         // request, so the stored/authorized policy is NOT touched and
+         // the authorization flip at line 592 is unchanged. Without
+         // this flip the post-commit AZPublishAuthorizedPolicy export
+         // refuses with operating_policy_unconfirmed and Apply poisons.
+         proposal.policy.confirmed=true;
          if(!next.strategy.configured || !next.controls.configuration.confirmed || next.controls.requested_mode!="Observe" ||
             !AZSnapshotValid(m_account,error) || ArraySize(m_account.positions)>0 || ArraySize(m_account.orders)>0 || ArraySize(next.positions)>0)
             return AZFail(error,"clock_recovery_guard","recovery requires Observe, flat account and resolved amendments");
@@ -856,10 +894,24 @@ public:
       CAZFileProofStore proof_store; AZError op_error;
       if(!proof_store.Configure(m_owner.Directory(),op_error)) { m_replay_reason=op_error.code; m_replay_phase=0; m_replay_cursor.Reset(); return -1; }
       AZClockProofHead step_head; if(m_replay_phase==1) step_head=m_operating.proof_head; else step_head=m_replay_staged.proof_head;
+      // ROUND20 Item 2 FIX (I1 diagnostic, bounded and nonsecret):
+      // capture the replay phase BEFORE Advance, because the ERROR
+      // branch below resets it. The print there logs ONLY the phase,
+      // the error code and the staged/committed sequences (never
+      // payloads, digests, bindings, paths or keys). Combined with
+      // the Advance stage lines, the Windows re-run can tell
+      // whether a Timer operating_head_digest came from the
+      // committed-head replay (phase 1) or the staged-head replay
+      // (phase 2), and whether Advance printed a manifest or a
+      // chain-end stage at all; a Timer line with neither Advance
+      // line points outside Advance (load/phase-0/proof stages).
+      // No gate, error code or return value is changed.
+      int replay_phase_before=m_replay_phase;
       int replay_status=m_replay_cursor.Advance(step_head,proof_store,m_operating.lineages,op_error);
       if(replay_status==AZ_CLOCK_REPLAY_PENDING) return 0;
       if(replay_status==AZ_CLOCK_REPLAY_ERROR)
       {
+         PrintFormat("AZ03 replay diagnostic stage=timer_advance_error phase=%d code=%s staged_seq=%I64d committed_seq=%I64d",replay_phase_before,op_error.code,staged.sequence,m_operating.proof_head.last_sequence);
          m_replay_reason=StringLen(op_error.code)>0 ? op_error.code : "operating_replay_error";
          m_replay_phase=0; m_replay_cursor.Reset(); return -1;
       }
@@ -1044,6 +1096,28 @@ public:
                else
                {
                   if(m_replay_phase!=0) m_replay_phase=0;
+                  // ROUND20 Item 3 FIX: a scope-passing non-operating
+                  // frame MUST durably advance the accepted service
+                  // floor (sequence + digest), exactly as the
+                  // operating path commits on adoption. Before this
+                  // fix the frame was only exposed in memory
+                  // (m_service), so state.service_sequence/digest
+                  // stayed at the configuration-reset value forever:
+                  // every later floor check (corrupt/different-body/
+                  // future/lower/newer/restart/extension) read the
+                  // wrong floor. Scope acceptance is not clock
+                  // capability: AZServiceClock in Drive/
+                  // RefreshReadiness still decides readiness
+                  // separately, so capability-rejected frames (absent,
+                  // stale, map-changed, expired) advance the floor
+                  // but grant no clock. A repeat frame (same sequence
+                  // and digest) commits nothing, so no spurious
+                  // journal record is appended; a same-sequence
+                  // different body never reaches here (reused scope
+                  // failure above). A lower sequence never reaches
+                  // here either (sequence floor scope failure).
+                  if(staged.sequence>accepted.service_sequence)
+                  { AZState next=m_state.value; next.controller.service_sequence=staged.sequence; next.controller.service_digest=digest; if(!Commit(next,error)) return false; }
                   m_service=staged; Status("service","calendar","ready",staged.id,"independent service refresh");
                }
             }

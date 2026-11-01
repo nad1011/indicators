@@ -1159,10 +1159,12 @@ def test_service_clock_operating_accepts_lease_v1_and_refuses_old_source():
 def test_g3_native_case_count_matches_suites_json():
     """Pin the broker_sessions registry count, including ROUND13 Task 3.
 
-    Writer cases (34) + driver cases (77 pre-Task 3 + 21 G3 fixtures
-    H/I) + 1 harness ``actual_native_version`` assert, which runs once
-    per suite binary. Straight-line asserts only in the new fixtures,
-    so the static count equals the runtime count for the additions.
+    Writer cases (34) + driver cases (77 pre-Task 3 + 22 G3 fixtures
+    H/I, including the ROUND20 Item 5 retained Wednesday-bound
+    refusal in Fixture H) + 1 harness ``actual_native_version`` assert,
+    which runs once per suite binary. Straight-line asserts only in
+    the new fixtures, so the static count equals the runtime count
+    for the additions.
     """
     import json
     from pathlib import Path
@@ -1171,6 +1173,6 @@ def test_g3_native_case_count_matches_suites_json():
     writer = (root / "mt5/Tests/AZ03/BrokerSessionsCases.mqh").read_text()
     driver = (root / "mt5/Tests/AZ03/BrokerSessionsDriverCases.mqh").read_text()
     total = writer.count("AZAssert(") + driver.count("AZAssert(") + 1
-    assert total == 133
+    assert total == 134
     suites = json.loads((root / "mt5/Tests/AZ03/suites.json").read_text())
     assert suites["broker_sessions"]["case_count"] == total

@@ -797,6 +797,27 @@ class ReplayCursor:
             _fail("operating_replay_pending")
         return self._ready
 
+    def segment_coverage(self, lineage_id, historical_digest, generation):
+        """Coverage for ONE lineage only, mirroring native
+        VerifiedCoverageForLineage (OperatingClock.mqh): the
+        active lineage's view rows, or the frozen coverage kept
+        for a non-active lineage, headed by the caller-supplied
+        candidate descriptor values (historical digest and
+        generation) — never by the active lease. A lineage with
+        no rows yields an empty coverage, never the active
+        lineage's rows. ROUND20 Item 8: validate_candidate_proof
+        compares this segment, not the whole/active coverage, so
+        a combined store's frozen operating rows can no longer
+        falsely refuse a candidate whose own segment is empty."""
+        if self._ready is None:
+            _fail("operating_replay_pending")
+        if lineage_id == self._active_id:
+            view = self._view
+        else:
+            view = self._frozen_coverages.get(lineage_id, [])
+        return self._coverage_dict(self._target["binding"],
+                                   historical_digest, generation, view)
+
     def active_lineage_id(self):
         return self._active_id
 
@@ -1469,10 +1490,17 @@ class ClockProducer:
     Telegram endpoint is ever requested through its transports."""
 
     def __init__(self, binding, policy, historical_rows, challenge, writer,
-                 source, http):
+                 source, http, candidate=False):
         validate_lease_policy(policy)
-        if not policy["confirmed"]:
+        # ROUND20 Item 1: a candidate producer pairs under the staged
+        # UNCONFIRMED policy (native Configure accepts unconfirmed;
+        # the operating producer still requires confirmed). A
+        # candidate lease is evidence-only: it is never installed
+        # as an operating lease, never renewed, and never stepped
+        # (poll refuses), so its coverage stays zero rows.
+        if not candidate and not policy["confirmed"]:
             _fail("operating_policy_unconfirmed")
+        self.candidate = bool(candidate)
         if policy["historical_digest"] != history_digest(historical_rows, binding):
             _fail("operating_policy_map_digest")
         self.binding = dict(binding)
@@ -1629,9 +1657,24 @@ class ClockProducer:
         and after EACH HTTP request (four actual quote reads). On
         failure the confirmed policy and any previous lease keep their
         original expiry; a failed renewal only arms a 60 s retry."""
+        # ROUND20 Item 1: a candidate lease is evidence-only and is
+        # never renewed — the Loop always pairs a candidate with
+        # renewal=False, and a renewal of a candidate pair refuses
+        # instead of installing anything.
+        if self.candidate and renewal:
+            _fail("operating_candidate_renewal")
         if renewal and self.lease is None:
             _fail("operating_lease_absent")
-        if not renewal and self.lease is not None and not self.gap:
+        # ROUND20 Item 1 fix (review I3): a candidate producer may
+        # re-pair over a completed lease. Native PairStep restages a
+        # pair over a completed lease (it resets m_pair_count on
+        # completion and never checks lease presence), which is
+        # exactly what the native Loop does when a stored candidate
+        # result goes stale (Loop.mqh:1193-1213: clear result_ready,
+        # fall through to PairStep). The lease-present guard stays
+        # for operating producers, whose leases are installed.
+        if (not renewal and self.lease is not None and not self.gap
+                and not self.candidate):
             _fail("operating_lease_present")
         frozen = self._current_challenge()
         for field in ("service_instance", "consumer_instance", "nonce"):
@@ -1829,6 +1872,14 @@ class ClockProducer:
         Publishes fresh produced uptime and the exact proof head each
         valid Step even if coverage did not advance; never resets pair
         age on a duplicate quote/frame."""
+        # ROUND20 Item 1: a candidate producer is never polled —
+        # the native Loop never calls Poll on it, and the native
+        # BuildCandidateResult refuses any coverage row. The mirror
+        # enforces the same invariant at the poll call itself, so
+        # a stepped candidate producer can never feed a candidate
+        # frame.
+        if self.candidate:
+            _fail("operating_candidate_coverage")
         if self.lease is None:
             _fail("operating_lease_absent")
         if self.gap:

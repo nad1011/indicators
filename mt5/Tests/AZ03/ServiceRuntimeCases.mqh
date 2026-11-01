@@ -46,6 +46,79 @@ public:
       return AZFail(error,"operating_source_marker","fake observation source has no marker");
    }
 };
+// ROUND20 Item 1 live fake observation source (no asserts inside):
+// quotes carry FIXED Section C server times (1767671995..1998,
+// offset 10800, dates 00:59:56/57 GMT) but LIVE uptimes from
+// GetTickCount64(). The pair fit checks use uptime DIFFERENCES
+// and server/date absolutes, so a live pair passes exactly like
+// the scripted Section C pair as long as the two Steps run
+// promptly (the same 3000 ms freshness class as the existing
+// Timer block). A scripted-uptime source cannot be used here:
+// Loop marker started uptime and request expiry are live
+// GetTickCount64(), so scripted small uptimes would fail
+// freshness (pair before marker) or expiry on sight.
+class CAZR20CandSource : public IAZClockObservationSource
+{
+public:
+   long q_server[16]; int q_count; int q_index;
+   CAZR20CandSource() { q_count=0; q_index=0; }
+   void AddQuote(const long server) { q_server[q_count]=server; q_count++; }
+   virtual bool Quote(const AZBinding &binding,AZClockQuoteProof &quote,AZError &error) override
+   {
+      AZClockQuoteProof out; quote=out;
+      if(binding.symbol!="NAS100") return AZFail(error,"operating_source_binding","fake candidate source symbol mismatch");
+      if(q_count==0) return AZFail(error,"operating_source_tick","fake candidate source quote queue empty");
+      int i=q_index<q_count ? q_index : q_count-1; if(q_index<q_count) q_index++;
+      out.symbol=binding.symbol; out.server_msc=q_server[i]; out.observed_uptime_msc=(long)GetTickCount64(); out.active_lease_record=0; out.bid=999; out.ask=1000; quote=out; return true;
+   }
+   virtual long UptimeMsc() override { return (long)GetTickCount64(); }
+   virtual bool ProcessMarker(AZClockProcessMarker &marker,AZError &error) override
+   {
+      return AZFail(error,"operating_source_marker","fake candidate source has no marker");
+   }
+};
+// ROUND20 Item 1 live fake transport (no asserts inside): one
+// fixed Date header / body / status per instance (cloudflare
+// 200 00:59:56, google 204 00:59:57), with request start=end=live
+// uptime. A zero-duration request is enclosed by its bracketing
+// quotes (before <= start, end <= after) for any prompt pair.
+class CAZR20CandTransport : public IAZHttp
+{
+public:
+   int t_status; string t_headers; string t_body;
+   CAZR20CandTransport() { t_status=200; t_headers=""; t_body=""; }
+   virtual bool Request(const string method,const string endpoint,const uchar &body[],const int timeout_ms,AZHttpReply &reply,AZError &error) override
+   {
+      AZHttpReply empty; reply=empty;
+      long now=(long)GetTickCount64();
+      reply.start_msc=now; reply.end_msc=now; reply.status=t_status; reply.headers=t_headers; reply.body=t_body;
+      uchar bytes[]; int n=StringToCharArray(t_body,bytes,0,WHOLE_ARRAY,CP_UTF8)-1; if(n<0) n=0; ArrayResize(reply.raw_body,n);
+      for(int k=0;k<n;k++) reply.raw_body[k]=(uchar)bytes[k];
+      return true;
+   }
+};
+// ROUND20 Item 1 candidate home (no asserts inside): config file,
+// clock map and challenge file, but NO clock-policy.bin and NO
+// proof head — the initial-ceremony home a candidate pair must
+// start from. The staged policy is UNCONFIRMED (candidate), bound
+// to the provisioned map digest and to config cfg-cand/1.
+bool AZR20CandidateHome(string &home,AZBinding &binding,AZClockMap &map,AZClockLeasePolicy &policy,AZClockChallenge &challenge,AZError &error)
+{
+   CAZServiceProducer producer;
+   if(!producer.Configure("9821",error)) return false;
+   if(!AZServiceWrite(producer.home+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9821\nconfig_id=cfg-cand\nconfig_version=1\n")) return false;
+   if(!AZRuntimeWriteClockMap(producer.home,producer.binding,1767672000)) return false;
+   uchar map_payload[]; AZClockMap clockmap; string map_digest="";
+   if(!AZReadCommittedBinary(producer.home+"clockmap.bin","az03-clockmap-v1",map_payload,error)) return false;
+   CAZBinaryIO mio; mio.Decode(map_payload);
+   if(!AZStateCodeAZClockMap(mio,clockmap) || !mio.End() || !AZClockMapDigest(clockmap,map_digest,error)) return false;
+   AZClockLeasePolicy pol; pol.binding=producer.binding; pol.id="policy-cand"; pol.config_id="cfg-cand"; pol.config_version="1";
+   pol.build_hash=AZOperatingRuntimeHex("a"); pol.reference_hash=AZOperatingRuntimeHex("b"); pol.historical_digest=map_digest;
+   pol.generation=1; pol.offset_seconds=10800; pol.max_lease_seconds=600; pol.renew_seconds=300; pol.max_observation_gap_msc=3000; pol.confirmed=false;
+   AZClockChallenge ch; ch.binding=producer.binding; ch.owner_generation=1; ch.consumer_instance="ea-cand"; ch.nonce="nonce-cand"; ch.issued_uptime_msc=1000;
+   if(!AZPublishClockChallenge(producer.home,ch,error)) return false;
+   home=producer.home; binding=producer.binding; map=clockmap; policy=pol; challenge=ch; return true;
+}
 bool AZRuntimeWriteCommitted(const string name,const string format,const uchar &payload[])
 {
    string digest; if(!AZBinaryDigest(payload,digest)) return false;
@@ -164,30 +237,144 @@ bool AZOperatingLoopProvision(CAZServiceProducer &producer,const string magic,AZ
    AZClockChallenge challenge; challenge.binding=producer.binding; challenge.owner_generation=1; challenge.consumer_instance="ea-test"; challenge.nonce="nonce-test"; challenge.issued_uptime_msc=1000;
    return AZPublishClockChallenge(producer.home,challenge,error);
 }
-// ROUND18 Item 2 (b) helper (no asserts inside): provision a fresh
-// standalone home and drive one legacy operating pair through it,
-// returning the home, binding and retained row count. The local
-// producer (and with it its journal session, which denies deletion
-// while held) is destroyed on return, so the caller may delete
-// journal.bin to obtain a journal-absent standalone home for the
-// restart test. The legacy pair's proof stream stays in the home
-// under this binding/policy/map, so the restart restore replays
-// the exact retained records.
+// ROUND20 Item 2 (D3) services-local scripted fakes (no asserts
+// inside): a scripted observation source and a windowed transport
+// mirroring the integration fakes, so the restart helper can drive
+// a per-request pair with request windows enclosed by the
+// bracketing quotes. The shared services fake transport cannot
+// script windows (it hardcodes start 0 / end 1), which is one of
+// the reasons the legacy stream below could never replay.
+class CAZR18PairSource : public IAZClockObservationSource
+{
+public:
+   string fake_symbol;
+   long q_server[2048]; long q_uptime[2048]; int q_count; int q_index; long last_uptime;
+   CAZR18PairSource() { fake_symbol="NAS100"; q_count=0; q_index=0; last_uptime=0; }
+   void AddQuote(const long server,const long uptime) { q_server[q_count]=server; q_uptime[q_count]=uptime; q_count++; }
+   virtual bool Quote(const AZBinding &binding,AZClockQuoteProof &quote,AZError &error) override
+   {
+      AZClockQuoteProof out; quote=out;
+      if(binding.symbol!=fake_symbol) return AZFail(error,"operating_source_binding","fake source symbol mismatch");
+      int i=q_index<q_count ? q_index : q_count-1; if(q_count==0) return AZFail(error,"operating_source_tick","fake source quote queue empty");
+      if(q_index<q_count) q_index++;
+      out.symbol=binding.symbol; out.server_msc=q_server[i]; out.observed_uptime_msc=q_uptime[i]; out.active_lease_record=0; out.bid=999; out.ask=1000;
+      last_uptime=q_uptime[i]; quote=out; return true;
+   }
+   virtual long UptimeMsc() override { return last_uptime; }
+   virtual bool ProcessMarker(AZClockProcessMarker &marker,AZError &error) override
+   {
+      return AZFail(error,"operating_source_marker","pair source carries no process marker");
+   }
+};
+class CAZR18PairTransport : public IAZHttp
+{
+public:
+   int r_status[64]; string r_headers[64]; string r_body[64]; long r_start[64]; long r_end[64]; int r_count; int r_index; int requests;
+   CAZR18PairTransport() { r_count=0; r_index=0; requests=0; }
+   void AddReply(const int status,const string headers,const string body,const long start,const long end)
+   {
+      r_status[r_count]=status; r_headers[r_count]=headers; r_body[r_count]=body; r_start[r_count]=start; r_end[r_count]=end; r_count++;
+   }
+   virtual bool Request(const string method,const string endpoint,const uchar &body[],const int timeout_ms,AZHttpReply &reply,AZError &error) override
+   {
+      requests++;
+      AZHttpReply empty; reply=empty;
+      int i=r_index<r_count ? r_index : r_count-1; if(r_count==0) return AZFail(error,"service_http_failure","fake transport reply queue empty");
+      if(r_index<r_count) r_index++;
+      reply.start_msc=r_start[i]; reply.end_msc=r_end[i]; reply.status=r_status[i]; reply.headers=r_headers[i]; reply.body=r_body[i];
+      uchar bytes[]; int n=StringToCharArray(r_body[i],bytes,0,WHOLE_ARRAY,CP_UTF8)-1; if(n<0) n=0; ArrayResize(reply.raw_body,n);
+      for(int k=0;k<n;k++) reply.raw_body[k]=(uchar)bytes[k];
+      return true;
+   }
+};
+// ROUND20 Item 2 (D3) helper (no asserts inside): provision a fresh
+// standalone home and drive one PER-REQUEST operating pair through
+// it (CAZClockProducer pair + seed + step, 3 batches), returning
+// the home, binding and retained row count. The local producer (and
+// with it its journal session, which denies deletion while held)
+// is destroyed on return, so the caller may delete journal.bin to
+// obtain a journal-absent standalone home for the restart test.
+// The legacy Loop pair is NOT used here: its single-batch stream
+// carries legacy-minted lease proof (Step-epoch sample digests, a
+// 2-value quote digest, MathMin observed UTC) that the current
+// per-request cursor refuses at the http fold (the shared fake
+// transport's hardcoded 0/1 request windows can never be bracketed
+// by real-uptime quotes) and at the lease fold (digest and anchor
+// mismatch by construction) -- so a legacy home can never restore
+// under the current gates, and the gates are NOT loosened for it.
+// The per-request stream is exactly what the cursor accepts, so the
+// restart restore replays the exact retained records. Policy and
+// map are decoded back from the provision files (never rebuilt by
+// hand), so the restart loop's policy reload sees the provision
+// policy byte-for-byte and the lineage id matches.
 bool AZRound18RestartHome(string &home,AZBinding &binding,long &rows,AZError &error)
 {
    CAZServiceProducer producer2;
    if(!AZOperatingLoopProvision(producer2,"9819",error)) return false;
-   CAZRuntimeTransport fake2; CAZServiceLoop loop2;
-   if(!loop2.Configure(AZ_DELIVERY_DISABLED,GetPointer(fake2),GetPointer(fake2),GetPointer(fake2),NULL,NULL,NULL,producer2.home,producer2.binding,error)) return false;
-   AZServiceSnapshot snap2; const long t0=1767672000;
-   fake2.scripted_status=200; fake2.scripted_body="{}"; fake2.scripted_error=""; fake2.scripted_headers="Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n";
-   loop2.SetBoundQuote(AZOperatingLoopQuote(producer2.binding,t0));
-   if(!loop2.Step((datetime)t0,snap2,error)) return false;
-   fake2.scripted_headers="Date: Tue, 06 Jan 2026 01:00:01 GMT\r\n";
-   loop2.SetBoundQuote(AZOperatingLoopQuote(producer2.binding,t0+1));
-   if(!loop2.Step((datetime)(t0+1),snap2,error)) return false;
-   if(!loop2.OperatingLeaseValid() || ArraySize(snap2.coverage.rows)!=1) return false;
-   home=producer2.home; binding=producer2.binding; rows=ArraySize(snap2.coverage.rows);
+   uchar map_payload[]; AZClockMap clockmap; string map_digest="";
+   if(!AZReadCommittedBinary(producer2.home+"clockmap.bin","az03-clockmap-v1",map_payload,error)) return false;
+   CAZBinaryIO mio; mio.Decode(map_payload);
+   if(!AZStateCodeAZClockMap(mio,clockmap) || !mio.End() || !AZClockMapDigest(clockmap,map_digest,error)) return false;
+   uchar pol_payload[]; AZClockLeasePolicy policy;
+   if(!AZReadCommittedBinary(producer2.home+"clock-policy.bin","az03-clock-policy-v1",pol_payload,error)) return false;
+   CAZBinaryIO pio; pio.Decode(pol_payload);
+   if(!AZOperatingCodeAZClockLeasePolicy(pio,policy) || !pio.End()) return false;
+   AZClockChallenge challenge;
+   if(!AZReadClockChallenge(producer2.home,challenge,error)) return false;
+   CAZFileProofStore store; CAZClockProofWriter writer;
+   if(!store.Configure(producer2.home,error) || !writer.Configure(store,producer2.home,producer2.binding,error)) return false;
+   AZClockLineage lineages[];
+   if(!writer.Begin(lineages,error)) return false;
+   CAZR18PairSource source; CAZR18PairTransport cloudflare,google;
+   source.AddQuote(1767671995900,9950); source.AddQuote(1767671996100,10150);
+   source.AddQuote(1767671996900,10950); source.AddQuote(1767671998450,12500);
+   source.AddQuote(1767671999000,13500); source.AddQuote(1767672000000,14500);
+   cloudflare.AddReply(200,"Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n","trace-body",10000,10100);
+   google.AddReply(204,"Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n","",11000,11100);
+   CAZClockProducer producer;
+   if(!producer.Configure(producer2.binding,policy,clockmap,"svc-r18",challenge,writer,GetPointer(source),GetPointer(cloudflare),GetPointer(google),error)) return false;
+   int stage=0; bool pair1=producer.PairStep(false,stage,error); int stage1=stage;
+   bool pair2=pair1 && producer.PairStep(false,stage,error);
+   if(!pair1 || stage1!=0 || !pair2 || stage!=1) return false;
+   AZClockLease lease; bool have_lease=producer.Lease(lease);
+   if(!have_lease || lease.observed_utc!=1767661198 || lease.observed_server!=1767671998 || lease.pair_uptime_msc!=12500 || lease.consumer_instance!=challenge.consumer_instance || lease.challenge_nonce!=challenge.nonce) return false;
+   bool stepped=false; bool seed_ok=producer.PollFromSource(stepped,error); bool seed_stepped=stepped;
+   bool step_ok=seed_ok && producer.PollFromSource(stepped,error);
+   if(!seed_ok || seed_stepped || !step_ok || !stepped) return false;
+   AZClockCoverage coverage; bool cov_ok=producer.Coverage(coverage,error);
+   AZClockProofHead head; bool head_ok=cov_ok && producer.Head(head);
+   if(!head_ok || ArraySize(coverage.rows)!=1 || head.last_sequence!=10) return false;
+   home=producer2.home; binding=producer2.binding; rows=ArraySize(coverage.rows);
+   return true;
+}
+// ROUND20 Item 2 FIX (I2) helper (no asserts inside): provision a
+// fresh home and drive ONE legacy Loop pair through it -- the
+// production TryOperatingAcquire minting path (Loop Step sample
+// flow, single 6-record batch: quote, http, http, lease, quote,
+// step), returning the home, binding and retained row count. The
+// minting loop and its producer (and with it its journal session,
+// which denies deletion while held) are destroyed on return, so
+// the caller may delete journal.bin and obtain a journal-absent
+// standalone home for the restart test. The legacy stream is
+// expected NOT to restore under the current per-request cursor
+// (see the restart assert below); the gates are NOT loosened.
+// Magic 9836 is unused elsewhere in these cases, so this home
+// cannot collide with the 9817/9818/9819/9821 homes.
+bool AZRound20LegacyRestartHome(string &home,AZBinding &binding,long &rows,AZError &error)
+{
+   CAZServiceProducer producer;
+   if(!AZOperatingLoopProvision(producer,"9836",error)) return false;
+   CAZRuntimeTransport fake; CAZServiceLoop loop;
+   if(!loop.Configure(AZ_DELIVERY_DISABLED,GetPointer(fake),GetPointer(fake),GetPointer(fake),NULL,NULL,NULL,producer.home,producer.binding,error)) return false;
+   const long t0=1767672000, utc0=1767661200;
+   AZServiceSnapshot snap; int requests;
+   fake.scripted_status=200; fake.scripted_body="{}"; fake.scripted_error=""; fake.scripted_headers="Date: Tue, 06 Jan 2026 01:00:00 GMT\r\n";
+   loop.SetBoundQuote(AZOperatingLoopQuote(producer.binding,t0)); requests=fake.requests;
+   if(!loop.Step((datetime)t0,snap,error) || fake.requests!=requests+1 || loop.LastAction()!="clock" || StringLen(snap.service_instance)!=0) return false;
+   fake.scripted_headers="Date: Tue, 06 Jan 2026 01:00:01 GMT\r\n";
+   loop.SetBoundQuote(AZOperatingLoopQuote(producer.binding,t0+1)); requests=fake.requests;
+   if(!loop.Step((datetime)(t0+1),snap,error) || fake.requests!=requests+1 || loop.LastAction()!="clock" || snap.service_instance!=loop.ServiceInstance() || snap.lease.id!="az03-clock-lease-"+IntegerToString(utc0)+"-policy-1" || ArraySize(snap.coverage.rows)!=1 || snap.proof_head.last_sequence!=6 || !loop.OperatingLeaseValid()) return false;
+   home=producer.home; binding=producer.binding; rows=ArraySize(snap.coverage.rows);
    return true;
 }
 // Task 2 FIX native Loop operating Step cases (UNCOMPILED on Linux;
@@ -245,6 +432,35 @@ void AZOperatingLoopCases()
    AZClockCoverage r18_cov; AZError r18_cov_error; bool r18_cov_ok=r18_loop.ProducerCoverage(r18_cov,r18_cov_error);
    AZAssert(r18_step && r18_loop.ProducerConfigured() && !r18_loop.ProducerHasLease() && r18_loop.ProducerGap() && !r18_loop.OperatingPolicyJournalVerified(),"round18_restart_producer_restored_without_lease");
    AZAssert(r18_cov_ok && ArraySize(r18_cov.rows)==r18_retained_rows,"round18_restart_producer_coverage_preserved");
+   // ============ ROUND20 Item 2 FIX (I2): legacy minting-path restart ============
+   // The D3 restart asserts above prove restore for the per-request
+   // CAZClockProducer path only. Production Loop Step mints pairs
+   // via TryOperatingAcquire (Services/Loop.mqh:1514), and that
+   // legacy single-batch stream must NOT be reported as restoring:
+   // its http proofs carry the shared fake transport's hardcoded
+   // 0/1 request windows, which no real-uptime bracketing quote can
+   // enclose, so the writer Begin fold refuses with
+   // operating_http_proof and ConfigureProducer leaves the producer
+   // unconfigured. This block pins that fail-closed outcome on the
+   // legacy-minted home (journal deleted first, as in the r18
+   // block, so the journal-tip branch cannot mask the replay
+   // refusal). Step itself still returns true (it only records
+   // m_last_error on a failed producer step); the refusal is in
+   // ProducerConfigured()==false and the coverage failure, not in
+   // the Step boolean. NOT RUN on Linux; WINDOWS-PENDING.
+   // Straight-line asserts only.
+   string r20leg_home=""; AZBinding r20leg_binding; long r20leg_rows=0;
+   AZAssert(AZRound20LegacyRestartHome(r20leg_home,r20leg_binding,r20leg_rows,error) && r20leg_rows==1,"round20_legacy_restart_home_provisioned");
+   bool r20leg_jdel=FileDelete(r20leg_home+"journal.bin",FILE_COMMON);
+   AZAssert(r20leg_jdel && !FileIsExist(r20leg_home+"journal.bin",FILE_COMMON),"round20_legacy_restart_journal_absent_home");
+   CAZRuntimeFakeObservationSource r20leg_source;
+   CAZServiceLoop r20leg_loop;
+   AZAssert(r20leg_loop.Configure(AZ_DELIVERY_DISABLED,GetPointer(fake),GetPointer(fake),GetPointer(fake),NULL,NULL,NULL,r20leg_home,r20leg_binding,GetPointer(r20leg_source),error),"round20_legacy_restart_loop_configured");
+   AZServiceSnapshot r20leg_snap;
+   r20leg_loop.SetBoundQuote(AZOperatingLoopQuote(r20leg_binding,t0));
+   bool r20leg_step=r20leg_loop.Step((datetime)t0,r20leg_snap,error);
+   AZClockCoverage r20leg_cov; AZError r20leg_cov_error; bool r20leg_cov_ok=r20leg_loop.ProducerCoverage(r20leg_cov,r20leg_cov_error);
+   AZAssert(r20leg_step && !r20leg_loop.ProducerConfigured() && r20leg_loop.LastError()=="operating_http_proof" && !r20leg_cov_ok,"round20_legacy_restart_producer_not_restored");
    // ============ ROUND18 Item 3 (d): services short-root fixture ============
    // The services fixture now runs under the 40-character short
    // root (CAZServiceProducer): the migrated Loop home must be
@@ -299,6 +515,127 @@ void AZOperatingLoopCases()
    AZAssert(loop2.Step((datetime)t0,snap,error) && loop2.LastAction()=="clock","operating_loop_failure_first_sample");
    fake.scripted_headers="Date: Tue, 06 Jan 2026 01:00:01 GMT\r\n";
    AZAssert(loop2.Step((datetime)(t0+1),snap,error) && loop2.LastAction()=="clock" && snap.clock_status=="ready" && StringLen(snap.service_instance)==0 && !loop2.OperatingLeaseValid(),"operating_loop_no_quote_no_frame");
+   // ==================== ROUND20 Item 1 ====================
+   // Producer candidate mode end to end: the Loop acquires a
+   // candidate request, stages a real candidate pair (live
+   // uptimes, fixed Section C servers) and publishes the
+   // candidate result — NOT a ready frame — which then passes
+   // full ValidateCandidate. NOT RUN on this machine (no
+   // MT5/MetaEditor): these asserts are literal counts for the
+   // Windows lane and must not be reported as passed here.
+   // Timing assumption (same class as the Timer block): the
+   // five Steps run promptly, so the pair is fresh at validation
+   // (3000 ms); a >3000 ms stall between pair and Confirm
+   // refuses as stale by design, not as a fixture failure.
+   string r20_home=""; AZBinding r20_binding; AZClockMap r20_map; AZClockLeasePolicy r20_policy; AZClockChallenge r20_challenge;
+   AZAssert(AZR20CandidateHome(r20_home,r20_binding,r20_map,r20_policy,r20_challenge,error),"round20_candidate_home_provisioned");
+   // Validation runtime challenge: the candidate request must
+   // carry the runtime's own challenge (consumer/nonce), so the
+   // challenge FILE is rewritten with it before the Loop runs.
+   CAZClockRuntime r20_rt; r20_rt.SetUptimeForTest((long)GetTickCount64());
+   AZClockChallenge r20_rt_ch; r20_rt.Init(r20_binding,1,error); r20_rt.Challenge(r20_rt_ch);
+   bool r20_ch_ok=AZPublishClockChallenge(r20_home,r20_rt_ch,error);
+   AZClockCandidateRequest r20_req; r20_req.binding=r20_binding; r20_req.request_id="req-cand-1"; r20_req.action="clock_lease_policy"; r20_req.challenge=r20_rt_ch;
+   r20_req.staged_journal_sequence=0; r20_req.staged_owner_generation=1; r20_req.expires_uptime_msc=(long)GetTickCount64()+60000; r20_req.staged_state_digest=AZOperatingRuntimeHex("d");
+   r20_req.historical=r20_map; r20_req.policy=r20_policy;
+   string r20_digest=""; bool r20_pub=r20_ch_ok && AZPublishCandidateRequest(r20_home,r20_req,r20_digest,error);
+   AZAssert(r20_pub && AZOperatingIsHex64(r20_digest) && FileIsExist(r20_home+"clock-candidate-request.bin",FILE_COMMON),"round20_candidate_request_published");
+   CAZR20CandSource r20_source; r20_source.AddQuote(1767671995900); r20_source.AddQuote(1767671996100); r20_source.AddQuote(1767671996900); r20_source.AddQuote(1767671998450);
+   CAZR20CandTransport r20_cloud; r20_cloud.t_status=200; r20_cloud.t_headers="Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n"; r20_cloud.t_body="trace-body";
+   CAZR20CandTransport r20_google; r20_google.t_status=204; r20_google.t_headers="Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n"; r20_google.t_body="";
+   CAZR20CandTransport r20_cal; r20_cal.t_status=500; r20_cal.t_headers=""; r20_cal.t_body="";
+   CAZServiceLoop r20_loop;
+   AZAssert(r20_loop.Configure(AZ_DELIVERY_DISABLED,GetPointer(r20_cloud),GetPointer(r20_google),GetPointer(r20_cal),NULL,NULL,NULL,r20_home,r20_binding,GetPointer(r20_source),error),"round20_candidate_loop_configured");
+   long r20_t0=1767672000;
+   AZServiceSnapshot r20_snap;
+   bool r20_s1=r20_loop.Step((datetime)r20_t0,r20_snap,error);
+   bool r20_s2=r20_loop.Step((datetime)(r20_t0+1),r20_snap,error);
+   bool r20_s3=r20_loop.Step((datetime)(r20_t0+2),r20_snap,error);
+   bool r20_s4=r20_loop.Step((datetime)(r20_t0+3),r20_snap,error);
+   bool r20_s5=r20_loop.Step((datetime)(r20_t0+4),r20_snap,error);
+   AZAssert(r20_s1 && r20_s2 && r20_s3 && r20_s4 && r20_s5 && r20_loop.CandidateRequestAcquired(),"round20_candidate_acquired_via_step");
+   AZAssert(r20_loop.CandidatePublished() && FileIsExist(r20_home+"clock-candidate-result.bin",FILE_COMMON),"round20_candidate_result_published");
+   AZClockCandidateResult r20_result; bool r20_result_ok=AZReadCandidateResultFile(r20_home,r20_result,error);
+   AZClockProcessMarker r20_marker; bool r20_marker_ok=AZReadClockProcessMarker(r20_home,r20_marker,error);
+   string r20_lin_id=""; AZClockLineageId(r20_policy,r20_lin_id,error);
+   AZClockLineage r20_val[]; ArrayResize(r20_val,1);
+   r20_val[0].id=r20_lin_id; r20_val[0].historical_digest=r20_policy.historical_digest; r20_val[0].historical=r20_map; r20_val[0].policy=r20_policy;
+   r20_val[0].coverage.binding=r20_binding; r20_val[0].proof_head=r20_result.frame.proof_head; r20_val[0].transition_digest="";
+   CAZFileProofStore r20_store; bool r20_store_ok=r20_store.Configure(r20_home,error);
+   AZQuote r20_quote; r20_quote.envelope.binding=r20_binding; r20_quote.server_epoch=r20_result.frame.lease.observed_server; r20_quote.bid=999; r20_quote.ask=1000;
+   r20_rt.SetUptimeForTest(r20_result.frame.pair_uptime_msc+1000);
+   CAZClockReplayCursor r20_cursor; long r20_utc=0; AZError r20_val_error;
+   bool r20_valid=r20_result_ok && r20_marker_ok && r20_store_ok && AZValidateClockCandidate(r20_home,r20_store,r20_cursor,r20_val,r20_marker,r20_rt,r20_quote,r20_req,r20_result,r20_utc,r20_val_error);
+   AZAssert(r20_valid && r20_utc==r20_result.frame.lease.observed_utc*1000+1000 && ArraySize(r20_result.frame.coverage.rows)==0,"round20_candidate_result_validates");
+   AZClockCandidateResult r20_ready=r20_result; r20_ready.frame.clock_status="ready"; r20_ready.frame.sequence=7;
+   AZError r20_ready_error; bool r20_ready_ok=r20_loop.PublishClockCandidateResult(r20_ready,r20_ready_error);
+   AZClockCandidateResult r20_still; bool r20_still_ok=AZReadCandidateResultFile(r20_home,r20_still,error);
+   AZAssert(!r20_ready_ok && r20_ready_error.code=="operating_candidate_status" && r20_still_ok && r20_still.frame.clock_status=="candidate","round20_candidate_ready_frame_refused");
+   // Negatives, each on a fresh home, driven through Step so the
+   // config file is loaded exactly as production loads it:
+   // Step 1 acquires and stages the first pair request; the
+   // substitution is then applied; Step 2 must refuse terminally.
+   string r20c_home=""; AZBinding r20c_binding; AZClockMap r20c_map; AZClockLeasePolicy r20c_policy; AZClockChallenge r20c_challenge;
+   bool r20c_home_ok=AZR20CandidateHome(r20c_home,r20c_binding,r20c_map,r20c_policy,r20c_challenge,error);
+   AZClockCandidateRequest r20c_req; r20c_req.binding=r20c_binding; r20c_req.request_id="req-cand-c"; r20c_req.action="clock_lease_policy"; r20c_req.challenge=r20c_challenge;
+   r20c_req.staged_journal_sequence=0; r20c_req.staged_owner_generation=1; r20c_req.expires_uptime_msc=(long)GetTickCount64()+60000; r20c_req.staged_state_digest=AZOperatingRuntimeHex("d");
+   r20c_req.historical=r20c_map; r20c_req.policy=r20c_policy;
+   string r20c_digest=""; bool r20c_pub=r20c_home_ok && AZPublishCandidateRequest(r20c_home,r20c_req,r20c_digest,error);
+   CAZR20CandSource r20c_source; r20c_source.AddQuote(1767671995900); r20c_source.AddQuote(1767671996100); r20c_source.AddQuote(1767671996900); r20c_source.AddQuote(1767671998450);
+   CAZR20CandTransport r20c_cloud; r20c_cloud.t_status=200; r20c_cloud.t_headers="Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n"; r20c_cloud.t_body="trace-body";
+   CAZR20CandTransport r20c_google; r20c_google.t_status=204; r20c_google.t_headers="Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n"; r20c_google.t_body="";
+   CAZR20CandTransport r20c_cal; r20c_cal.t_status=500; r20c_cal.t_headers=""; r20c_cal.t_body="";
+   CAZServiceLoop r20c_loop; bool r20c_conf=r20c_pub && r20c_loop.Configure(AZ_DELIVERY_DISABLED,GetPointer(r20c_cloud),GetPointer(r20c_google),GetPointer(r20c_cal),NULL,NULL,NULL,r20c_home,r20c_binding,GetPointer(r20c_source),error);
+   AZServiceSnapshot r20c_snap; bool r20c_s1=r20c_conf && r20c_loop.Step((datetime)r20_t0,r20c_snap,error);
+   AZClockChallenge r20c_tampered=r20c_challenge; r20c_tampered.nonce="nonce-tampered";
+   bool r20c_tamper=r20c_s1 && AZPublishClockChallenge(r20c_home,r20c_tampered,error);
+   bool r20c_s2=r20c_tamper && r20c_loop.Step((datetime)(r20_t0+1),r20c_snap,error);
+   AZAssert(r20c_home_ok && r20c_pub && r20c_conf && r20c_s1 && r20c_tamper && r20c_loop.LastError()=="operating_candidate_challenge" && r20c_loop.CandidateFailed() && !r20c_loop.CandidatePublished() && !FileIsExist(r20c_home+"clock-candidate-result.bin",FILE_COMMON),"round20_candidate_stale_challenge_refused");
+   string r20m_home=""; AZBinding r20m_binding; AZClockMap r20m_map; AZClockLeasePolicy r20m_policy; AZClockChallenge r20m_challenge;
+   bool r20m_home_ok=AZR20CandidateHome(r20m_home,r20m_binding,r20m_map,r20m_policy,r20m_challenge,error);
+   AZClockCandidateRequest r20m_req; r20m_req.binding=r20m_binding; r20m_req.request_id="req-cand-m"; r20m_req.action="clock_lease_policy"; r20m_req.challenge=r20m_challenge;
+   r20m_req.staged_journal_sequence=0; r20m_req.staged_owner_generation=1; r20m_req.expires_uptime_msc=(long)GetTickCount64()+60000; r20m_req.staged_state_digest=AZOperatingRuntimeHex("d");
+   r20m_req.historical=r20m_map; r20m_req.policy=r20m_policy;
+   string r20m_digest=""; bool r20m_pub=r20m_home_ok && AZPublishCandidateRequest(r20m_home,r20m_req,r20m_digest,error);
+   CAZR20CandSource r20m_source; r20m_source.AddQuote(1767671995900); r20m_source.AddQuote(1767671996100); r20m_source.AddQuote(1767671996900); r20m_source.AddQuote(1767671998450);
+   CAZR20CandTransport r20m_cloud; r20m_cloud.t_status=200; r20m_cloud.t_headers="Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n"; r20m_cloud.t_body="trace-body";
+   CAZR20CandTransport r20m_google; r20m_google.t_status=204; r20m_google.t_headers="Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n"; r20m_google.t_body="";
+   CAZR20CandTransport r20m_cal; r20m_cal.t_status=500; r20m_cal.t_headers=""; r20m_cal.t_body="";
+   CAZServiceLoop r20m_loop; bool r20m_conf=r20m_pub && r20m_loop.Configure(AZ_DELIVERY_DISABLED,GetPointer(r20m_cloud),GetPointer(r20m_google),GetPointer(r20m_cal),NULL,NULL,NULL,r20m_home,r20m_binding,GetPointer(r20m_source),error);
+   AZServiceSnapshot r20m_snap; bool r20m_s1=r20m_conf && r20m_loop.Step((datetime)r20_t0,r20m_snap,error);
+   AZClockProcessMarker r20m_foreign; r20m_foreign.binding=r20m_binding; r20m_foreign.service_instance="svc-foreign"; r20m_foreign.started_uptime_msc=0;
+   bool r20m_swap=r20m_s1 && AZPublishClockProcessMarker(r20m_home,r20m_foreign,error);
+   bool r20m_s2=r20m_swap && r20m_loop.Step((datetime)(r20_t0+1),r20m_snap,error);
+   AZAssert(r20m_home_ok && r20m_pub && r20m_conf && r20m_s1 && r20m_swap && r20m_loop.LastError()=="operating_runtime_marker" && r20m_loop.CandidateFailed() && !r20m_loop.CandidatePublished() && !FileIsExist(r20m_home+"clock-candidate-result.bin",FILE_COMMON),"round20_candidate_wrong_marker_refused");
+   string r20d_home=""; AZBinding r20d_binding; AZClockMap r20d_map; AZClockLeasePolicy r20d_policy; AZClockChallenge r20d_challenge;
+   bool r20d_home_ok=AZR20CandidateHome(r20d_home,r20d_binding,r20d_map,r20d_policy,r20d_challenge,error);
+   AZClockCandidateRequest r20d_req; r20d_req.binding=r20d_binding; r20d_req.request_id="req-cand-d"; r20d_req.action="clock_lease_policy"; r20d_req.challenge=r20d_challenge;
+   r20d_req.staged_journal_sequence=0; r20d_req.staged_owner_generation=1; r20d_req.expires_uptime_msc=(long)GetTickCount64()+60000; r20d_req.staged_state_digest=AZOperatingRuntimeHex("d");
+   r20d_req.historical=r20d_map; r20d_req.policy=r20d_policy;
+   string r20d_digest=""; bool r20d_pub=r20d_home_ok && AZPublishCandidateRequest(r20d_home,r20d_req,r20d_digest,error);
+   CAZR20CandSource r20d_source; r20d_source.AddQuote(1767671995900); r20d_source.AddQuote(1767671996100); r20d_source.AddQuote(1767671996900); r20d_source.AddQuote(1767671998450);
+   CAZR20CandTransport r20d_cloud; r20d_cloud.t_status=200; r20d_cloud.t_headers="Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n"; r20d_cloud.t_body="trace-body";
+   CAZR20CandTransport r20d_google; r20d_google.t_status=204; r20d_google.t_headers="Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n"; r20d_google.t_body="";
+   CAZR20CandTransport r20d_cal; r20d_cal.t_status=500; r20d_cal.t_headers=""; r20d_cal.t_body="";
+   CAZServiceLoop r20d_loop; bool r20d_conf=r20d_pub && r20d_loop.Configure(AZ_DELIVERY_DISABLED,GetPointer(r20d_cloud),GetPointer(r20d_google),GetPointer(r20d_cal),NULL,NULL,NULL,r20d_home,r20d_binding,GetPointer(r20d_source),error);
+   AZServiceSnapshot r20d_snap; bool r20d_s1=r20d_conf && r20d_loop.Step((datetime)r20_t0,r20d_snap,error);
+   AZClockCandidateRequest r20d_sub=r20d_req; r20d_sub.request_id="req-cand-sub";
+   string r20d_sub_digest=""; bool r20d_sub_pub=r20d_s1 && AZPublishCandidateRequest(r20d_home,r20d_sub,r20d_sub_digest,error);
+   bool r20d_s2=r20d_sub_pub && r20d_loop.Step((datetime)(r20_t0+1),r20d_snap,error);
+   AZAssert(r20d_home_ok && r20d_pub && r20d_conf && r20d_s1 && r20d_sub_pub && r20d_loop.LastError()=="operating_candidate_digest" && r20d_loop.CandidateFailed() && !r20d_loop.CandidatePublished() && !FileIsExist(r20d_home+"clock-candidate-result.bin",FILE_COMMON),"round20_candidate_substituted_digest_refused");
+   string r20e_home=""; AZBinding r20e_binding; AZClockMap r20e_map; AZClockLeasePolicy r20e_policy; AZClockChallenge r20e_challenge;
+   bool r20e_home_ok=AZR20CandidateHome(r20e_home,r20e_binding,r20e_map,r20e_policy,r20e_challenge,error);
+   AZClockCandidateRequest r20e_req; r20e_req.binding=r20e_binding; r20e_req.request_id="req-cand-e"; r20e_req.action="clock_lease_policy"; r20e_req.challenge=r20e_challenge;
+   r20e_req.staged_journal_sequence=0; r20e_req.staged_owner_generation=1; r20e_req.expires_uptime_msc=(long)GetTickCount64()-1; r20e_req.staged_state_digest=AZOperatingRuntimeHex("d");
+   r20e_req.historical=r20e_map; r20e_req.policy=r20e_policy;
+   string r20e_digest=""; bool r20e_pub=r20e_home_ok && AZPublishCandidateRequest(r20e_home,r20e_req,r20e_digest,error);
+   CAZR20CandSource r20e_source; r20e_source.AddQuote(1767671995900); r20e_source.AddQuote(1767671996100); r20e_source.AddQuote(1767671996900); r20e_source.AddQuote(1767671998450);
+   CAZR20CandTransport r20e_cloud; r20e_cloud.t_status=200; r20e_cloud.t_headers="Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n"; r20e_cloud.t_body="trace-body";
+   CAZR20CandTransport r20e_google; r20e_google.t_status=204; r20e_google.t_headers="Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n"; r20e_google.t_body="";
+   CAZR20CandTransport r20e_cal; r20e_cal.t_status=500; r20e_cal.t_headers=""; r20e_cal.t_body="";
+   CAZServiceLoop r20e_loop; bool r20e_conf=r20e_pub && r20e_loop.Configure(AZ_DELIVERY_DISABLED,GetPointer(r20e_cloud),GetPointer(r20e_google),GetPointer(r20e_cal),NULL,NULL,NULL,r20e_home,r20e_binding,GetPointer(r20e_source),error);
+   AZServiceSnapshot r20e_snap; bool r20e_s1=r20e_conf && r20e_loop.Step((datetime)r20_t0,r20e_snap,error);
+   AZAssert(r20e_home_ok && r20e_pub && r20e_conf && r20e_s1 && !r20e_loop.CandidateRequestAcquired() && r20e_loop.LastError()=="operating_candidate_stale" && !FileIsExist(r20e_home+"clock-candidate-result.bin",FILE_COMMON),"round20_candidate_expired_refused");
 }
 string AZServiceRuntimeCases()
 {

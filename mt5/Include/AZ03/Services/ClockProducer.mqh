@@ -178,6 +178,14 @@ public:
    long ProducedUptime() { return m_produced_uptime; }
    long PairUptime() { return m_pair_uptime; }
    bool PairInProgress() { return m_pair_count>0; }
+   // ROUND20 Item 1: discard an uncommitted staged pair (first
+   // request stored, second not yet run). Used ONLY by the Loop
+   // candidate mode when the request expires mid-pair: the staged
+   // requests and raw bodies are overwritten on the next pair,
+   // and no committed view, lease, writer head or coverage is
+   // touched. The operating path never calls this (a failed
+   // operating pair uses FailPair, which arms the 60 s retry).
+   bool AbortPair() { m_pair_count=0; m_pair_renewal=false; m_next_retry_uptime=0; return true; }
    long NextRetryUptime() { return m_next_retry_uptime; }
    bool PairDue(const long uptime) { return !m_has_lease || m_gap || uptime>=m_pair_uptime+300000; }
    bool Coverage(AZClockCoverage &coverage,AZError &error)

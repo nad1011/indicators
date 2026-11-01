@@ -1112,6 +1112,45 @@ def test_fix_first_recovery_lineage_count_matches_native():
     assert len(candidate2["checkpoint"]["lineages"]) == 2
 
 
+def test_round20_item3_recovery_installed_lineage_not_duplicated():
+    """ROUND20 Item 3 mirror: a checkpoint whose policy lineage was
+    installed at authorization (empty head/coverage at install time)
+    and whose head later advanced by Timer adoption (sequence 1) must
+    stage exactly [installed, new] on recovery -- the installed lineage
+    is already the checkpoint policy's lineage by policy digest, so no
+    duplicate old lineage is appended even though its head differs."""
+    import copy
+
+    from az03_native.service_contracts import (
+        MemoryProofStore,
+        clock_map_digest,
+        policy_digest,
+        recovery_stage,
+    )
+    hist = _oc_map([_oc_row(1699996400), _oc_row(1700000000)])
+    new_hist = _oc_map([_oc_row(1699996400), _oc_row(1700000000), _oc_row(1700003600)])
+    original, proposal = _fix_original(hist, new_hist, checkpoint_policy_gen=1,
+                                       coverage_rows=[], proof_last=1)
+    old_policy = original["checkpoint"]["policy"]
+    installed = {"id": f"lineage-1-{policy_digest(old_policy)}",
+                 "historical_digest": clock_map_digest(hist),
+                 "historical": copy.deepcopy(hist),
+                 "policy": copy.deepcopy(old_policy),
+                 "coverage": copy.deepcopy(original["checkpoint"]["coverage"]),
+                 "proof_head": {"binding": dict(_OC_BINDING), "first_sequence": 0,
+                                "last_sequence": 0, "last_digest": "",
+                                "last_batch_name": "", "last_batch_sha256": "",
+                                "retained_record_count": 0, "retained_byte_count": 0},
+                 "transition_digest": ""}
+    original["checkpoint"]["lineages"] = [installed]
+    candidate = recovery_stage(original, proposal, MemoryProofStore(), runtime=None)
+    lineages = candidate["checkpoint"]["lineages"]
+    assert len(lineages) == 2
+    assert lineages[0]["id"] == installed["id"]
+    assert lineages[1]["policy"]["generation"] == 2
+    assert lineages[0]["id"] != lineages[1]["id"]
+
+
 def test_fix_consumed_region_entered_outside_view_refuses():
     from az03_native.service_contracts import MemoryProofStore, recovery_stage
     hist = _oc_map([_oc_row(1699996400), _oc_row(1700000000)])

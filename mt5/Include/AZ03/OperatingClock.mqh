@@ -1859,7 +1859,16 @@ public:
    {
       // Idempotent repeated head.
       if(m_has_verified && HeadEqual(head,m_verified_head)) { m_status=AZ_CLOCK_REPLAY_READY; error.code=""; error.message=""; return m_status; }
-      if(!VerifyHeadBasics(head,error)) { SetError(error.code); return m_status; }
+      // ROUND20 Item 2 FIX (I1 diagnostic, bounded and nonsecret):
+      // VerifyHeadBasics is the Advance manifest gate. When it fails
+      // with operating_head_digest, log ONLY the stage tag, the error
+      // code, the head sequence and the walk/batch position (counts,
+      // never payloads, digests, bindings, paths or keys). The
+      // Windows re-run reads this line to distinguish a manifest
+      // failure here from a chain-end failure at the fold-end check
+      // below, which share the same error code. No gate, error code
+      // or return value is changed by this print.
+      if(!VerifyHeadBasics(head,error)) { if(error.code=="operating_head_digest") PrintFormat("AZ03 replay diagnostic stage=advance_manifest code=%s head_seq=%I64d walked_batches=%d pending_batch=%d",error.code,head.last_sequence,ArraySize(m_walk_batch_counts),m_pending_next_batch); SetError(error.code); return m_status; }
       if(head.first_sequence==0 && head.last_sequence==0) return ResetAndVerify(head,store,lineages,error);
       // ROUND16 Section B: a cursor with no verified prefix NEVER
       // takes the full-prefix ResetAndVerify path here. It starts a
@@ -1868,7 +1877,16 @@ public:
       // PENDING blocks capability until READY. ResetAndVerify remains
       // only as an explicit single-shot call for test helpers and the
       // writer's bounded BeginStep loop, never inside Advance.
-      if(!m_has_verified)
+      // ROUND20 Item 2 (D1): BeginScratch resets the walk stack,
+      // pending queue and view state, so it must run ONLY when
+      // starting a fresh scratch replay (no target yet, or a new
+      // target). Calling it on every unverified Advance reset the
+      // walk each call, so a multi-batch scratch replay read only
+      // its last batch forever and never reached READY. A target
+      // change while unverified still restarts via BeginScratch
+      // (the guard's HeadEqual check fails for a new target);
+      // a verified cursor never enters this branch.
+      if(!m_has_verified && (!m_has_target || !HeadEqual(head,m_target_head)))
          BeginScratch(head);
       if(!m_has_target || !HeadEqual(head,m_target_head))
       {
@@ -1941,7 +1959,19 @@ public:
          {
             ArrayResize(m_pending_records,0); ArrayResize(m_pending_batch_starts,0); m_pending_anchored=false;
             if(m_last_digest!=m_target_head.last_digest || m_next_sequence-1!=m_target_head.last_sequence)
-            { SetError("operating_head_digest"); error.code="operating_head_digest"; error.message="replayed chain does not end at the head"; return m_status; }
+            {
+               // ROUND20 Item 2 FIX (I1 diagnostic, bounded and
+               // nonsecret): the Advance fold-end chain-end check.
+               // Log ONLY the stage tag, the error code, the head
+               // sequence and the walk/batch position (counts, never
+               // payloads, digests, bindings, paths or keys). A
+               // Timer block carrying operating_head_digest WITH
+               // this line is a chain-end failure; the same code
+               // with the advance_manifest line instead is a
+               // manifest failure. No gate, error code or return
+               // value is changed by this print.
+               PrintFormat("AZ03 replay diagnostic stage=advance_chain_end code=%s head_seq=%I64d walked_batches=%d pending_batch=%d","operating_head_digest",m_target_head.last_sequence,ArraySize(m_walk_batch_counts),m_pending_next_batch);
+               SetError("operating_head_digest"); error.code="operating_head_digest"; error.message="replayed chain does not end at the head"; return m_status; }
             m_verified_head=m_target_head; m_verified_last_batch_name=m_target_head.last_batch_name; m_verified_last_batch_sha=m_target_head.last_batch_sha256;
             m_has_verified=true; m_status=AZ_CLOCK_REPLAY_READY; error.code=""; error.message=""; return m_status;
          }
@@ -2450,8 +2480,18 @@ bool AZClockRecoveryStageWithCheckpoint(const AZState &original,const AZOperatin
       if(!AZOperatingPolicyDigest(checkpoint.policy,hd,error)) return false;
       // Compare by digest where available; the policy/coverage/head
       // identity check below is deliberately strict on generation.
-      if(last.policy.generation==checkpoint.policy.generation && last.coverage.sequence==checkpoint.coverage.sequence &&
-         last.proof_head.last_sequence==checkpoint.proof_head.last_sequence) already=true;
+      // ROUND20 Item 3 FIX: pd==hd (same policy bytes) also means
+      // already. Since policy authorization now installs the policy
+      // lineage in the checkpoint (Controller Apply), a checkpoint
+      // whose head advanced by Timer adoption still retains that
+      // lineage as its last entry, but its proof_head/coverage no
+      // longer equal the lineage's authorization-time values, so
+      // the strict triple above would wrongly append a duplicate
+      // old lineage. Same policy digest means the same policy, so
+      // no duplicate is needed; a different policy still falls
+      // through to the old-lineage append below.
+      if((last.policy.generation==checkpoint.policy.generation && last.coverage.sequence==checkpoint.coverage.sequence &&
+         last.proof_head.last_sequence==checkpoint.proof_head.last_sequence) || pd==hd) already=true;
    }
    // A first recovery has no prior operating checkpoint: no degenerate
    // lineage-0 is appended; the new lineage becomes the first lineage.

@@ -240,6 +240,24 @@ private:
    // acquisition happened. A result may only be published for an
    // acquired request, and acquisition is fail-closed on absence.
    AZClockCandidateRequest m_candidate_request; string m_candidate_digest; bool m_candidate_acquired;
+   // ROUND20 Item 1: producer candidate mode (Section C L5, initial
+   // ceremony). The candidate producer is a SEPARATE producer/writer
+   // pair from the operating producer: it Configures under the
+   // staged UNCONFIRMED policy (never a confirmed policy), runs a
+   // pair only (PairStep, never Poll, so its coverage stays zero
+   // rows), and its frame is published through the existing gated
+   // PublishClockCandidateResult. m_candidate_published is set
+   // only by a successful result publication; m_candidate_failed
+   // records a terminal linkage failure for the current acquired
+   // request (a fresh acquisition clears it). m_candidate_result
+   // holds a built-but-unpublished frame so a failed publication
+   // retries the SAME frame while it is still fresh (<=3000 ms);
+   // once it ages past freshness the next step re-pairs instead
+   // of republishing a frame Confirm must refuse as stale.
+   CAZClockProducer m_candidate_producer; bool m_candidate_producer_configured;
+   CAZFileProofStore m_candidate_store; CAZClockProofWriter m_candidate_writer;
+   bool m_candidate_published; bool m_candidate_in_progress; bool m_candidate_failed;
+   AZClockCandidateResult m_candidate_result; bool m_candidate_result_ready;
    // ROUND18 Item 2 (c): true when the last ConfigureProducer pass
    // needed the journal-tip repair to verify the export. It is
    // observability only: a repaired export still passed the full
@@ -672,7 +690,7 @@ private:
       return true;
    }
 public:
-   CAZServiceLoop() { m_cloudflare=NULL; m_google=NULL; m_calendar_http=NULL; m_credentials=NULL; m_outbox=NULL; m_telegram=NULL; m_delivery_mode=AZ_DELIVERY_DISABLED; m_home=""; m_map_loaded=false; m_map_digest=""; m_evidence_map_digest=""; m_collecting=false; m_stop=false; m_clock_resolved=false; m_calendar_resolved=false; m_calendar_fetch_status=""; m_next_calendar=0; m_next_clock=0; m_next_config=0; m_sequence=0; m_digest=""; m_calendar_verified_utc=0; m_calendar_server_at_fetch=0; m_last_action="idle"; m_last_error=""; m_last_served=""; m_outbox_status=""; m_bound_quote_set=false; m_operating_policy_loaded=false; m_operating_policy_journal_verified=false; m_operating_policy_repaired=false; m_candidate_acquired=false; m_candidate_digest=""; m_operating_lease_valid=false; m_operating_lease_sequence=0; m_operating_next_sequence=1; m_operating_last_digest=""; m_operating_prev_batch_name=""; m_operating_prev_batch_sha=""; m_operating_pair_uptime=0; m_operating_produced_uptime=0; m_pair_before_set=false; m_pair_before_uptime=0; m_observation_source=NULL; m_producer_configured=false; }
+   CAZServiceLoop() { m_cloudflare=NULL; m_google=NULL; m_calendar_http=NULL; m_credentials=NULL; m_outbox=NULL; m_telegram=NULL; m_delivery_mode=AZ_DELIVERY_DISABLED; m_home=""; m_map_loaded=false; m_map_digest=""; m_evidence_map_digest=""; m_collecting=false; m_stop=false; m_clock_resolved=false; m_calendar_resolved=false; m_calendar_fetch_status=""; m_next_calendar=0; m_next_clock=0; m_next_config=0; m_sequence=0; m_digest=""; m_calendar_verified_utc=0; m_calendar_server_at_fetch=0; m_last_action="idle"; m_last_error=""; m_last_served=""; m_outbox_status=""; m_bound_quote_set=false; m_operating_policy_loaded=false; m_operating_policy_journal_verified=false; m_operating_policy_repaired=false; m_candidate_acquired=false; m_candidate_digest=""; m_candidate_producer_configured=false; m_candidate_published=false; m_candidate_in_progress=false; m_candidate_failed=false; m_candidate_result_ready=false; m_operating_lease_valid=false; m_operating_lease_sequence=0; m_operating_next_sequence=1; m_operating_last_digest=""; m_operating_prev_batch_name=""; m_operating_prev_batch_sha=""; m_operating_pair_uptime=0; m_operating_produced_uptime=0; m_pair_before_set=false; m_pair_before_uptime=0; m_observation_source=NULL; m_producer_configured=false; }
    bool Configure(const AZDeliveryMode delivery_mode,IAZHttp *cloudflare,IAZHttp *google,IAZHttp *calendar_http,CAZCredentials *credentials,CAZOutbox *outbox,CAZTelegram *telegram,const string home,const AZBinding &binding,AZError &error)
    {
       // ROUND18 Item 3 (d): the root is reconstructed from the
@@ -942,22 +960,28 @@ public:
       if((long)GetTickCount64()>acquired.expires_uptime_msc)
          return AZFail(error,"operating_candidate_stale","acquired candidate request expired before service acquisition");
       m_candidate_request=acquired; m_candidate_digest=acquired_digest; m_candidate_acquired=true;
+      // ROUND20 Item 1: a fresh acquisition supersedes any earlier
+      // candidate attempt in this process: a failed or published
+      // attempt never blocks a newly published request, and the
+      // candidate producer must be reconfigured for the new
+      // request (its frozen policy/challenge are per-request).
+      m_candidate_published=false; m_candidate_failed=false; m_candidate_producer_configured=false;
+      m_candidate_in_progress=false; m_candidate_result_ready=false;
       request=acquired; digest=acquired_digest; return true;
    }
    bool CandidateRequestAcquired() { return m_candidate_acquired; }
-   // ROUND18 Item 2 (a): production candidate-result publication
-   // for the service. Publishes clock-candidate-result.bin for an
-   // ALREADY ACQUIRED request only: the result must name the
-   // acquired request id and digest, share its binding, and pass
-   // candidate-result shape validation (candidate status,
-   // evidence-local sequence 1, zero coverage). This method does
-   // NOT mint a result from a ready frame — a ready frame fails
-   // shape validation here — and it never fabricates result files
-   // externally: the candidate frame itself still comes from the
-   // producer candidate mode, which remains OPEN (service-side
-   // limitation L5). Until that mode exists, this publication path
-   // is wired and gated but cannot be fed a valid candidate frame
-   // from ordinary ready production, by design.
+   // ROUND18 Item 2 (a), completed by ROUND20 Item 1: production
+   // candidate-result publication for the service. Publishes
+   // clock-candidate-result.bin for an ALREADY ACQUIRED request
+   // only: the result must name the acquired request id and
+   // digest, share its binding, and pass candidate-result shape
+   // validation (candidate status, evidence-local sequence 1,
+   // zero coverage). This method does NOT mint a result from a
+   // ready frame — a ready frame fails shape validation here —
+   // and it never fabricates result files externally: its only
+   // legitimate caller for a fresh frame is CandidateProducerStep
+   // via BuildCandidateResult, which builds the frame from a real
+   // candidate-producer pair (never from a ready snapshot).
    bool PublishClockCandidateResult(const AZClockCandidateResult &result,AZError &error)
    {
       if(!m_candidate_acquired)
@@ -967,6 +991,238 @@ public:
       if(!AZProvisioningCandidateResultValid(result,error)) return false;
       uchar payload[]; if(!AZProvisioningEncodeCandidateResult(result,payload,error)) return false;
       return AZPublishCommittedFile(m_home+"clock-candidate-result.bin",AZ03_CLOCK_CANDIDATE_RESULT_WRAPPER,payload,error);
+   }
+   bool CandidatePublished() { return m_candidate_published; }
+   bool CandidateFailed() { return m_candidate_failed; }
+   bool CandidateInProgress() { return m_candidate_in_progress; }
+   // ROUND20 Item 1: fresh linkage re-verification for the acquired
+   // candidate, run at configure time AND before every pair step
+   // and before publication. Nothing is trusted from acquisition
+   // time: the request file is re-read (artifact byte-identity
+   // included, via AZReadCandidateRequestFile) and its digest
+   // must still equal the acquired digest, so a substituted file
+   // refuses with operating_candidate_digest; the current
+   // challenge file must still equal the request challenge, so a
+   // replaced challenge refuses with
+   // operating_candidate_challenge; the process marker file must
+   // still name this service instance, so a foreign marker
+   // refuses with operating_runtime_marker; expiry is checked
+   // against live uptime, so an expired request refuses with
+   // operating_candidate_stale; the staged policy must still be
+   // unconfirmed, bound, configured (loaded config identity) and
+   // bound to the provisioned clock map (loaded map digest), so a
+   // config or history substitution refuses. Any failure here is
+   // terminal for this acquired request: the caller clears the
+   // acquisition so the next config pass (or a re-Review) can
+   // acquire afresh, and no pair or publication follows.
+   bool VerifyCandidateLinkage(AZClockCandidateRequest &request,string &digest,AZClockChallenge &challenge,AZClockProcessMarker &marker,AZError &error)
+   {
+      if(!m_candidate_acquired)
+         return AZFail(error,"operating_candidate_absent","candidate linkage requires an acquired candidate request");
+      if(!AZReadCandidateRequestFile(m_home,request,digest,error)) return false;
+      if(digest!=m_candidate_digest)
+         return AZFail(error,"operating_candidate_digest","candidate request on disk is not the acquired request");
+      if(request.request_id!=m_candidate_request.request_id)
+         return AZFail(error,"operating_candidate_request","candidate request id differs from the acquired request");
+      if(!AZProvisioningCandidateRequestValid(request,error)) return false;
+      if(!AZBindingSame(request.binding,m_binding))
+         return AZFail(error,"operating_candidate_binding","candidate request binding mismatch");
+      if(request.action!="clock_lease_policy" && request.action!="clock_recovery")
+         return AZFail(error,"operating_candidate_action","candidate action must be a clock action");
+      if((long)GetTickCount64()>request.expires_uptime_msc)
+         return AZFail(error,"operating_candidate_stale","candidate request expired before production");
+      if(!m_config.loaded)
+         return AZFail(error,"operating_candidate_config","candidate production requires a loaded service configuration");
+      if(request.policy.config_id!=m_config.config_id || request.policy.config_version!=m_config.config_version)
+         return AZFail(error,"operating_candidate_config","candidate policy must identify the loaded configuration");
+      if(!ReloadClockMap(error)) return false;
+      if(m_map_digest!=request.policy.historical_digest)
+         return AZFail(error,"operating_candidate_history","candidate policy must bind the provisioned clock map");
+      if(!AZReadClockChallenge(m_home,challenge,error)) return false;
+      if(!AZBindingSame(challenge.binding,m_binding) || challenge.owner_generation!=request.challenge.owner_generation ||
+         challenge.consumer_instance!=request.challenge.consumer_instance || challenge.nonce!=request.challenge.nonce ||
+         challenge.issued_uptime_msc!=request.challenge.issued_uptime_msc)
+         return AZFail(error,"operating_candidate_challenge","current clock challenge differs from the candidate challenge");
+      if(!AZReadClockProcessMarker(m_home,marker,error)) return false;
+      if(!AZBindingSame(marker.binding,m_binding) || marker.service_instance!=m_service_instance)
+         return AZFail(error,"operating_runtime_marker","current process marker differs from this service instance");
+      return true;
+   }
+   void ClearCandidateAcquisition()
+   {
+      // Abort any staged (uncommitted) pair first: the producer
+      // object survives for the next ceremony, and its Configure
+      // does not reset pair staging, so a leftover first request
+      // must never be mistaken for the next ceremony's first
+      // request. AbortPair touches no committed state.
+      if(m_candidate_producer.PairInProgress()) m_candidate_producer.AbortPair();
+      m_candidate_acquired=false; m_candidate_digest=""; m_candidate_producer_configured=false;
+      m_candidate_in_progress=false; m_candidate_result_ready=false; m_candidate_failed=true;
+   }
+   // ROUND20 Item 1: configure the candidate producer for the
+   // acquired request. Idempotent for the same acquired digest:
+   // a second call after a pair is already in progress returns
+   // true without reconfiguring (reconfiguring would discard the
+   // staged pair). Fails terminally (caller clears the
+   // acquisition) on any linkage failure, on an operating home
+   // (a confirmed operating policy is loaded: that ceremony is a
+   // recovery/transition case, which needs a transition record
+   // committed before any candidate pair — see Limitations —
+   // and must never run as a fresh candidate stream on top of
+   // the operating stream), and on a retained stream that does
+   // not verify under the candidate lineage alone. A retained
+   // head that DOES verify under the candidate lineage is kept:
+   // it is an earlier candidate pair for this same staged policy
+   // (e.g. a service restart after the pair but before
+   // publication), and the new pair appends to it; its records
+   // are pair evidence only (no steps), so the candidate
+   // segment coverage stays zero rows.
+   bool ConfigureCandidateProducer(AZError &error)
+   {
+      AZClockCandidateRequest request; string digest=""; AZClockChallenge challenge; AZClockProcessMarker marker;
+      if(!VerifyCandidateLinkage(request,digest,challenge,marker,error)) return false;
+      if(m_candidate_producer_configured) return true;
+      if(m_operating_policy_loaded)
+         return AZFail(error,"operating_candidate_transition_required","candidate production on an operating home requires a committed transition before any candidate pair");
+      if(m_observation_source==NULL)
+         return AZFail(error,"operating_candidate_source","candidate production requires a bound per-request observation source; SetBoundQuote alone never satisfies it");
+      if(!m_candidate_store.Configure(m_home,error)) return false;
+      if(!m_candidate_writer.Configure(m_candidate_store,m_home,m_binding,error)) return false;
+      string lineage_id=""; if(!AZClockLineageId(request.policy,lineage_id,error)) return false;
+      AZClockLineage lineages[]; ArrayResize(lineages,1);
+      lineages[0].id=lineage_id; lineages[0].historical_digest=request.policy.historical_digest; lineages[0].historical=request.historical; lineages[0].policy=request.policy;
+      lineages[0].coverage.binding=m_binding; lineages[0].proof_head.binding=m_binding; lineages[0].transition_digest="";
+      if(!m_candidate_writer.Begin(lineages,error)) return false;
+      if(!m_candidate_producer.Configure(m_binding,request.policy,request.historical,m_service_instance,challenge,m_candidate_writer,m_observation_source,m_cloudflare,m_google,error)) return false;
+      m_candidate_producer_configured=true; m_candidate_in_progress=false; m_candidate_result_ready=false;
+      error.code=""; error.message=""; return true;
+   }
+   // ROUND20 Item 1: build the candidate result from the
+   // candidate producer's completed pair ONLY. Never builds from
+   // a ready snapshot, a service snapshot, or caller bytes: the
+   // lease, coverage and head come from the producer, the map
+   // from the staged request history, and the frame is marked
+   // candidate with evidence-local sequence 1. Any coverage row
+   // (a poll/step after the pair) refuses with
+   // operating_candidate_coverage, so a stepped producer can
+   // never be mistaken for a candidate producer. Linkage is
+   // re-verified fresh before building.
+   bool BuildCandidateResult(AZClockCandidateResult &result,AZError &error)
+   {
+      AZClockCandidateRequest request; string digest=""; AZClockChallenge challenge; AZClockProcessMarker marker;
+      if(!VerifyCandidateLinkage(request,digest,challenge,marker,error)) return false;
+      if(!m_candidate_producer_configured)
+         return AZFail(error,"operating_producer_config","candidate producer requires Configure before result construction");
+      AZClockLease lease; if(!m_candidate_producer.Lease(lease))
+         return AZFail(error,"operating_candidate_lease","candidate result requires a completed candidate pair lease");
+      AZClockCoverage coverage; if(!m_candidate_producer.Coverage(coverage,error)) return false;
+      if(ArraySize(coverage.rows)!=0 || ArraySize(coverage.row_proof_records)!=0 || ArraySize(coverage.proof_chain_digests)!=0)
+         return AZFail(error,"operating_candidate_coverage","candidate coverage is zero rows, references and digests");
+      AZClockProofHead head; if(!m_candidate_producer.Head(head))
+         return AZFail(error,"operating_candidate_proof_head","candidate result requires a published candidate proof head");
+      if(head.last_sequence<1 || !AZOperatingIsHex64(head.last_digest))
+         return AZFail(error,"operating_candidate_proof_head","candidate proof head required");
+      if(!AZClockLeaseStructural(lease,request.policy,error)) return false;
+      if(lease.service_instance!=m_service_instance || lease.consumer_instance!=challenge.consumer_instance ||
+         lease.challenge_nonce!=challenge.nonce || lease.pair_uptime_msc!=m_candidate_producer.PairUptime())
+         return AZFail(error,"operating_candidate_lease","candidate lease must bind this service, the current challenge and its pair");
+      AZClockCandidateResult out; out.binding=m_binding; out.request_id=request.request_id; out.request_digest=digest;
+      AZServiceSnapshot frame; frame.binding=m_binding; frame.id="az03-candidate-1"; frame.sequence=1;
+      frame.produced_server=lease.observed_server; frame.expires_server=lease.observed_server+600;
+      frame.config_id=request.policy.config_id; frame.config_version=request.policy.config_version; frame.clock_status="candidate";
+      frame.clock_source_id=AZ03_CLOCK_LEASE_SOURCE_ID; frame.clock_source_version=AZ03_CLOCK_LEASE_SOURCE_VERSION;
+      frame.service_instance=m_service_instance; frame.consumer_instance=challenge.consumer_instance; frame.challenge_nonce=challenge.nonce;
+      frame.produced_uptime_msc=m_candidate_producer.ProducedUptime(); frame.pair_uptime_msc=m_candidate_producer.PairUptime();
+      frame.lease=lease; frame.coverage=coverage; frame.proof_head=head; frame.clock=request.historical;
+      out.frame=frame;
+      if(!AZProvisioningCandidateResultValid(out,error)) return false;
+      result=out; return true;
+   }
+   bool CandidateWorkDue()
+   {
+      if(!m_candidate_acquired || m_candidate_published) return false;
+      if(!m_candidate_producer_configured) return true;
+      if(m_candidate_result_ready) return true;
+      if(m_candidate_producer.PairInProgress()) return true;
+      if(m_observation_source==NULL) return true;
+      long retry=m_candidate_producer.NextRetryUptime();
+      if(retry<=0) return true;
+      return m_observation_source.UptimeMsc()>=retry;
+   }
+   bool CandidateStepIsTerminal(const string code)
+   {
+      return code=="operating_candidate_stale" || code=="operating_candidate_challenge" || code=="operating_candidate_digest" ||
+         code=="operating_candidate_request" || code=="operating_candidate_binding" || code=="operating_candidate_config" ||
+         code=="operating_candidate_history" || code=="operating_candidate_action" || code=="operating_candidate_source" ||
+         code=="operating_candidate_transition_required" || code=="operating_runtime_marker" || code=="operating_candidate_unconfirmed" ||
+         code=="operating_candidate_lease" || code=="operating_candidate_coverage" || code=="operating_candidate_proof_head";
+   }
+   // ROUND20 Item 1: one candidate Step. Exactly one producer
+   // PairStep request at most (the producer itself stages one
+   // request per call), or one result publication (file I/O
+   // only). Returns true when the step executed without refusal:
+   // pair in progress, result published, or stored-result
+   // republished. Returns false on refusal/failure; the Step
+   // caller schedules a 60 s retry for transient failures, while
+   // terminal linkage failures clear the acquisition (the next
+   // config pass or a re-Review acquires afresh). A pair that
+   // fails keeps the configured producer and retries after the
+   // producer's 60 s retry uptime; an expired pair is aborted
+   // (AbortPair discards only uncommitted staged requests, never
+   // a committed view or lease) and the acquisition is cleared.
+   // Poll is never called on the candidate producer: any
+   // coverage would make BuildCandidateResult refuse.
+   bool CandidateProducerStep(AZError &error)
+   {
+      if(m_candidate_published) { error.code=""; error.message=""; return true; }
+      if(!m_candidate_acquired)
+         return AZFail(error,"operating_candidate_absent","candidate production requires an acquired candidate request");
+      if(!m_candidate_producer_configured && !ConfigureCandidateProducer(error))
+      {
+         ClearCandidateAcquisition();
+         return false;
+      }
+      AZClockCandidateRequest request; string digest=""; AZClockChallenge challenge; AZClockProcessMarker marker;
+      if(!VerifyCandidateLinkage(request,digest,challenge,marker,error))
+      {
+         if((long)GetTickCount64()>m_candidate_request.expires_uptime_msc && m_candidate_producer.PairInProgress())
+            m_candidate_producer.AbortPair();
+         ClearCandidateAcquisition();
+         return false;
+      }
+      if(m_candidate_result_ready)
+      {
+         if((long)GetTickCount64()-m_candidate_result.frame.produced_uptime_msc>3000)
+         {
+            m_candidate_result_ready=false;
+         }
+         else
+         {
+            if(PublishClockCandidateResult(m_candidate_result,error))
+            {
+               m_candidate_published=true; m_candidate_in_progress=false; m_candidate_result_ready=false;
+               error.code=""; error.message=""; return true;
+            }
+            return false;
+         }
+      }
+      if(!m_candidate_producer.PairInProgress() && m_candidate_producer.NextRetryUptime()>0 &&
+         m_observation_source!=NULL && m_observation_source.UptimeMsc()<m_candidate_producer.NextRetryUptime())
+         return AZFail(error,"operating_pair_retry","candidate pair retry not yet due");
+      int stage=0;
+      if(!m_candidate_producer.PairStep(false,stage,error)) return false;
+      if(stage==0) { m_candidate_in_progress=true; error.code=""; error.message=""; return true; }
+      m_candidate_in_progress=false;
+      AZClockCandidateResult built;
+      if(!BuildCandidateResult(built,error))
+      {
+         if(CandidateStepIsTerminal(error.code)) ClearCandidateAcquisition();
+         return false;
+      }
+      m_candidate_result=built; m_candidate_result_ready=true;
+      if(!PublishClockCandidateResult(built,error)) return false;
+      m_candidate_published=true; m_candidate_result_ready=false;
+      error.code=""; error.message=""; return true;
    }
    // ROUND18 Item 2 (c): a callable repair method, NOT an
    // operator-invokable step. CORRECTION (ROUND18 Item 3, Item 2
@@ -1085,18 +1341,22 @@ public:
          AZError policy_error; bool policy_ok=true;
          if(FileIsExist(m_home+"clock-policy.bin",FILE_COMMON)) policy_ok=ReloadOperatingPolicy(policy_error);
          if(!policy_ok) m_last_error=policy_error.code;
-         // ROUND18 Item 2 (a): service candidate acquisition, file
-         // I/O only, in the config block. Once per config pass, if
-         // a candidate request file is present and not yet acquired,
-         // attempt acquisition; on failure the service keeps its
+         // ROUND18 Item 2 (a), completed by ROUND20 Item 1:
+         // service candidate acquisition, file I/O only, in the
+         // config block. Once per config pass, if a candidate
+         // request file is present and not yet acquired, attempt
+         // acquisition; on failure the service keeps its
          // historical path and retries at the next config pass
          // (the operator re-publishes by re-Reviewing if the
-         // request expired). A successful acquisition arms
-         // PublishClockCandidateResult for the candidate frame the
-         // producer candidate mode will one day emit (Section C
-         // limitation L5, still open); Step never mints a result
-         // from an ordinary ready frame. Homes without a request
-         // file take no action here at all.
+         // request expired). A successful acquisition arms the
+         // candidate clock action below (CandidateProducerStep:
+         // staged candidate-producer pair, then BuildCandidate
+         // Result, then the gated PublishClockCandidateResult).
+         // Step never mints a result from an ordinary ready
+         // frame: a ready frame fails candidate-result shape
+         // validation, and BuildCandidateResult builds only from
+         // a real candidate pair. Homes without a request file
+         // take no action here at all.
          if(!m_candidate_acquired && FileIsExist(m_home+"clock-candidate-request.bin",FILE_COMMON))
          {
             AZClockCandidateRequest acquired_request; string acquired_digest=""; AZError candidate_error;
@@ -1126,6 +1386,16 @@ public:
          }
       }
       m_last_action=action=="" ? "idle" : action;
+      // ROUND20 Item 1: candidate work takes the Step's single
+      // request slot when it is due (acquired, unpublished, and
+      // either unconfigured, holding a publishable frame, in a
+      // pair, or past its retry uptime). During a retry wait the
+      // candidate action is NOT selected, so delivery, clock and
+      // calendar keep their normal cycle instead of starving
+      // behind a waiting pair. A candidate Step performs at most
+      // one PairStep request (or a file-only publication), never
+      // both a pair request and a clock/calendar/delivery request.
+      if(CandidateWorkDue()) { action="candidate"; m_last_action="candidate"; }
       // ROUND14 Task 3: continuity polls run on EVERY Step (including
       // calendar/idle Steps) when a producer is configured and holds a
       // lease. Polls make no HTTP request, so they do not consume the
@@ -1138,7 +1408,28 @@ public:
          if(!m_producer.PollFromSource(stepped,poll_error)) m_last_error=poll_error.code;
          else if(stepped) { AZError sync_error; if(!SyncOperatingFromProducer(sync_error)) m_last_error=sync_error.code; }
       }
-      if(action=="clock")
+      if(action=="candidate")
+      {
+         // ROUND20 Item 1: the production candidate clock action.
+         // Pair in progress -> the next clock Step is due at once
+         // so the staged pair completes promptly (freshness at
+         // Confirm is 3000 ms from production, so a pair must not
+         // idle behind the 300 s cadence); published -> normal
+         // 300 s cadence resumes; any failure -> 60 s retry, with
+         // terminal linkage failures already cleared by
+         // CandidateProducerStep (next config pass re-acquires).
+         AZError cand_error; bool cand_ok=CandidateProducerStep(cand_error);
+         if(cand_ok)
+         {
+            if(m_candidate_published) m_next_clock=now_server+300;
+            else if(m_candidate_in_progress) m_next_clock=now_server;
+            else m_next_clock=now_server+300;
+            m_last_error="";
+         }
+         else { m_next_clock=now_server+60; m_last_error=cand_error.code; }
+         m_clock_resolved=true; m_last_served="candidate";
+      }
+      else if(action=="clock")
       {
          AZError clock_error;
          // ROUND14 Task 2/3: when an observation source is bound and

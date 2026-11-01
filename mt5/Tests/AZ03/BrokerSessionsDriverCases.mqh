@@ -246,12 +246,23 @@ string AZBrokerSessionsDriverCases()
       journal.Close(); owner.Release(error);
    }
    // Fixture H (ROUND13 Task 3, G3 native boundaries, Python-mirror-only
-   // in ROUND8): exact-15s vs 16s quote age, exact active-day-start
-   // quote, a fresh pre-day quote excluded from the active day, and a
-   // next-day quote counted for its own day, not the day it rolls over
-   // from. Pump samples only; NoteTick day refusals already exist in
-   // Fixture A. All quote epochs increase, so no writer backward-tick
-   // refusal can mask a counting verdict.
+   // in ROUND8; ROUND20 Item 5 date shift): exact-15s vs 16s quote age,
+   // exact active-day-start quote, a fresh pre-day quote excluded from
+   // the active day, and a next-day quote counted for its own day, not
+   // the day it rolls over from. Pump samples only; NoteTick day
+   // refusals already exist in Fixture A. All quote epochs increase,
+   // so no writer backward-tick refusal can mask a counting verdict.
+   // ROUND20: the counted/next-day pair is Monday/Tuesday, NOT
+   // Tuesday/Wednesday. Wednesday is deliberately never the recorded
+   // day here: the bootstrap provisions nine Wednesday sessions of
+   // each kind, and the 8-session bound (BrokerSessions.mqh, never
+   // truncate) refuses Wednesday finalization with
+   // broker_session_bound — Fixture A proves that refusal, and the
+   // closing assert below retains it in this fixture. Demanding a
+   // Wednesday record in this lane therefore contradicted Fixture A
+   // and was the sole cause of the two ROUND19 Wednesday failures;
+   // no weekday, DST, or calendar rule is involved. Monday and
+   // Tuesday each carry one session, so both finalizations succeed.
    {
       CAZExecutionBroker broker; CAZMutableState shared; AZSetup setup; AZReadiness ready;
       AZBrokerDriverFixture(broker,shared,setup,ready,"9787"); CAZOwnership owner; CAZJournal journal;
@@ -262,35 +273,42 @@ string AZBrokerSessionsDriverCases()
       AZAssert(observe.Configure(GetPointer(shared),GetPointer(owner),az_controller_build,az_controller_reference,error) && observe.Pump(service,broker.account,error),"g3_boundary_observe_started");
       CAZBrokerSessionsDriver driver;
       AZAssert(driver.Configure(GetPointer(shared),GetPointer(owner),az_controller_build,az_controller_reference,error),"g3_boundary_configured");
-      // Pre-day fresh quote: server tuesday+5, quote monday+86399
-      // (6 s old, AZQuoteValid-passing) lies before the active day, so
-      // Tuesday begins with zero ticks.
-      AZBrokerDriverAt(service,broker.account,tuesday+5);
-      broker.account.quote.server_epoch=monday+86399; broker.account.quote.id="g3-pre-day-fresh";
-      AZAssert(driver.Pump(service,broker.account,error) && driver.ActiveDay()==tuesday,"g3_pre_day_fresh_quote_uncounted");
-      // Exact active-day start: server tuesday+10, quote exactly tuesday.
-      AZBrokerDriverAt(service,broker.account,tuesday+10);
-      broker.account.quote.server_epoch=tuesday; broker.account.quote.id="g3-day-start";
+      // Pre-day fresh quote: server monday+5, quote monday-1
+      // (Sunday 23:59:59, 6 s old, AZQuoteValid-passing) lies before
+      // the active day, so Monday begins with zero ticks.
+      AZBrokerDriverAt(service,broker.account,monday+5);
+      broker.account.quote.server_epoch=monday-1; broker.account.quote.id="g3-pre-day-fresh";
+      AZAssert(driver.Pump(service,broker.account,error) && driver.ActiveDay()==monday,"g3_pre_day_fresh_quote_uncounted");
+      // Exact active-day start: server monday+10, quote exactly monday.
+      AZBrokerDriverAt(service,broker.account,monday+10);
+      broker.account.quote.server_epoch=monday; broker.account.quote.id="g3-day-start";
       AZAssert(driver.Pump(service,broker.account,error),"g3_exact_day_start_quote_counted");
-      // Exact 15 s: server tuesday+3615, quote tuesday+3600 (age 15).
-      AZBrokerDriverAt(service,broker.account,tuesday+3615);
-      broker.account.quote.server_epoch=tuesday+3600; broker.account.quote.id="g3-fifteen-second-quote";
+      // Exact 15 s: server monday+3615, quote monday+3600 (age 15).
+      AZBrokerDriverAt(service,broker.account,monday+3615);
+      broker.account.quote.server_epoch=monday+3600; broker.account.quote.id="g3-fifteen-second-quote";
       AZAssert(driver.Pump(service,broker.account,error),"g3_exact_fifteen_second_quote_counted");
-      // 16 s: server tuesday+3631, quote tuesday+3615 (age 16) ignored.
-      AZBrokerDriverAt(service,broker.account,tuesday+3631);
-      broker.account.quote.server_epoch=tuesday+3615; broker.account.quote.id="g3-sixteen-second-quote";
+      // 16 s: server monday+3631, quote monday+3615 (age 16) ignored.
+      AZBrokerDriverAt(service,broker.account,monday+3631);
+      broker.account.quote.server_epoch=monday+3615; broker.account.quote.id="g3-sixteen-second-quote";
       AZAssert(driver.Pump(service,broker.account,error),"g3_sixteen_second_quote_ignored");
-      // Rollover with a next-day quote: server wednesday+5, quote
-      // exactly wednesday (5 s old) finalizes Tuesday WITHOUT it and
-      // counts it for Wednesday instead.
-      AZBrokerDriverAt(service,broker.account,wednesday+5);
-      broker.account.quote.server_epoch=wednesday; broker.account.quote.id="g3-next-day-start";
-      AZAssert(driver.Pump(service,broker.account,error) && driver.Sequence()==1 && driver.ActiveDay()==wednesday,"g3_rollover_excludes_next_day_quote_from_prior_day");
-      AZBrokerDriverAt(service,broker.account,thursday+3600);
-      AZAssert(driver.Pump(service,broker.account,error) && driver.Sequence()==2,"g3_wednesday_finalized");
+      // Rollover with a next-day quote: server tuesday+5, quote
+      // exactly tuesday (5 s old) finalizes Monday WITHOUT it and
+      // counts it for Tuesday instead.
+      AZBrokerDriverAt(service,broker.account,tuesday+5);
+      broker.account.quote.server_epoch=tuesday; broker.account.quote.id="g3-next-day-start";
+      AZAssert(driver.Pump(service,broker.account,error) && driver.Sequence()==1 && driver.ActiveDay()==tuesday,"g3_rollover_excludes_next_day_quote_from_prior_day");
+      AZBrokerDriverAt(service,broker.account,wednesday+3600);
+      AZAssert(driver.Pump(service,broker.account,error) && driver.Sequence()==2,"g3_tuesday_finalized");
       string raw; CAZObserveFile file;
-      AZAssert(file.Read(driver.Directory()+"records.jsonl",raw) && StringFind(raw,"\"tick_count\":2")>=0 && StringFind(raw,"\"tick_first_server\":"+IntegerToString(tuesday))>=0 && StringFind(raw,"\"tick_last_server\":"+IntegerToString(tuesday+3600))>=0,"g3_tuesday_ticks_exact_boundaries_only");
-      AZAssert(StringFind(raw,"\"tick_count\":1")>=0 && StringFind(raw,"\"tick_first_server\":"+IntegerToString(wednesday))>=0,"g3_wednesday_quote_counted_for_wednesday_only");
+      AZAssert(file.Read(driver.Directory()+"records.jsonl",raw) && StringFind(raw,"\"tick_count\":2")>=0 && StringFind(raw,"\"tick_first_server\":"+IntegerToString(monday))>=0 && StringFind(raw,"\"tick_last_server\":"+IntegerToString(monday+3600))>=0,"g3_monday_ticks_exact_boundaries_only");
+      AZAssert(StringFind(raw,"\"tick_count\":1")>=0 && StringFind(raw,"\"tick_first_server\":"+IntegerToString(tuesday))>=0 && StringFind(raw,"\"tick_last_server\":"+IntegerToString(tuesday))>=0,"g3_tuesday_quote_counted_for_tuesday_only");
+      // ROUND20 retained Wednesday bound: the Wednesday Pump above
+      // began Wednesday and sampled a Wednesday quote, but finalizing
+      // Wednesday must still refuse (nine sessions, 8-session bound)
+      // and retain Wednesday with Sequence 2 — the same refusal
+      // Fixture A asserts. No Wednesday record is written.
+      AZBrokerDriverAt(service,broker.account,thursday+3600);
+      AZAssert(!driver.Pump(service,broker.account,error) && driver.Sequence()==2 && driver.ActiveDay()==wednesday,"g3_wednesday_finalize_still_bound_refused");
       journal.Close(); owner.Release(error);
    }
    // Fixture I (ROUND13 Task 3, G3 rollover): a day that rolls over

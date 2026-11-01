@@ -234,10 +234,43 @@ def validate_candidate_proof(candidate: dict, *, store, lineages,
     claims zero rows by definition. An empty replayed coverage
     carrying proof references refuses unconditionally. Any
     mismatch refuses with operating_candidate_coverage and
-    never mints authority on a coverage gap."""
+    never mints authority on a coverage gap.
+
+    ROUND20 Item 8: "replayed coverage" here is the CANDIDATE
+    SEGMENT (ReplayCursor.segment_coverage, mirroring native
+    VerifiedCoverageForLineage), not the whole/active coverage:
+    the candidate lineage descriptor (found in `lineages` by id,
+    as native AZValidateClockCandidate requires) supplies the
+    segment header, and frozen operating rows from before a
+    transition can no longer falsely refuse a candidate whose
+    own segment is empty. A missing descriptor, or one without
+    a historical digest / generation, refuses with
+    operating_candidate_lineage (fail closed, as native does
+    when no lineage descriptor matches the staged policy)."""
     from az03_native.clock_producer import ReplayCursor, ReplayStatus, read_all_records
     if store is None or lineages is None or not isinstance(proof_head, dict):
         _fail("operating_proof_store_required")
+    # ROUND20 Item 8: the lineage descriptor is required BEFORE
+    # replay, as native AZValidateClockCandidate requires it
+    # before cursor.Advance — so a missing descriptor reports
+    # operating_candidate_lineage, not a replay code.
+    lineage_id = candidate.get("candidate_lineage_id")
+    if not lineage_id:
+        _fail("operating_candidate_lineage")
+    descriptor = None
+    for entry in lineages:
+        if type(entry) is dict and entry.get("id") == lineage_id:
+            descriptor = entry
+            break
+    if descriptor is None:
+        _fail("operating_candidate_lineage")
+    segment_generation = descriptor.get("generation")
+    if segment_generation is None and type(descriptor.get("policy")) is dict:
+        segment_generation = descriptor["policy"].get("generation")
+    if (type(descriptor.get("historical_digest")) is not str
+            or not descriptor["historical_digest"]
+            or type(segment_generation) is not int):
+        _fail("operating_candidate_lineage")
     cursor = ReplayCursor()
     status = cursor.advance(proof_head, store, lineages)
     guard = 0
@@ -249,9 +282,6 @@ def validate_candidate_proof(candidate: dict, *, store, lineages,
     # READY for this exact target head is itself the head proof: the
     # cursor verifies the head's digest chain from store bytes, so a
     # forged head cannot reach READY here.
-    lineage_id = candidate.get("candidate_lineage_id")
-    if not lineage_id:
-        _fail("operating_candidate_lineage")
     try:
         records = read_all_records(store, proof_head)
     except Exception:
@@ -265,8 +295,12 @@ def validate_candidate_proof(candidate: dict, *, store, lineages,
             _fail("operating_candidate_coverage")
     if not seen:
         _fail("operating_candidate_proof")
-    # ROUND18 Item 3 (a): replayed/claimed coverage equality.
-    replayed = cursor.ready_coverage()
+    # ROUND20 Item 8: candidate-SEGMENT equality (see docstring).
+    # The descriptor header is the candidate's own, never the
+    # active lease's; the descriptor was resolved above, before
+    # replay, in native order.
+    replayed = cursor.segment_coverage(
+        lineage_id, descriptor["historical_digest"], segment_generation)
     if not replayed.get("rows") and (replayed.get("row_proof_records")
                                      or replayed.get("proof_chain_digests")):
         _fail("operating_candidate_coverage")
@@ -684,8 +718,10 @@ def publish_candidate_result_checked(files: dict, *, home: str,
     evidence-local sequence 1, zero coverage rows). This does NOT
     mint a result from a ready frame — a ready frame fails shape
     validation here — and it never fabricates result files: the
-    candidate frame still comes from the producer candidate mode,
-    which remains OPEN in native (service-side limitation L5)."""
+    candidate frame comes from produce_candidate_result (ROUND20
+    Item 1: the native Loop candidate mode, which pairs under the
+    staged unconfirmed policy and builds only a candidate frame).
+    A ready snapshot is never an acceptable input here."""
     if acquired is None:
         _fail("operating_candidate_absent")
     request, digest = acquired
@@ -704,6 +740,136 @@ def publish_candidate_result_checked(files: dict, *, home: str,
     files[home + "clock-candidate-result.bin"] = payload
     if files.get(home + "clock-candidate-result.bin") != payload:
         _fail("operating_publish_readback")
+
+
+def produce_candidate_result(acquired, *, files, home, config,
+                             current_challenge, marker, service_instance,
+                             clockmap, now_uptime_msc,
+                             make_producer, operating_loaded=False):
+    """ROUND20 Item 1: Loop candidate-mode production in the mirror.
+    Mirrors native CAZServiceLoop VerifyCandidateLinkage +
+    ConfigureCandidateProducer + BuildCandidateResult +
+    CandidateProducerStep for the single-pair path (the mirror
+    producer pairs in one call; the native Loop stages one request
+    per Step). Linkage is re-verified fresh against the request
+    file, the current challenge file contents (supplied as
+    current_challenge) and the process marker — nothing is trusted
+    from acquisition time: a substituted request digest, a replaced
+    challenge, a foreign marker, an expired request, a confirmed
+    policy, a config mismatch, or a history mismatch refuses
+    fail-closed. Check order follows native VerifyCandidateLinkage:
+    request/history (RequestValid) before expiry, expiry before
+    loaded config, loaded config before the loaded clockmap, then
+    challenge, then marker (review M4).
+    service_instance is the Loop's own instance (native
+    m_service_instance, Loop.mqh:1048-1049): the marker is compared
+    against it, NOT against the challenge (review I1). The native
+    AZClockChallenge has no service_instance field (Types.mqh),
+    so a challenge service_instance value in this mirror is
+    mirror-only fixture data and is ignored by the challenge
+    comparison, which covers only the native fields (binding,
+    owner_generation, consumer_instance, nonce,
+    issued_uptime_msc) present on either side. The result frame's
+    service_instance is likewise the Loop instance, not the
+    challenge's. clockmap is the loaded clockmap (native
+    ReloadClockMap + m_map_digest vs policy historical_digest,
+    Loop.mqh:1043-1045, review I2): its history digest must equal
+    the policy historical_digest, or the production refuses; the
+    request's own historical rows alone are only the RequestValid
+    internal check. A home with an operating policy already loaded
+    refuses with operating_candidate_transition_required: a
+    recovery candidate pair needs a committed transition record
+    before any candidate pair (native limitation, still open).
+    The producer is built by the caller-supplied make_producer
+    factory (policy, historical_rows, challenge) -> producer; its
+    writer's retained head is verified under the candidate lineage
+    only, so a retained operating prefix refuses with
+    operating_candidate_transition_required while a retained
+    candidate prefix is kept. The built frame is candidate status,
+    evidence-local sequence 1, zero coverage rows, the pair lease
+    and proof head, and is published through
+    publish_candidate_result_checked — a ready frame can never
+    pass that gate. Returns the published result dict."""
+    from az03_native.clock_producer import ClockError, history_digest
+    if acquired is None:
+        _fail("operating_candidate_absent")
+    request, digest = acquired
+    request_bytes = files.get(home + "clock-candidate-request.bin")
+    if request_bytes is None:
+        _fail("operating_candidate_absent")
+    if hashlib.sha256(request_bytes).hexdigest() != digest:
+        _fail("operating_candidate_digest")
+    reread = json.loads(request_bytes.decode())
+    if reread.get("request_id") != request.get("request_id"):
+        _fail("operating_candidate_request")
+    if reread.get("binding") != request.get("binding"):
+        _fail("operating_candidate_binding")
+    if reread.get("action") not in ("clock_lease_policy",
+                                    "clock_recovery"):
+        _fail("operating_candidate_action")
+    policy = reread.get("policy", {})
+    if policy.get("confirmed"):
+        _fail("operating_candidate_unconfirmed")
+    historical = reread.get("historical", {})
+    rows = historical.get("rows", []) if isinstance(historical, dict) \
+        else []
+    if policy.get("historical_digest") != history_digest(
+            rows, reread.get("binding", {})):
+        _fail("operating_candidate_history")
+    if now_uptime_msc > reread.get("expires_uptime_msc", 0):
+        _fail("operating_candidate_stale")
+    if config.get("config_id") != policy.get("config_id") \
+            or config.get("config_version") != policy.get("config_version"):
+        _fail("operating_candidate_config")
+    clockmap_rows = clockmap.get("rows", []) \
+        if isinstance(clockmap, dict) else []
+    if policy.get("historical_digest") != history_digest(
+            clockmap_rows, reread.get("binding", {})):
+        _fail("operating_candidate_history")
+    req_challenge = reread.get("challenge", {})
+    if not isinstance(current_challenge, dict) or not isinstance(
+            req_challenge, dict) or any(
+            current_challenge.get(field) != req_challenge.get(field)
+            for field in ("binding", "owner_generation",
+                          "consumer_instance", "nonce",
+                          "issued_uptime_msc")
+            if field in current_challenge or field in req_challenge):
+        _fail("operating_candidate_challenge")
+    if not isinstance(marker, dict) \
+            or marker.get("binding") != reread.get("binding") \
+            or marker.get("service_instance") != service_instance:
+        _fail("operating_runtime_marker")
+    if operating_loaded:
+        _fail("operating_candidate_transition_required")
+    producer = make_producer(policy, rows, reread.get("challenge"))
+    try:
+        producer.writer.begin(producer.lineages())
+    except ClockError:
+        _fail("operating_candidate_transition_required")
+    lease = producer.acquire_pair()
+    if producer.coverage_rows():
+        _fail("operating_candidate_coverage")
+    head = dict(producer.writer.head)
+    if head.get("last_sequence", 0) < 1 or not _is_hex64(
+            head.get("last_digest", "")):
+        _fail("operating_candidate_proof_head")
+    result = {"binding": copy.deepcopy(reread.get("binding")),
+              "request_id": reread.get("request_id"),
+              "request_digest": digest,
+              "frame": {"clock_status": "candidate", "sequence": 1,
+                        "coverage_rows": [],
+                        "lease": copy.deepcopy(lease),
+                        "proof_head": head,
+                        "produced_uptime_msc": producer.produced_uptime_msc,
+                        "pair_uptime_msc": producer.pair_uptime_msc,
+                        "service_instance": service_instance,
+                        "consumer_instance": reread.get(
+                            "challenge", {}).get("consumer_instance"),
+                        "challenge_nonce": reread.get(
+                            "challenge", {}).get("nonce")}}
+    publish_candidate_result_checked(files, home=home, acquired=acquired,
+                                     result=result)
+    return result
 
 
 # ---------------- adoption ----------------

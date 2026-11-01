@@ -89,9 +89,11 @@ def _genuine_single_quote_head():
 def test_recovery_genuine_head_accepted_with_empty_coverage():
     """A genuinely published single-quote head verifies READY, and
     its coverage is empty: a quote-only batch folds no rows. Both
-    the empty checkpoint lineages (Timer's case: the policy Confirm
-    stores no lineages, so the cursor learns) and a matching lineage
-    array (the native fixture cursor's case) must verify."""
+    the empty checkpoint lineages (the legacy learn case -- before
+    ROUND20 Item 3 the policy Confirm stored no lineages, so the
+    cursor learned; Item 3 installs the policy lineage at
+    authorization) and a matching lineage array (the native fixture
+    cursor's case) must verify."""
     store, head, record_digest, lineage_id = _genuine_single_quote_head()
     assert head["last_sequence"] == 1
     assert head["last_digest"] == record_digest

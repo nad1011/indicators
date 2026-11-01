@@ -83,6 +83,49 @@ public:
    }
 };
 void AZCIBinding(AZBinding &b) { b.server="round14-fixture"; b.login="1"; b.symbol="NAS100"; b.magic="1"; }
+// ROUND20 Item 1 live fake source/transport for the integration
+// Confirm block (no asserts inside): same live-uptime rationale
+// as the services CAZR20Cand* fakes — fixed Section C servers and
+// dates, live GetTickCount64() uptimes, zero-duration requests —
+// because the Loop marker and the request expiry are live. The
+// scripted CAZCIFakeSource/Transport cannot serve a Loop pair:
+// their small scripted uptimes predate the Loop marker and would
+// fail freshness on sight.
+class CAZR20CILiveSource : public IAZClockObservationSource
+{
+public:
+   long q_server[16]; int q_count; int q_index;
+   CAZR20CILiveSource() { q_count=0; q_index=0; }
+   void AddQuote(const long server) { q_server[q_count]=server; q_count++; }
+   virtual bool Quote(const AZBinding &binding,AZClockQuoteProof &quote,AZError &error) override
+   {
+      AZClockQuoteProof out; quote=out;
+      if(binding.symbol!="NAS100") return AZFail(error,"operating_source_binding","fake candidate source symbol mismatch");
+      if(q_count==0) return AZFail(error,"operating_source_tick","fake candidate source quote queue empty");
+      int i=q_index<q_count ? q_index : q_count-1; if(q_index<q_count) q_index++;
+      out.symbol=binding.symbol; out.server_msc=q_server[i]; out.observed_uptime_msc=(long)GetTickCount64(); out.active_lease_record=0; out.bid=999; out.ask=1000; quote=out; return true;
+   }
+   virtual long UptimeMsc() override { return (long)GetTickCount64(); }
+   virtual bool ProcessMarker(AZClockProcessMarker &marker,AZError &error) override
+   {
+      return AZFail(error,"operating_source_marker","fake candidate source has no marker");
+   }
+};
+class CAZR20CILiveTransport : public IAZHttp
+{
+public:
+   int t_status; string t_headers; string t_body;
+   CAZR20CILiveTransport() { t_status=200; t_headers=""; t_body=""; }
+   virtual bool Request(const string method,const string endpoint,const uchar &body[],const int timeout_ms,AZHttpReply &reply,AZError &error) override
+   {
+      AZHttpReply empty; reply=empty;
+      long now=(long)GetTickCount64();
+      reply.start_msc=now; reply.end_msc=now; reply.status=t_status; reply.headers=t_headers; reply.body=t_body;
+      uchar bytes[]; int n=StringToCharArray(t_body,bytes,0,WHOLE_ARRAY,CP_UTF8)-1; if(n<0) n=0; ArrayResize(reply.raw_body,n);
+      for(int k=0;k<n;k++) reply.raw_body[k]=(uchar)bytes[k];
+      return true;
+   }
+};
 void AZCIMap(AZClockMap &map)
 {
    AZBinding b; AZCIBinding(b);
@@ -189,6 +232,11 @@ void AZCICheckpoint(AZOperatingClockCheckpoint &cp,const AZClockLeasePolicy &pol
 string AZClockIntegrationCases()
 {
    AZError error;
+   // ROUND20 Item 7: suite-start monotonic clock (GetTickCount64 is real
+   // monotonic time; Tester Sleep advances virtual time and is never
+   // used for elapsed figures). Section prints carry stage + elapsed
+   // ms + counts only: no payloads, digests, bindings or paths.
+   long item7_t0=(long)GetTickCount64();
    // ============ REAL Timer block ============
    CAZExecutionBroker broker; CAZMutableState unused; AZSetup setup; AZReadiness ready;
    AZControllerFixture(broker,unused,setup,ready,"9799"); broker.refresh_uptime=true;
@@ -317,10 +365,80 @@ string AZClockIntegrationCases()
    CAZServiceInputs inputs2; inputs2.Configure(home,b,error);
    CAZController restarted;
    AZAssert(restarted.Init(AZCITimerRoot(),b,az_controller_build,az_controller_reference,error,GetPointer(broker),GetPointer(rates),GetPointer(inputs2),false),"clockint_restart_init");
-   // ROUND16 Section B: the restarted controller re-verifies the
-   // committed head in bounded slices (phase 1) before it can expose
-   // the repeat frame, so it also needs several Timer calls; the
-   // journal sequence/digest below already held before any of them.
+   // ROUND20 Item 2: an EA restart invalidates the old runtime
+   // challenge. Init above published a FRESH challenge, so the
+   // repeat frame (still echoing the original challenge) must be
+   // refused by TimerOperatingReplay phase 0 with
+   // operating_runtime_challenge -- it can never become ready by
+   // looping Timer on the old frame, and the journal sequence/digest
+   // are preserved through the refusal. A restart therefore
+   // requires a NEW PAIR under the fresh challenge (the production
+   // re-pair path); only its frame can adopt. The production Accept
+   // gate is NOT loosened and the old challenge is NOT reused.
+   // NOT RUN on Linux; WINDOWS-PENDING.
+   bool stale_blocked=false; int stale_calls=0;
+   for(int ri=0;ri<10 && !stale_blocked;ri++)
+   {
+      restarted.TradeChanged(); restarted.Timer(error); stale_calls++;
+      restarted.State(state); AZHealth stale_health; restarted.Health(stale_health);
+      for(int i=0;i<ArraySize(stale_health.components);i++) if(stale_health.components[i].name=="service") stale_blocked=stale_health.components[i].status=="blocked" && stale_health.components[i].reason=="operating_runtime_challenge";
+   }
+   AZAssert(stale_blocked && state.controller.service_sequence==1 && state.controller.service_digest==frame_digest,"sectionB_restart_stale_frame_challenge_refused");
+   AZAssert(state.controller.service_sequence==1 && state.controller.service_digest==frame_digest,"restart_requires_new_pair_and_preserves_mapping");
+   // ROUND20 Item 2 renewal pair under the fresh challenge.
+   // Producer Configure never resets view/lease/group, so the
+   // renewal pair (renewal=true) saves the old lease and installs
+   // the new one while the full coverage view is preserved. The
+   // renewal pair's scripted uptimes continue the anchor arithmetic
+   // of the first pair (same Date replies, windows enclosed by the
+   // new bracketing quotes, servers within 2000 ms of prediction),
+   // so the new lease observes the same second (1767661198). The
+   // first post-renewal poll gaps (uptime jump past the 3000 ms
+   // observation window) -- the outage gap is preserved, never
+   // backfilled -- the next poll seeds, and the following poll steps
+   // one new row, so coverage grows from 1 row to 2 rows.
+   AZClockChallenge challenge2;
+   AZAssert(AZReadClockChallenge(home,challenge2,error),"clockint_restart_challenge_read");
+   source.AddQuote(1767671997000,B0+3900); source.AddQuote(1767671997000,B0+4100);
+   source.AddQuote(1767671998000,B0+5500); source.AddQuote(1767672000000,B0+6700);
+   cloudflare.AddReply(200,"Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n","trace-body",B0+3950,B0+4050,false);
+   google.AddReply(204,"Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n","",B0+5550,B0+5650,false);
+   bool rprod_configured=producer.Configure(b,prod_policy,ci_map,"svc-ci",challenge2,writer,GetPointer(source),GetPointer(cloudflare),GetPointer(google),error);
+   int rstage=0; bool rpair1=rprod_configured && producer.PairStep(true,rstage,error); int rstage1=rstage;
+   bool rpair2=rpair1 && producer.PairStep(true,rstage,error);
+   AZAssert(rpair1 && rstage1==0 && rpair2 && rstage==1 && cloudflare.requests+google.requests==4,"clockint_restart_renewal_pair_complete");
+   AZClockLease lease2; bool have_lease2=producer.Lease(lease2);
+   AZAssert(have_lease2 && lease2.observed_utc==1767661198 && lease2.observed_server==1767672000 && lease2.pair_uptime_msc==B0+6700 && lease2.consumer_instance==challenge2.consumer_instance && lease2.challenge_nonce==challenge2.nonce,"clockint_restart_lease_fields");
+   source.AddQuote(1767672002000,B0+7700);
+   bool rgap_stepped=false; bool rgap_ok=producer.PollFromSource(rgap_stepped,error);
+   source.AddQuote(1767672000000,B0+8700);
+   bool rseed_stepped=false; bool rseed_ok=!rgap_ok && producer.PollFromSource(rseed_stepped,error);
+   source.AddQuote(1767672001000,B0+9700);
+   bool rstep_stepped=false; bool rstep_ok=rseed_ok && producer.PollFromSource(rstep_stepped,error);
+   AZClockCoverage coverage2; bool cov2_ok=rstep_ok && producer.Coverage(coverage2,error);
+   AZClockProofHead head2; bool head2_ok=cov2_ok && producer.Head(head2);
+   AZAssert(!rgap_ok && rseed_ok && !rseed_stepped && rstep_ok && rstep_stepped && cov2_ok && head2_ok && ArraySize(coverage2.rows)==2 && head2.last_sequence==20,"clockint_restart_renewal_coverage");
+   AZServiceSnapshot frame2; frame2.binding=b; frame2.id="ci-service-2"; frame2.sequence=2;
+   frame2.produced_server=lease2.observed_server; frame2.expires_server=lease2.observed_server+600;
+   frame2.config_id="native-fixture-config"; frame2.config_version="v1"; frame2.clock_status="ready";
+   frame2.clock_source_id=AZ03_CLOCK_LEASE_SOURCE_ID; frame2.clock_source_version=AZ03_CLOCK_LEASE_SOURCE_VERSION;
+   frame2.service_instance="svc-ci"; frame2.consumer_instance=challenge2.consumer_instance; frame2.challenge_nonce=challenge2.nonce;
+   frame2.produced_uptime_msc=producer.ProducedUptime(); frame2.pair_uptime_msc=producer.PairUptime();
+   frame2.lease=lease2; frame2.coverage=coverage2; frame2.proof_head=head2;
+   string frame2_digest=""; AZServiceDigestV2(frame2,frame2_digest);
+   long r2_deadline=(long)GetTickCount64()+4500;
+   while(!IsStopped() && (long)GetTickCount64()<frame2.produced_uptime_msc && (long)GetTickCount64()<r2_deadline) { }
+   bool r2_reached=!IsStopped() && (long)GetTickCount64()>=frame2.produced_uptime_msc;
+   if(!r2_reached) PrintFormat("AZ03 clockint renewal observation wait expired now=%I64d produced=%I64d",(long)GetTickCount64(),frame2.produced_uptime_msc);
+   AZServiceSnapshot loaded2; bool r2_published=r2_reached && AZPublishServiceSnapshotV2(home,frame2,error);
+   bool r2_load_ok=false; if(r2_published) r2_load_ok=inputs2.LoadOperating(loaded2,error);
+   AZAssert(r2_published && r2_load_ok && loaded2.sequence==2 && AZClockCoverageEqual(loaded2.coverage,coverage2) && loaded2.proof_head.last_digest==head2.last_digest,"clockint_restart_frame_published_load_operating");
+   // ROUND16 Section B, ROUND20 Item 2: the restarted controller
+   // re-verifies the committed head in bounded slices (phase 1)
+   // before the renewal frame's suffix (phase 2) can adopt, so it
+   // needs several Timer calls; phase 1 is 5 calls (walk 3 + fold 3
+   // over the frame-1 head, the last walk call also folds the first
+   // batch) and phase 2 is 5 calls over the 3 new batches.
    bool restart_ready=false; int restart_calls=0;
    for(int ri=0;ri<50 && !restart_ready;ri++)
    {
@@ -329,33 +447,58 @@ string AZClockIntegrationCases()
       for(int i=0;i<ArraySize(restart_health.components);i++) if(restart_health.components[i].name=="service") restart_ready=restart_health.components[i].status=="ready";
       if(!restart_timer) break;
    }
-   AZAssert(state.controller.service_sequence==1 && state.controller.service_digest==frame_digest,"restart_requires_new_pair_and_preserves_mapping");
-   AZAssert(restart_ready && restart_calls>1 && restart_calls<=50,"sectionB_restart_bounded_calls_service_ready");
-   // ROUND16 Section B: marker change BETWEEN Timer calls. Publish a
-   // second frame, start its bounded adoption, then replace the
-   // marker mid-replay: the commit-time recheck must refuse the
-   // frame (sequence stays 1, service blocked), and restoring the
-   // original marker must let a fresh bounded attempt adopt it.
-   // NOTE: restarted is still initialized here; its Shutdown below
-   // was moved after this block.
-   source.AddQuote(1767672001000,B0+5500); source.AddQuote(1767672002000,B0+6500);
-   bool rb_stepped=false; bool rb_poll1=producer.PollFromSource(rb_stepped,error);
-   bool rb_poll2=rb_poll1 && producer.PollFromSource(rb_stepped,error);
-   AZClockCoverage rb_cov2; AZClockProofHead rb_head2;
-   bool rb_cov2_ok=rb_poll2 && producer.Coverage(rb_cov2,error) && producer.Head(rb_head2);
-   AZServiceSnapshot frame2; frame2.binding=b; frame2.id="ci-service-2"; frame2.sequence=2;
-   frame2.produced_server=lease.observed_server; frame2.expires_server=lease.observed_server+600;
-   frame2.config_id="native-fixture-config"; frame2.config_version="v1"; frame2.clock_status="ready";
-   frame2.clock_source_id=AZ03_CLOCK_LEASE_SOURCE_ID; frame2.clock_source_version=AZ03_CLOCK_LEASE_SOURCE_VERSION;
-   frame2.service_instance="svc-ci"; frame2.consumer_instance=challenge.consumer_instance; frame2.challenge_nonce=challenge.nonce;
-   frame2.produced_uptime_msc=producer.ProducedUptime(); frame2.pair_uptime_msc=producer.PairUptime();
-   frame2.lease=lease; frame2.coverage=rb_cov2; frame2.proof_head=rb_head2;
-   string frame2_digest=""; AZServiceDigestV2(frame2,frame2_digest);
+   AZAssert(restart_ready && restart_calls>1 && restart_calls<=50 && state.controller.service_sequence==2 && state.controller.service_digest==frame2_digest,"sectionB_restart_bounded_calls_service_ready");
+   // ROUND16 Section B marker change BETWEEN Timer calls, ROUND20
+   // Item 2 rework: the marker frame must come from a FRESH pair,
+   // not from polls on the renewal lease. The bound quote is fixed
+   // (server 1767672000), so Now agreement (|derived - quote_utc|
+   // <= 2000 ms) only holds while (now - pair_uptime) stays within
+   // [0, 4000] ms; the renewal pair (B0+6700) is already ~5000 ms
+   // behind the marker sequence's real time, and the 1001 ms
+   // service-refresh wait pushes any marker attempt past the window.
+   // A second renewal pair under the same fresh challenge (pair
+   // B0+12100, same anchor arithmetic, observed 1767661198 again)
+   // re-anchors the window at marker time. The marker frame is
+   // pair-only (no new polls, coverage stays 2 rows, head grows to
+   // 27 records): a pair batch proves the commit-time marker recheck
+   // without depending on poll timing. Publish it, start its bounded
+   // adoption, then replace the marker mid-replay: the recheck must
+   // refuse the frame (sequence stays 2, service blocked), and
+   // restoring the original marker must let a fresh bounded attempt
+   // adopt it. NOTE: restarted is still initialized here; its
+   // Shutdown below was moved after this block.
+   source.AddQuote(1767671997000,B0+9200); source.AddQuote(1767671997000,B0+9400);
+   source.AddQuote(1767671999000,B0+11300); source.AddQuote(1767672000000,B0+12100);
+   cloudflare.AddReply(200,"Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n","trace-body",B0+9250,B0+9350,false);
+   google.AddReply(204,"Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n","",B0+11400,B0+11600,false);
+   int mstage=0; bool mpair1=producer.PairStep(true,mstage,error); int mstage1=mstage;
+   bool mpair2=mpair1 && producer.PairStep(true,mstage,error);
+   AZClockLease lease3; bool have_lease3=mpair2 && producer.Lease(lease3);
+   AZAssert(mpair1 && mstage1==0 && mpair2 && mstage==1 && cloudflare.requests+google.requests==6 && have_lease3 && lease3.observed_utc==1767661198 && lease3.observed_server==1767672000 && lease3.pair_uptime_msc==B0+12100 && lease3.consumer_instance==challenge2.consumer_instance && lease3.challenge_nonce==challenge2.nonce,"clockint_marker_pair_complete");
+   AZClockCoverage mk_cov3; AZClockProofHead mk_head3;
+   bool mk_ok=producer.Coverage(mk_cov3,error) && producer.Head(mk_head3);
+   AZServiceSnapshot frame3; frame3.binding=b; frame3.id="ci-service-3"; frame3.sequence=3;
+   frame3.produced_server=lease3.observed_server; frame3.expires_server=lease3.observed_server+600;
+   frame3.config_id="native-fixture-config"; frame3.config_version="v1"; frame3.clock_status="ready";
+   frame3.clock_source_id=AZ03_CLOCK_LEASE_SOURCE_ID; frame3.clock_source_version=AZ03_CLOCK_LEASE_SOURCE_VERSION;
+   frame3.service_instance="svc-ci"; frame3.consumer_instance=challenge2.consumer_instance; frame3.challenge_nonce=challenge2.nonce;
+   frame3.produced_uptime_msc=producer.ProducedUptime(); frame3.pair_uptime_msc=producer.PairUptime();
+   frame3.lease=lease3; frame3.coverage=mk_cov3; frame3.proof_head=mk_head3;
+   string frame3_digest=""; AZServiceDigestV2(frame3,frame3_digest);
    long rb_deadline=(long)GetTickCount64()+4500;
-   while(!IsStopped() && (long)GetTickCount64()<frame2.produced_uptime_msc && (long)GetTickCount64()<rb_deadline) { }
-   bool rb_reached=!IsStopped() && (long)GetTickCount64()>=frame2.produced_uptime_msc;
-   bool rb_published=rb_cov2_ok && rb_reached && AZPublishServiceSnapshotV2(home,frame2,error);
-   AZControllerRefreshService(restarted,error);
+   while(!IsStopped() && (long)GetTickCount64()<frame3.produced_uptime_msc && (long)GetTickCount64()<rb_deadline) { }
+   bool rb_reached=!IsStopped() && (long)GetTickCount64()>=frame3.produced_uptime_msc;
+   if(!rb_reached) PrintFormat("AZ03 clockint marker observation wait expired now=%I64d produced=%I64d",(long)GetTickCount64(),frame3.produced_uptime_msc);
+   AZServiceSnapshot loaded3; bool rb_published=mk_ok && rb_reached && AZPublishServiceSnapshotV2(home,frame3,error);
+   bool rb_load_ok=false; if(rb_published) rb_load_ok=inputs2.LoadOperating(loaded3,error);
+   AZAssert(rb_published && rb_load_ok && loaded3.sequence==3 && AZClockCoverageEqual(loaded3.coverage,mk_cov3) && loaded3.proof_head.last_digest==mk_head3.last_digest,"clockint_marker_frame_published_load_operating");
+   // Settle 150 ms past produced so the marker loop's phase-0 Now
+   // sits mid-window ((now - pair) ~= 150, agreement diff ~= 1850)
+   // instead of exactly on the 2000 ms agreement boundary, and so
+   // the loop's first call is service-due (last due call was the
+   // frame-2 adoption, over 2000 ms earlier): no RefreshService is
+   // needed or wanted before the marker loop.
+   { long settle=(long)GetTickCount64()+150; while(!IsStopped() && (long)GetTickCount64()<settle) { } }
    bool rb_blocked=false; int rb_calls=0;
    for(int ri=0;ri<50 && !rb_blocked;ri++)
    {
@@ -370,29 +513,76 @@ string AZClockIntegrationCases()
       restarted.State(state); AZHealth rb_health; restarted.Health(rb_health);
       for(int i=0;i<ArraySize(rb_health.components);i++) if(rb_health.components[i].name=="service") rb_blocked=rb_health.components[i].status=="blocked" && rb_health.components[i].reason=="operating_runtime_marker";
    }
-   AZAssert(rb_published && rb_blocked && state.controller.service_sequence==1,
+   AZAssert(rb_published && rb_blocked && state.controller.service_sequence==2,
       "sectionB_timer_marker_change_at_commit_refused");
    AZPublishClockProcessMarker(home,marker,error);
-   AZControllerRefreshService(restarted,error);
+   // ROUND20 Item 2: NO RefreshService here. The refusal above left
+   // phase 2 retained with a Reset cursor, so the restored attempt
+   // must first wait out the 1000 ms service throttle (Timer calls
+   // made while not service-due and with no pending replay do
+   // nothing), then replay in bounded slices: phase 1 is 11 calls
+   // over the frame-2 head from the Reset cursor, phase 2 is 1 call
+   // (12 stepping calls in total, NOT the 13 calls a direct scratch
+   // over the frame-3 head would take) -- and that attempt must
+   // commit inside the frame's 3000 ms produced freshness. A tight
+   // 50-iteration loop would exhaust itself spinning on not-due
+   // calls before the throttle elapses, while a 1001 ms
+   // RefreshService first would push the commit past produced+3000.
+   // ROUND20 Item 2 FIX (I3 de-fragilization, no constant changed):
+   // settle 50 ms ONLY while the service component is NOT waiting
+   // (no replay in progress: still blocked on the refusal, or a
+   // fresh attempt discarded). Once a Timer call reports waiting /
+   // operating_replay_pending, replay is stepping and further
+   // Timer calls step it even while throttled, so settling there
+   // only burns freshness budget. The commit now lands near
+   // produced+1150-1200 (throttle crossing plus 12 fast stepping
+   // calls) instead of ~produced+1850, leaving ~1800 ms of slack
+   // to produced+3000 instead of ~1150 ms. The loop bound (50),
+   // the adoption target and the assert are unchanged.
    bool rb_adopted2=false; int rb_calls2=0;
    for(int ri=0;ri<50 && !rb_adopted2;ri++)
    {
       restarted.TradeChanged(); restarted.Timer(error); rb_calls2++;
       restarted.State(state);
-      rb_adopted2=state.controller.service_sequence==2 && state.controller.service_digest==frame2_digest;
+      rb_adopted2=state.controller.service_sequence==3 && state.controller.service_digest==frame3_digest;
+      if(!rb_adopted2)
+      {
+         AZHealth rb_health2; restarted.Health(rb_health2);
+         string rb_status2="";
+         for(int i=0;i<ArraySize(rb_health2.components);i++) if(rb_health2.components[i].name=="service") rb_status2=rb_health2.components[i].status;
+         if(rb_status2!="waiting") { long settle=(long)GetTickCount64()+50; while(!IsStopped() && (long)GetTickCount64()<settle) { } }
+      }
    }
    AZAssert(rb_adopted2 && rb_calls2<=50,"sectionB_timer_marker_restored_adopts");
    restarted.Shutdown();
    // The adopted checkpoint is durable in the journal before any feed
    // step runs on it: reload the journal after both controllers shut
-   // down and compare the committed trailer with the adopted frame.
+   // down and compare the committed trailer with the LAST adopted
+   // frame. ROUND20 Item 2: the target is frame3 (the marker frame,
+   // sequence 3), not frame1 -- comparing against frame1 was only
+   // correct while frame1 was the last adoption, and would now fail
+   // because the trailer holds the frame3 checkpoint.
    CAZOwnership wowner; CAZJournal wjournal;
    bool wopen=wowner.Configure(AZCITimerRoot(),error) && wowner.Acquire(b,error) && wjournal.Configure(AZCITimerRoot(),b,GetPointer(wowner),error);
    AZState wstate; bool wload=false; if(wopen) wload=wjournal.Load(wstate,error);
    uchar wtrailer[]; bool wpresent=wjournal.TrailerPresent(); bool wget=false; if(wpresent) wget=wjournal.Trailer(wtrailer);
    AZOperatingClockCheckpoint wdecoded; bool wdpresent=false; bool wdec=false;
    if(wget) wdec=AZOperatingTrailerDecode(wtrailer,wdecoded,wdpresent,error);
-   AZAssert(wopen && wload && wpresent && wget && wdec && wdpresent && AZClockCoverageEqual(wdecoded.coverage,coverage) && wdecoded.proof_head.last_digest==head.last_digest,"checkpoint_commit_before_feed_watermark");
+   AZAssert(wopen && wload && wpresent && wget && wdec && wdpresent && AZClockCoverageEqual(wdecoded.coverage,mk_cov3) && wdecoded.proof_head.last_digest==mk_head3.last_digest,"checkpoint_commit_before_feed_watermark");
+   // ROUND20 Item 2 (D1) cursor-level regression: a fresh cursor
+   // over the 3-batch frame-1 head must reach READY in exactly 5
+   // Advance calls (walk last, walk middle, walk first + fold first,
+   // fold second, fold third). Before the fix, every unverified
+   // Advance re-ran BeginScratch and reset the walk, so the replay
+   // read only the last batch forever and never reached READY.
+   CAZClockReplayCursor r20_cur; CAZFileProofStore r20_store;
+   bool r20_store_ok=r20_store.Configure(home,error);
+   int r20_status=AZ_CLOCK_REPLAY_PENDING; int r20_calls=0;
+   while(r20_store_ok && r20_status==AZ_CLOCK_REPLAY_PENDING && r20_calls<20)
+   {
+      r20_status=r20_cur.Advance(head,r20_store,lineages,error); r20_calls++;
+   }
+   AZAssert(r20_store_ok && r20_status==AZ_CLOCK_REPLAY_READY && r20_calls==5,"round20_item2_advance_scratch_multibatch_reaches_ready_in_five_calls");
    wjournal.Close(); wowner.Release(error);
    // ---- ROUND16 P3: short-root decision cases (NOT RUN on Linux).
    // The Timer block above now runs under the short root; these
@@ -854,7 +1044,19 @@ string AZClockIntegrationCases()
    AZAssert(devbar,"clockint_bar_developing_h1_exemption");
    bool latebar=AZOperatingBarReady(beff,"H1",1767680000,1767683600,1767690000,error);
    AZAssert(!latebar,"clockint_bar_no_late_signal");
+   // ROUND20 Item 7: ROUND19 timed out after the bar section (journal
+   // 72 incl. the harness version assert = file assert 71, the
+   // developing-H1 assert; the next file assert is the latebar
+   // assert, clockint_bar_no_late_signal, and the orphan asserts
+   // follow after the bar-done print below). CORRECTED by ROUND20
+   // Item 8 (review M-3): the previous wording wrongly said the
+   // next file assert after developing-H1 was the orphan assert.
+   // This print marks the bar-section boundary; the orphan prints
+   // below mark what runs next, so a re-run shows whether the stall
+   // is in the orphan frame, its replay, or a later section.
+   Print("AZ03 item7 stage=clockint_bar_done elapsed_ms=",(long)GetTickCount64()-item7_t0);
    // ============ Orphan crash case ============
+   Print("AZ03 item7 stage=clockint_orphan_start elapsed_ms=",(long)GetTickCount64()-item7_t0);
    CAZExecutionBroker obroker; CAZMutableState oshared; AZSetup osetup; AZReadiness oready;
    AZControllerFixture(obroker,oshared,osetup,oready,"9787");
    AZBinding ob=oshared.value.envelope.binding;
@@ -881,6 +1083,10 @@ string AZClockIntegrationCases()
    CAZFileProofStore ostore; ostore.Configure(ohome,error);
    AZClockLineage olin[]; AZCILineages(olin,cpolicy,cmap);
    CAZClockReplayCursor ocur; int ostatus=AZCIReplay(ohead,ostore,olin,ocur,error);
+   // Status codes: READY=1, PENDING=0, ERROR=-1. The replay here is the
+   // single-shot ResetAndVerify path (walk + fold of the orphan stream),
+   // not a Timer Advance loop.
+   Print("AZ03 item7 stage=clockint_orphan_replay status=",ostatus," head_seq=",ohead.last_sequence," retained_records=",ohead.retained_record_count," elapsed_ms=",(long)GetTickCount64()-item7_t0);
    AZClockCoverage overified; bool over_ok=false; if(ostatus==AZ_CLOCK_REPLAY_READY) over_ok=ocur.VerifiedCoverage(overified,error);
    AZOperatingClockCheckpoint oadopted=ocp; oadopted.coverage=overified; oadopted.proof_head=ohead; oadopted.lease=olease; oadopted.accepted_service_sequence=1;
    uchar oat[]; bool oaenc=AZOperatingTrailerEncode(oadopted,oat,error);
@@ -909,6 +1115,7 @@ string AZClockIntegrationCases()
    // lineage id of the unconfirmed staged policy, which no confirmed
    // active policy can alias. All asserts below are NOT RUN on Linux
    // (no MT5/MetaEditor) and are WINDOWS-PENDING.
+   Print("AZ03 item7 stage=clockint_candidate_start elapsed_ms=",(long)GetTickCount64()-item7_t0);
    CAZClockRuntime scrt; scrt.Init(cb,1,error);
    AZClockChallenge scchallenge; scrt.Challenge(scchallenge,error);
    AZClockLeasePolicy scpolicy=cpolicy; scpolicy.confirmed=false;
@@ -1211,9 +1418,90 @@ string AZClockIntegrationCases()
    string r18l_digest2=""; AZError r18l_error2;
    bool r18l_pub2=r18l_stage2_ok && r18l_panel.PublishStagedCandidateRequest(scchallenge,42,1,AZCIHex64("d"),cmap,r18l_digest2,r18l_error2);
    AZAssert(!r18l_pub2 && r18l_error2.code=="operating_path_capacity" && r18l_panel.CandidatePublishFailed(),"round18_item3_panel_failed_publish_sets_latch_again");
+   // ROUND20 Item 8: the remaining latch escape — a successful
+   // republication clears the latch. Configure only retargets
+   // the panel directory (it touches no latch/pending state),
+   // so the still-pending stage2 publishes on a fitting home:
+   // AZCIHome("ok") resolves far below the 258 bound on the
+   // reporting machine (relative 55 + 65 Common/Files + 86
+   // artifact = 206), and the assert fails closed rather than
+   // passing vacuously if a longer-Common machine refuses it.
+   string r18l_ok_home=AZCIHome("ok"); AZCIMakeDirs(r18l_ok_home);
+   r18l_panel.Configure(cb,r18l_ok_home,false);
+   string r18l_digest3=""; AZError r18l_error3; string r18l_flag3_digest="";
+   bool r18l_pub3=r18l_panel.PublishStagedCandidateRequest(scchallenge,42,1,AZCIHex64("d"),cmap,r18l_digest3,r18l_error3);
+   bool r18l_flag3=r18l_panel.CandidatePublished(r18l_flag3_digest);
+   AZAssert(r18l_pub3 && r18l_flag3 && !r18l_panel.CandidatePublishFailed(),"round18_item3_panel_success_clears_latch");
    AZControlRequest r18l_next; r18l_next.binding=cb; r18l_next.action="Pause";
    bool r18l_next_ok=r18l_panel.Stage(r18l_next,1767672000,error);
    AZAssert(r18l_next_ok && !r18l_panel.CandidatePublishFailed(),"round18_item3_panel_new_stage_clears_latch");
+   // ============ ROUND20 Item 1: Loop candidate -> Confirm ============
+   // The first TRUE end-to-end candidate ceremony: a fresh
+   // controller stages clock_lease_policy (NOT confirmed), the
+   // Panel publishes the candidate request, the real Loop
+   // candidate mode pairs and publishes the candidate result,
+   // and the controller Confirm validates that result through
+   // ClockCandidateCheck and commits the operating policy with
+   // its authority export. The result file itself is untouched
+   // by Confirm (evidence stays candidate-shaped). NOT RUN on
+   // this machine (no MT5/MetaEditor): WINDOWS-PENDING like every
+   // native case in this file. Timing: the Loop Steps and the
+   // Confirm run promptly in sequence, so the pair is fresh at
+   // Confirm (3000 ms) and the request is inside its 60 s
+   // expiry; the fixture broker quote (server 1767672000) agrees
+   // with the Section C pair's derived UTC (1767661198 + delta)
+   // within 2000 ms exactly while delta stays under 5000 ms.
+   // The clock map is written to clockmap.bin and READ BACK
+   // before config/policy construction, so the config clock, the
+   // policy historical digest and the Loop's loaded map are the
+   // same decoded bytes (no codec round-trip assumption).
+   CAZExecutionBroker broker2; CAZMutableState unused2; AZSetup setup2; AZReadiness ready2;
+   AZControllerFixture(broker2,unused2,setup2,ready2,"9798"); broker2.refresh_uptime=true;
+   AZBinding b2=unused2.value.envelope.binding;
+   CAZFixtureRates rates2; AZFixtureSource(rates2); rates2.fail_read=true;
+   string home2=""; AZStorageDirectory(AZCITimerRoot(),b2,home2,error);
+   AZCIMakeDirs(home2);
+   CAZServiceInputs inputs2;
+   bool r20_svc_cfg=AZServiceWrite(home2+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9798\nconfig_id=native-fixture-config\nconfig_version=v1\n");
+   AZClockMap ci_map2; AZCIMap(ci_map2); ci_map2.envelope.binding=b2;
+   CAZBinaryIO r20_enc; uchar r20_enc_payload[];
+   bool r20_enc_ok=r20_svc_cfg && AZStateCodeAZClockMap(r20_enc,ci_map2) && r20_enc.Bytes(r20_enc_payload) && AZPublishCommittedFile(home2+"clockmap.bin","az03-clockmap-v1",r20_enc_payload,error);
+   uchar r20_dec_payload[]; AZClockMap ci_map2r; string ci_map2r_digest="";
+   bool r20_dec_ok=r20_enc_ok && AZReadCommittedBinary(home2+"clockmap.bin","az03-clockmap-v1",r20_dec_payload,error);
+   CAZBinaryIO r20_dec; r20_dec.Decode(r20_dec_payload);
+   bool r20_dec2_ok=r20_dec_ok && AZStateCodeAZClockMap(r20_dec,ci_map2r) && r20_dec.End() && AZClockMapDigest(ci_map2r,ci_map2r_digest,error);
+   AZClockLeasePolicy ci_policy2; AZCIPolicy(ci_policy2,ci_map2r_digest); ci_policy2.binding=b2;
+   ci_policy2.config_id="native-fixture-config"; ci_policy2.config_version="v1";
+   ci_policy2.build_hash=az_controller_build; ci_policy2.reference_hash=az_controller_reference; ci_policy2.confirmed=false;
+   AZLocalConfiguration ci_config2; ci_config2.binding=b2; ci_config2.id="native-fixture-config"; ci_config2.version="v1"; ci_config2.source_id="explicit-fixture-evidence";
+   ci_config2.build_hash=az_controller_build; ci_config2.reference_hash=az_controller_reference; ci_config2.clock=ci_map2r;
+   ArrayResize(ci_config2.economics,1); ci_config2.economics[0]=broker2.account.economics[0]; ci_config2.anchor=broker2.history; ci_config2.be_policy=AZManagementPolicy(b2);
+   CAZController controller2;
+   bool r20_init_ok=r20_dec2_ok && inputs2.Configure(home2,b2,error) && controller2.Init(AZCITimerRoot(),b2,az_controller_build,az_controller_reference,error,GetPointer(broker2),GetPointer(rates2),GetPointer(inputs2),false);
+   AZControlRequest r20_cfg; r20_cfg.binding=b2; r20_cfg.action="configuration"; r20_cfg.configuration=ci_config2;
+   bool r20_cfg_staged=r20_init_ok && controller2.Stage(r20_cfg,error); bool r20_cfg_conf=r20_cfg_staged && controller2.Confirm(error);
+   AZControlRequest r20_pol; r20_pol.binding=b2; r20_pol.action="clock_lease_policy"; r20_pol.lease_policy=ci_policy2;
+   bool r20_pol_staged=r20_cfg_conf && controller2.Stage(r20_pol,error);
+   bool r20_pub_req=r20_pol_staged && controller2.PublishStagedClockCandidateRequest(error);
+   CAZR20CILiveSource r20_src; r20_src.AddQuote(1767671995900); r20_src.AddQuote(1767671996100); r20_src.AddQuote(1767671996900); r20_src.AddQuote(1767671998450);
+   CAZR20CILiveTransport r20_cloud2; r20_cloud2.t_status=200; r20_cloud2.t_headers="Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n"; r20_cloud2.t_body="trace-body";
+   CAZR20CILiveTransport r20_google2; r20_google2.t_status=204; r20_google2.t_headers="Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n"; r20_google2.t_body="";
+   CAZR20CILiveTransport r20_cal2; r20_cal2.t_status=500; r20_cal2.t_headers=""; r20_cal2.t_body="";
+   CAZServiceLoop r20_loop2;
+   bool r20_loop_conf=r20_pub_req && r20_loop2.Configure(AZ_DELIVERY_DISABLED,GetPointer(r20_cloud2),GetPointer(r20_google2),GetPointer(r20_cal2),NULL,NULL,NULL,home2,b2,GetPointer(r20_src),error);
+   AZServiceSnapshot r20_snap2;
+   bool r20_l1=r20_loop_conf && r20_loop2.Step((datetime)1767672000,r20_snap2,error);
+   bool r20_l2=r20_l1 && r20_loop2.Step((datetime)1767672001,r20_snap2,error);
+   bool r20_l3=r20_l2 && r20_loop2.Step((datetime)1767672002,r20_snap2,error);
+   AZAssert(r20_init_ok && r20_cfg_conf && r20_pol_staged && r20_pub_req && r20_loop_conf && r20_l1 && r20_l2 && r20_l3 && r20_loop2.CandidatePublished(),"round20_candidate_loop_published");
+   bool r20_confirm=r20_loop2.CandidatePublished() && controller2.Confirm(error);
+   AZAssert(r20_confirm && FileIsExist(home2+"clock-policy.bin",FILE_COMMON) && FileIsExist(home2+"clock-policy-authority.bin",FILE_COMMON),"round20_candidate_confirm_commits_policy");
+   AZClockCandidateResult r20_after; bool r20_after_ok=AZReadCandidateResultFile(home2,r20_after,error);
+   AZAssert(r20_after_ok && r20_after.frame.clock_status=="candidate" && r20_after.frame.sequence==1 && ArraySize(r20_after.frame.coverage.rows)==0,"round20_candidate_result_unchanged_after_confirm");
+   // ROUND20 Item 7: final-summary boundary. If this print appears but
+   // no native_summary.json follows, the stall is in the harness
+   // summary write / tester shutdown, not in these cases.
+   Print("AZ03 item7 stage=clockint_cases_complete elapsed_ms=",(long)GetTickCount64()-item7_t0);
    string result="\"clock_integration\":{\"passed\":"+IntegerToString(az_assertions-az_failures)+",\"failed\":"+IntegerToString(az_failures)+"}";
    return result;
 }

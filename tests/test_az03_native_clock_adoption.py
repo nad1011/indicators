@@ -310,6 +310,42 @@ def test_timer_replays_producer_frame():
     assert new_state["feed_watermark"] == frame["produced_server"]
 
 
+def test_round20_item2_scratch_advance_resumes_to_ready():
+    """ROUND20 Item 2 (D1) mirror contract: a fresh cursor driven ONLY
+    by advance() over a multi-batch head must reach READY. The first
+    call is PENDING (one batch decoded per call); later calls resume
+    the same target instead of restarting it. The native cursor
+    violated this by re-running BeginScratch on every unverified
+    advance, which reset the walk and read only the last batch
+    forever; the Python mirror already resumed, and this test pins
+    that contract so a mirror regression fails here, not on Windows.
+    ROUND20 Item 2 FIX (M3): the count is pinned exactly, not
+    bounded by 20. The _adopt_setup head has exactly 4 batches
+    (pair plus 3 polls, 12 records), and the mirror decodes and
+    folds exactly one batch per advance call (_set_target walks
+    the chain on raw bytes only; each _process call decodes and
+    folds one batch, finishing on the last), so a fresh cursor
+    reaches READY in exactly 4 calls: PENDING, PENDING, PENDING,
+    READY. Four is NOT the native count: the native cursor walks
+    backward and folds forward as separate passes, so its
+    3-batch frame-1 head needs exactly 5 native calls. Do not
+    cite this test as the native 5-call proof; it pins the
+    mirror's own 4-call contract for the same resume semantics.
+    """
+    producer, writer, store = _adopt_setup()
+    _, expected = _replay_ready(producer, writer, store)
+    cursor = cp.ReplayCursor()
+    statuses = []
+    for _ in range(20):
+        status = cursor.advance(writer.head, store, producer.lineages())
+        statuses.append(status)
+        if status != cp.ReplayStatus.PENDING:
+            break
+    assert statuses == [cp.ReplayStatus.PENDING, cp.ReplayStatus.PENDING,
+                        cp.ReplayStatus.PENDING, cp.ReplayStatus.READY]
+    assert cursor.ready_coverage() == expected
+
+
 def test_missing_interior_body_blocks_before_feed():
     producer, writer, store = _adopt_setup()
     _, frame = _adoptable(producer, writer, store)

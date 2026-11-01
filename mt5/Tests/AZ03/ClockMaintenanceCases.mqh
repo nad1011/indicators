@@ -630,9 +630,11 @@ void AZControllerClockExtensionCases()
    AZAssert(extended && StringLen(ready.clock.id)==0,"clock_extension_old_service_map_loses_clock_capability");
    service.value.clock=request.configuration.clock; service.value.sequence=8; AZControllerRefreshService(controller,error); controller.Readiness(ready,error); controller.State(after);
    AZAssert(extended && StringLen(ready.clock.id)>0 && after.controller.service_sequence==8,"clock_extension_requires_matching_newer_service");
+   string ext_digest=""; AZServiceDigest(service.value,ext_digest);
    controller.Shutdown(); CAZController restart;
    bool restored=restart.Init(AZStateRoot(),b,az_controller_build,az_controller_reference,error,GetPointer(broker),GetPointer(rates),GetPointer(service),false); restart.State(after);
-   AZAssert(extended && restored && ArraySize(after.strategy.map.rows)==2 && after.controller.service_sequence==8 && broker.sends==0,"clock_extension_literal_restart_without_send"); restart.Shutdown();
+   AZAssert(extended && restored && ArraySize(after.strategy.map.rows)==2 && after.controller.service_sequence==8 && broker.sends==0,"clock_extension_literal_restart_without_send");
+   AZAssert(extended && restored && after.controller.service_digest==ext_digest && StringLen(ext_digest)==64,"round20_item3_extension_service_digest_persists_across_restart"); restart.Shutdown();
    AZOperatingClockCases();
    AZOperatingFixCases();
 }

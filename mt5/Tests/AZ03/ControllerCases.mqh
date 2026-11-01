@@ -474,6 +474,8 @@ void AZControllerClockCases()
    AZAssert(StringLen(ready.clock.id)==0 && accepted.controller.service_sequence==11,"persisted_service_floor_rejects_replay_after_restart");
    service.value.sequence=12; AZControllerRefreshService(restarted,error); restarted.Readiness(ready,error); restarted.State(accepted);
    AZAssert(StringLen(ready.clock.id)>0 && accepted.controller.service_sequence==12 && ready.live_clock_expires_server==expires,"restart_newer_service_preserves_clock_acquisition_expiry");
+   string digest12=""; AZServiceDigest(service.value,digest12);
+   AZAssert(accepted.controller.service_digest==digest12 && StringLen(digest12)==64,"round20_item3_newer_service_digest_tracks_newest_frame");
    request.configuration=AZControllerConfiguration(broker,b); request.configuration.id="explicit-new-service-scope";
    AZAssert(restarted.Stage(request,error) && restarted.Confirm(error),"service_scope_reset_requires_native_confirmed_configuration");
    restarted.State(accepted); service.value.config_id=request.configuration.id; service.value.sequence=1;
@@ -788,10 +790,17 @@ void AZControllerManagementFixCases()
 // time, so the 1001 ms Timer-throttle wait inside
 // AZControllerRefreshService lands the frame just fresh (now-produced
 // ~1 ms) instead of consuming most of the 3000 ms runtime freshness
-// bound before Confirm runs. The candidate lease observation is set 1 s
-// after the bound quote's UTC image, so derived time at Confirm sits
-// ~100-600 ms after the quote image, inside the 2000 ms agreement bound
-// with margin either way.
+// bound before Confirm runs. ROUND20 Item 3 FIXTURE FIX: the candidate
+// lease observation is set AT the bound quote's UTC image (it was 1 s
+// after it). The old +1 s offset left under 1000 ms of budget for all
+// Timer work plus Confirm inside the 2000 ms agreement bound
+// (derived-quote = 1000 ms + (now-pair), and now-pair already exceeds
+// 1000 ms once the 1001 ms throttle wait plus real Timer work elapse),
+// so Confirm could refuse with operating_quote_stale on a slow Tester
+// run even though every gate is correct. At the quote image the budget
+// is the full 2000 ms (derived-quote = now-pair), and the derived time
+// still sits strictly after the observation (now > pair), so the lease
+// window, anchor and agreement gates are unchanged and unweakened.
 // ROUND16 P4 DECISION (same P3 pattern as AZCITimerRoot, tester-only):
 // this case alone runs under the short tester root "AZ03-T/<32hex>/"
 // (40 characters) instead of "AZ03-Test/<32hex>/" (43). JUSTIFICATION:
@@ -825,6 +834,8 @@ void AZControllerClockRecoveryCases()
    controller_policy.generation=1; controller_policy.offset_seconds=10800; controller_policy.max_lease_seconds=600; controller_policy.renew_seconds=300; controller_policy.max_observation_gap_msc=3000; controller_policy.confirmed=false;
    request.action="clock_lease_policy"; request.lease_policy=controller_policy;
    AZAssert(controller.Stage(request,error) && controller.Confirm(error),"clock_recovery_policy_authorized");
+   AZOperatingClockCheckpoint tip1; long tip1_seq=0,tip1_gen=0; string tip1_digest="";
+   AZAssert(AZReadCommittedOperatingCheckpoint(controller.Directory(),tip1,tip1_seq,tip1_gen,tip1_digest,error) && ArraySize(tip1.lineages)==1 && tip1.lineages[0].policy.id=="policy-1" && tip1.policy.id=="policy-1" && tip1.policy.confirmed,"round20_item3_policy_checkpoint_lineage_installed");
    AZClockChallenge challenge; AZAssert(AZReadClockChallenge(controller.Directory(),challenge,error) && StringLen(challenge.consumer_instance)>0 && StringLen(challenge.nonce)>0,"clock_recovery_challenge_read");
    AZClockProcessMarker marker; marker.binding=b; marker.service_instance="svc-1"; marker.started_uptime_msc=(long)GetTickCount64()-1000;
    AZAssert(AZPublishClockProcessMarker(controller.Directory(),marker,error),"clock_recovery_marker_published");
@@ -890,13 +901,15 @@ void AZControllerClockRecoveryCases()
    string new_map_digest=""; AZClockMapDigest(new_map,new_map_digest,error);
    AZClockLeasePolicy new_policy=controller_policy; new_policy.id="policy-2"; new_policy.historical_digest=new_map_digest; new_policy.generation=2; new_policy.confirmed=false;
    AZClockLease candidate_lease=service_lease; candidate_lease.id="az03-clock-lease-recovery"; candidate_lease.policy_id="policy-2"; candidate_lease.policy_generation=2; candidate_lease.historical_digest=new_map_digest;
-   candidate_lease.observed_utc=broker.account.server_epoch-10800+1; candidate_lease.expires_utc=candidate_lease.observed_utc+600;
-   candidate_lease.observed_server=broker.account.server_epoch+1; candidate_lease.expires_server=candidate_lease.observed_server+600;
+   candidate_lease.observed_utc=broker.account.server_epoch-10800; candidate_lease.expires_utc=candidate_lease.observed_utc+600;
+   candidate_lease.observed_server=broker.account.server_epoch; candidate_lease.expires_server=candidate_lease.observed_server+600;
    AZClockRecoveryProposal proposal; proposal.historical=new_map; proposal.policy=new_policy; proposal.candidate_lease=candidate_lease;
    AZClockProofHead empty_head; empty_head.binding=b; empty_head.first_sequence=0; empty_head.last_sequence=0; proposal.proof_head=empty_head;
    request.action="clock_recovery"; request.recovery_proposal=proposal;
    bool recovered=controller.Stage(request,error) && controller.Confirm(error); AZState after_recovery; controller.State(after_recovery);
    AZAssert(recovered && ArraySize(after_recovery.controls.configuration.clock.rows)==ArraySize(new_map.rows) && broker.sends==0,"clock_recovery_confirm_success");
+   AZOperatingClockCheckpoint tip2; long tip2_seq=0,tip2_gen=0; string tip2_digest="";
+   AZAssert(AZReadCommittedOperatingCheckpoint(controller.Directory(),tip2,tip2_seq,tip2_gen,tip2_digest,error) && ArraySize(tip2.lineages)==2 && tip2.lineages[0].policy.id=="policy-1" && tip2.lineages[1].policy.id=="policy-2" && tip2.lineages[0].id!=tip2.lineages[1].id && tip2.policy.id=="policy-2" && tip2.policy.confirmed,"round20_item3_recovery_checkpoint_lineages_committed");
    // Stage-valid / Confirm-stale: a generation-3 proposal whose candidate
    // lease observation sits 700 s before the current bound quote. Stage
    // builds the candidate (generation, map, binding and challenge all

@@ -3108,8 +3108,30 @@ def recovery_stage(original: dict, proposal: dict, store, *, runtime=None) -> di
                              or checkpoint.get("proof_head", {}).get("last_sequence", 0) > 0)
     if prior_lineages:
         last = prior_lineages[-1]
-        if (last["policy"] == old_policy and last["coverage"] == checkpoint["coverage"]
-                and last["proof_head"] == checkpoint["proof_head"]):
+        # ROUND20 Item 3 mirror of the native already-rule: same policy
+        # bytes (digest equality) mean the checkpoint policy's lineage
+        # is already retained, even when Timer adoption advanced the
+        # checkpoint head/coverage past the lineage's authorization-time
+        # values. Without this, a policy Confirm that installs its
+        # lineage (native ROUND20 Item 3) followed by adoption would
+        # stage a duplicate old lineage on recovery.
+        # ROUND20 Item 3 FIX (review I2): the triple leg matches the
+        # native scalars exactly — policy generation, coverage
+        # sequence, proof-head last sequence — NOT full-dict equality,
+        # which is strictly narrower (same scalars with policy bytes
+        # differing, e.g. only the confirmed flag, is already-true
+        # natively but appended in the old mirror).
+        last_policy = last.get("policy") if type(last) is dict else None
+        last_coverage = last.get("coverage") if type(last) is dict else None
+        last_head = last.get("proof_head") if type(last) is dict else None
+        triple_match = (
+            type(last_policy) is dict and type(last_coverage) is dict
+            and type(last_head) is dict
+            and last_policy.get("generation") == old_policy.get("generation")
+            and last_coverage.get("sequence") == checkpoint["coverage"].get("sequence")
+            and last_head.get("last_sequence") == checkpoint["proof_head"].get("last_sequence"))
+        if (triple_match
+                or policy_digest(last["policy"]) == policy_digest(old_policy)):
             lineages_before_new = prior_lineages
         else:
             lineages_before_new = prior_lineages + [old_lineage]
@@ -3204,7 +3226,31 @@ def recovery_confirm(candidate: dict, *, flat: bool, pending_order: bool,
     """Confirm-time pure gates: full-flat account, no pending order, the
     staged candidate lease unchanged, and the lease still inside its
     half-open 600 s window at actual Confirm. The native Confirm also
-    re-runs runtime.Now against the current quote and challenge."""
+    re-runs runtime.Now against the current quote and challenge.
+
+    ROUND20 Item 3 FIX (review C1): a successful Confirm flips the
+    committed checkpoint policy AND the new lineage policy to
+    confirmed, mirroring the native Apply flip of the local proposal
+    copy before StageWithCheckpoint. Without this, the native
+    post-commit AZPublishAuthorizedPolicy export would refuse with
+    operating_policy_unconfirmed and poison the controller.
+
+    ROUND20 Item 8: the flip ALSO recomputes every field derived
+    from the policy bytes, because natively StageWithCheckpoint
+    runs on the already-flipped bytes (Controller.mqh:661, before
+    the StageWithCheckpoint call): the new policy digest, the new
+    lineage id (lineage-<generation>-<policy_digest>), the lineage
+    root (which binds the new policy digest), the transition
+    proof's new_policy_digest / new_lineage_root, and the staged
+    transition proof digest itself. Before this fix the mirror's
+    staged transition proof still bound the PRE-CONFIRM policy
+    digest (Item 3 re-review carried observation); no test
+    asserted that binding. Prior lineages are never touched, and
+    the staged candidate object itself is never mutated (the
+    recompute runs on the committed deepcopy only). When no staged
+    transition proof is present (a hand-built candidate), only the
+    confirmed flags flip, as before.
+    """
     import copy
     if not flat or pending_order:
         raise ValueError("operating_recovery_flat")
@@ -3215,6 +3261,54 @@ def recovery_confirm(candidate: dict, *, flat: bool, pending_order: bool,
         raise ValueError("operating_recovery_expired")
     committed = copy.deepcopy(candidate)
     committed["operating_capability"] = True
+    committed["checkpoint"]["policy"]["confirmed"] = True
+    lineages = committed["checkpoint"].get("lineages") or []
+    if lineages:
+        lineages[-1]["policy"]["confirmed"] = True
+    # ROUND20 Item 8: recompute the flipped-derived fields so the
+    # committed transition proof binds the CONFIRMED policy digest,
+    # exactly as native StageWithCheckpoint does when it runs on
+    # the already-flipped proposal bytes. The staged values needed
+    # are all recoverable from the staged transition proof itself:
+    # old_lineage_root (the pre-stage root), new_historical_digest
+    # (the new map digest) and consumed_mapping_digest are
+    # flip-independent, so only the policy-digest leg changes.
+    transition = committed.get("transition_proof")
+    # A staged candidate always carries a transition digest on its
+    # new lineage; a hand-built candidate without one keeps the old
+    # flags-only behaviour (its policy bytes were never staged, so
+    # there is no staged digest to realign).
+    if (type(transition) is dict and lineages
+            and lineages[-1].get("transition_digest")
+            and all(type(transition.get(field)) is str
+                    and transition[field]
+                    for field in ("old_lineage_root",
+                                  "new_historical_digest",
+                                  "consumed_mapping_digest"))):
+        flipped_policy = committed["checkpoint"]["policy"]
+        try:
+            flipped_digest = policy_digest(flipped_policy)
+        except (ValueError, KeyError, TypeError):
+            return committed
+        if flipped_digest == transition.get("new_policy_digest"):
+            # Already-flipped stage (identity): every derived field
+            # already binds the confirmed bytes; nothing to redo.
+            return committed
+        new_root = _sha_text(transition["old_lineage_root"]
+                             + transition["new_historical_digest"]
+                             + flipped_digest
+                             + transition["consumed_mapping_digest"])
+        new_transition = dict(transition)
+        new_transition["new_policy_digest"] = flipped_digest
+        new_transition["new_lineage_root"] = new_root
+        new_digest = hashlib.sha256(
+            _enc_transition_proof(new_transition)).hexdigest()
+        committed["transition_proof"] = new_transition
+        committed["checkpoint"]["lineage_root"] = new_root
+        new_lineage = lineages[-1]
+        new_lineage["id"] = (f"lineage-{flipped_policy['generation']}-"
+                             f"{flipped_digest}")
+        new_lineage["transition_digest"] = new_digest
     return committed
 
 
