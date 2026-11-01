@@ -1,0 +1,1496 @@
+{
+  "schema": "az03-round22-sanitized-fixture-diagnostics-v1",
+  "source_commit": "53cc7d7b16dea3e9dcfcf209c58fb20656994326",
+  "raw_private_logs_exported": false,
+  "runs": [
+    {
+      "tag": "round22-diagnostic-strategy600",
+      "diagnostics": [
+        {
+          "journal_wall_time": "20:09:56.280",
+          "message": "AZ03 item7 stage=strategy_fixtures_done elapsed_ms=750"
+        },
+        {
+          "journal_wall_time": "20:09:56.302",
+          "message": "strategy_guard_diag variant=0 ready=true target_restore=true clean_restore=true bad_ok=false bad_ds=1 bad_ps=0 bad_error=strategy_h1 good_target=true good_clean=true good_target_error= good_clean_error= step_equal=true state_equal=true seed_index=-1"
+        },
+        {
+          "journal_wall_time": "20:09:56.315",
+          "message": "strategy_guard_diag variant=1 ready=true target_restore=true clean_restore=true bad_ok=false bad_ds=1 bad_ps=0 bad_error=strategy_input good_target=true good_clean=true good_target_error= good_clean_error= step_equal=true state_equal=true seed_index=-1"
+        },
+        {
+          "journal_wall_time": "20:09:56.333",
+          "message": "strategy_guard_diag variant=2 ready=true target_restore=true clean_restore=true bad_ok=false bad_ds=1 bad_ps=0 bad_error=liquidity_mapping good_target=true good_clean=true good_target_error= good_clean_error= step_equal=true state_equal=true seed_index=-1"
+        },
+        {
+          "journal_wall_time": "20:09:56.351",
+          "message": "strategy_guard_diag variant=3 ready=true target_restore=true clean_restore=true bad_ok=false bad_ds=1 bad_ps=0 bad_error=h1_decimal_range good_target=true good_clean=true good_target_error= good_clean_error= step_equal=true state_equal=true seed_index=-1"
+        },
+        {
+          "journal_wall_time": "20:09:56.370",
+          "message": "strategy_guard_diag variant=4 ready=true target_restore=true clean_restore=true bad_ok=false bad_ds=1 bad_ps=0 bad_error=strategy_h1 good_target=true good_clean=true good_target_error= good_clean_error= step_equal=true state_equal=true seed_index=-1"
+        },
+        {
+          "journal_wall_time": "20:09:56.371",
+          "message": "strategy_guard_diag variant=5 ready=false target_restore=false clean_restore=false bad_ok=false bad_ds=0 bad_ps=0 bad_error=strategy_input good_target=false good_clean=false good_target_error=strategy_input good_clean_error=strategy_input step_equal=true state_equal=true seed_index=-1"
+        },
+        {
+          "journal_wall_time": "20:09:56.372",
+          "message": "strategy_guard_diag variant=6 ready=false target_restore=false clean_restore=false bad_ok=false bad_ds=0 bad_ps=0 bad_error=strategy_input good_target=false good_clean=false good_target_error=strategy_input good_clean_error=strategy_input step_equal=true state_equal=true seed_index=-1"
+        },
+        {
+          "journal_wall_time": "20:09:56.372",
+          "message": "AZ03 item7 stage=strategy_corrupt_start elapsed_ms=94"
+        }
+      ],
+      "fatal_errors": [
+        "array out of range in 'StrategyCases.mqh' (332,48)"
+      ],
+      "last_assertion": {
+        "journal_wall_time": "20:09:56.372",
+        "result": "FAILED",
+        "assertion": "strategy_bad_step_valid_retry_6"
+      },
+      "failed_assertions_with_timestamps": [
+        {
+          "journal_wall_time": "20:09:56.371",
+          "result": "FAILED",
+          "assertion": "strategy_bad_step_rejected_5"
+        },
+        {
+          "journal_wall_time": "20:09:56.371",
+          "result": "FAILED",
+          "assertion": "strategy_bad_step_valid_retry_5"
+        },
+        {
+          "journal_wall_time": "20:09:56.372",
+          "result": "FAILED",
+          "assertion": "strategy_bad_step_rejected_6"
+        },
+        {
+          "journal_wall_time": "20:09:56.372",
+          "result": "FAILED",
+          "assertion": "strategy_bad_step_valid_retry_6"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-broker_sessions01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:55:42.706",
+        "result": "PASSED",
+        "assertion": "g3_unready_day_zero_ticks_no_carryover"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-clock_integration01",
+      "diagnostics": [
+        {
+          "journal_wall_time": "19:53:15.772",
+          "message": "AZ03 replay diagnostic stage=advance_manifest code=operating_head_digest head_seq=609 walked_batches=0 pending_batch=0"
+        },
+        {
+          "journal_wall_time": "19:53:15.957",
+          "message": "AZ03 item7 stage=clockint_bar_done elapsed_ms=18406"
+        },
+        {
+          "journal_wall_time": "19:53:15.957",
+          "message": "AZ03 item7 stage=clockint_orphan_start elapsed_ms=18406"
+        },
+        {
+          "journal_wall_time": "19:53:16.022",
+          "message": "AZ03 item7 stage=clockint_orphan_replay status=1 head_seq=10 retained_records=10 elapsed_ms=18468"
+        },
+        {
+          "journal_wall_time": "19:53:16.030",
+          "message": "AZ03 item7 stage=clockint_candidate_start elapsed_ms=18484"
+        },
+        {
+          "journal_wall_time": "19:53:16.301",
+          "message": "AZ03 item7 stage=clockint_cases_complete elapsed_ms=18750"
+        }
+      ],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:53:16.301",
+        "result": "FAILED",
+        "assertion": "round20_candidate_result_unchanged_after_confirm"
+      },
+      "failed_assertions_with_timestamps": [
+        {
+          "journal_wall_time": "19:53:16.301",
+          "result": "FAILED",
+          "assertion": "round20_candidate_loop_published"
+        },
+        {
+          "journal_wall_time": "19:53:16.301",
+          "result": "FAILED",
+          "assertion": "round20_candidate_confirm_commits_policy"
+        },
+        {
+          "journal_wall_time": "19:53:16.301",
+          "result": "FAILED",
+          "assertion": "round20_candidate_result_unchanged_after_confirm"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-clock_producer01",
+      "diagnostics": [
+        {
+          "journal_wall_time": "19:53:41.465",
+          "message": "AZ03 item7 stage=producer_restart_begin head_seq=14 retained_records=14 retained_bytes=19495 elapsed_ms=94"
+        },
+        {
+          "journal_wall_time": "19:53:41.466",
+          "message": "AZ03 item7 stage=producer_restart_begin_done begin=1 next_seq=15 elapsed_ms=94"
+        },
+        {
+          "journal_wall_time": "19:53:41.485",
+          "message": "AZ03 item7 stage=producer_restart_commit_done elapsed_ms=125"
+        },
+        {
+          "journal_wall_time": "19:53:45.947",
+          "message": "AZ03 item7 stage=producer_beginstep_calls cursor_calls=517 writer_calls=517 elapsed_ms=4578"
+        },
+        {
+          "journal_wall_time": "19:53:46.003",
+          "message": "AZ03 item7 stage=producer_cases_complete elapsed_ms=4641"
+        }
+      ],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:53:46.003",
+        "result": "PASSED",
+        "assertion": "sectionB_restore_tampered_digest_refused"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-clock_provisioning01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:56:30.021",
+        "result": "PASSED",
+        "assertion": "round18_published_candidate_deleted_refused"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-contracts01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:56:08.069",
+        "result": "PASSED",
+        "assertion": "typed_defaults_and_position_array"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-controller01",
+      "diagnostics": [
+        {
+          "journal_wall_time": "19:45:29.457",
+          "message": "p4 phase seed order=0 seeded=false code="
+        },
+        {
+          "journal_wall_time": "19:45:29.477",
+          "message": "p4 phase seed order=1 seeded=false code="
+        },
+        {
+          "journal_wall_time": "19:45:29.748",
+          "message": "p4 localinput begin mono=39339187"
+        },
+        {
+          "journal_wall_time": "19:45:29.750",
+          "message": "p4 elapsed tag=localinput-configure mono_start=39339203 mono_end=39339203 mono_ms=0 micro_ms=0.001"
+        },
+        {
+          "journal_wall_time": "19:45:29.750",
+          "message": "p4 servicebin tag=localinput-absent-before exists=false size=-1 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:45:29.750",
+          "message": "p4 localinput absent-load begin mono=39339203"
+        },
+        {
+          "journal_wall_time": "19:45:29.750",
+          "message": "p4 elapsed tag=localinput-absent-load mono_start=39339203 mono_end=39339203 mono_ms=0 micro_ms=0.015"
+        },
+        {
+          "journal_wall_time": "19:45:29.750",
+          "message": "p4 servicebin tag=localinput-absent-after exists=false size=-1 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:45:29.750",
+          "message": "p4 localinput absent-load end ok=true code=local_input_absent"
+        },
+        {
+          "journal_wall_time": "19:45:29.757",
+          "message": "p4 servicebin tag=localinput-roundtrip-before exists=true size=746 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:45:29.757",
+          "message": "p4 elapsed tag=localinput-roundtrip-load mono_start=39339203 mono_end=39339203 mono_ms=0 micro_ms=0.164"
+        },
+        {
+          "journal_wall_time": "19:45:29.757",
+          "message": "p4 servicebin tag=localinput-roundtrip-after exists=true size=746 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:45:29.757",
+          "message": "p4 localinput load tag=roundtrip file=true ok=true code=local_input_absent id=local-given"
+        },
+        {
+          "journal_wall_time": "19:45:29.762",
+          "message": "p4 servicebin tag=localinput-partial-before exists=true size=744 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:45:29.762",
+          "message": "p4 elapsed tag=localinput-partial-load mono_start=39339203 mono_end=39339203 mono_ms=0 micro_ms=0.091"
+        },
+        {
+          "journal_wall_time": "19:45:29.762",
+          "message": "p4 servicebin tag=localinput-partial-after exists=true size=744 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:45:29.762",
+          "message": "p4 localinput load tag=partial file=true ok=false code=local_input_partial"
+        },
+        {
+          "journal_wall_time": "19:45:29.769",
+          "message": "p4 servicebin tag=localinput-checksum-before exists=true size=699 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:45:29.769",
+          "message": "p4 elapsed tag=localinput-checksum-load mono_start=39339218 mono_end=39339218 mono_ms=0 micro_ms=0.141"
+        },
+        {
+          "journal_wall_time": "19:45:29.769",
+          "message": "p4 servicebin tag=localinput-checksum-after exists=true size=699 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:45:29.769",
+          "message": "p4 localinput load tag=checksum file=true ok=false code=local_input_checksum"
+        },
+        {
+          "journal_wall_time": "19:45:29.777",
+          "message": "p4 servicebin tag=localinput-wrongbinding-before exists=true size=756 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:45:29.777",
+          "message": "p4 elapsed tag=localinput-wrongbinding-load mono_start=39339218 mono_end=39339218 mono_ms=0 micro_ms=0.133"
+        },
+        {
+          "journal_wall_time": "19:45:29.777",
+          "message": "p4 servicebin tag=localinput-wrongbinding-after exists=true size=756 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:45:29.777",
+          "message": "p4 localinput load tag=wrongbinding file=true ok=false code=service_invalid"
+        },
+        {
+          "journal_wall_time": "19:45:29.782",
+          "message": "p4 servicebin tag=localinput-trailing-before exists=true size=750 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:45:29.782",
+          "message": "p4 elapsed tag=localinput-trailing-load mono_start=39339234 mono_end=39339234 mono_ms=0 micro_ms=0.07"
+        },
+        {
+          "journal_wall_time": "19:45:29.782",
+          "message": "p4 servicebin tag=localinput-trailing-after exists=true size=750 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:45:29.782",
+          "message": "p4 localinput load tag=trailing file=true ok=false code=local_input_partial"
+        },
+        {
+          "journal_wall_time": "19:45:29.928",
+          "message": "p4 localinput end mono=39339375"
+        },
+        {
+          "journal_wall_time": "19:51:32.327",
+          "message": "AZ03 replay diagnostic stage=timer_advance_error phase=2 code=operating_replay_lineage staged_seq=1 committed_seq=0"
+        }
+      ],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:51:32.426",
+        "result": "PASSED",
+        "assertion": "activation_replay_generation_refused"
+      },
+      "failed_assertions_with_timestamps": [
+        {
+          "journal_wall_time": "19:45:29.457",
+          "result": "FAILED",
+          "assertion": "phase_fixture_has_real_feed_strategy_bot_and_manual_evidence_0"
+        },
+        {
+          "journal_wall_time": "19:45:29.477",
+          "result": "FAILED",
+          "assertion": "phase_fixture_has_real_feed_strategy_bot_and_manual_evidence_1"
+        },
+        {
+          "journal_wall_time": "19:51:32.406",
+          "result": "FAILED",
+          "assertion": "clock_recovery_timer_accepts_operating_frame"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-execution01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "20:00:37.847",
+        "result": "PASSED",
+        "assertion": "o1_manager_guard_no_duplicate_intent"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-execution_tester01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "20:01:06.977",
+        "result": "PASSED",
+        "assertion": "native_executor_end_to_end"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-feed01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:57:34.639",
+        "result": "PASSED",
+        "assertion": "tester_gmt_is_not_mapping_evidence"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-h101",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:58:07.642",
+        "result": "PASSED",
+        "assertion": "h1_restore_mixed_utc_formation_edges_compare_instants"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-ifvg01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:58:43.996",
+        "result": "PASSED",
+        "assertion": "ifvg_fix1_crossing_ny17_bar_valid_restore_continuation"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-management01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "20:01:42.198",
+        "result": "PASSED",
+        "assertion": "conversion_expiry_preserves_original_state_manual_bot_conversion_expire"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-migration01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "20:02:08.755",
+        "result": "PASSED",
+        "assertion": "migration_27_committed_payload_ends_with_checkpoint_bytes"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-observe01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "20:02:36.967",
+        "result": "PASSED",
+        "assertion": "observe_bad_provenance_writes_nothing_2"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-order_block01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:59:14.831",
+        "result": "PASSED",
+        "assertion": "ob_fix1_valid_continuation_3"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-replay01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "20:08:31.424",
+        "result": "PASSED",
+        "assertion": "replay_eligible_setup_15_second_gate"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-risk01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "20:00:07.696",
+        "result": "PASSED",
+        "assertion": "shared_producer_only_target_management_prerequisites_9"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-services01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:39:14.265",
+        "result": "PASSED",
+        "assertion": "optional_restart_explicit_mode_status"
+      },
+      "failed_assertions_with_timestamps": [
+        {
+          "journal_wall_time": "19:39:14.084",
+          "result": "FAILED",
+          "assertion": "round20_legacy_restart_producer_not_restored"
+        },
+        {
+          "journal_wall_time": "19:39:14.185",
+          "result": "FAILED",
+          "assertion": "round20_candidate_stale_challenge_refused"
+        },
+        {
+          "journal_wall_time": "19:39:14.185",
+          "result": "FAILED",
+          "assertion": "round20_candidate_wrong_marker_refused"
+        },
+        {
+          "journal_wall_time": "19:39:14.185",
+          "result": "FAILED",
+          "assertion": "round20_candidate_substituted_digest_refused"
+        },
+        {
+          "journal_wall_time": "19:39:14.186",
+          "result": "FAILED",
+          "assertion": "round20_candidate_expired_refused"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-smoke-red01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:57:10.189",
+        "result": "FAILED",
+        "assertion": "actual_native_version"
+      },
+      "failed_assertions_with_timestamps": [
+        {
+          "journal_wall_time": "19:57:10.189",
+          "result": "FAILED",
+          "assertion": "actual_native_version"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-smoke01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:56:50.462",
+        "result": "PASSED",
+        "assertion": "actual_native_version"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-state01",
+      "diagnostics": [],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:59:41.690",
+        "result": "PASSED",
+        "assertion": "journal_trailer_recovery_ordinary_commit_has_no_stale_candidate"
+      },
+      "failed_assertions_with_timestamps": []
+    },
+    {
+      "tag": "round22-matrix-strategy01",
+      "diagnostics": [
+        {
+          "journal_wall_time": "19:54:28.452",
+          "message": "AZ03 item7 stage=strategy_fixtures_done elapsed_ms=703"
+        },
+        {
+          "journal_wall_time": "19:54:28.470",
+          "message": "strategy_guard_diag variant=0 ready=true target_restore=true clean_restore=true bad_ok=false bad_ds=1 bad_ps=0 bad_error=strategy_h1 good_target=true good_clean=true good_target_error= good_clean_error= step_equal=true state_equal=true seed_index=-1"
+        },
+        {
+          "journal_wall_time": "19:54:28.481",
+          "message": "strategy_guard_diag variant=1 ready=true target_restore=true clean_restore=true bad_ok=false bad_ds=1 bad_ps=0 bad_error=strategy_input good_target=true good_clean=true good_target_error= good_clean_error= step_equal=true state_equal=true seed_index=-1"
+        },
+        {
+          "journal_wall_time": "19:54:28.499",
+          "message": "strategy_guard_diag variant=2 ready=true target_restore=true clean_restore=true bad_ok=false bad_ds=1 bad_ps=0 bad_error=liquidity_mapping good_target=true good_clean=true good_target_error= good_clean_error= step_equal=true state_equal=true seed_index=-1"
+        },
+        {
+          "journal_wall_time": "19:54:28.517",
+          "message": "strategy_guard_diag variant=3 ready=true target_restore=true clean_restore=true bad_ok=false bad_ds=1 bad_ps=0 bad_error=h1_decimal_range good_target=true good_clean=true good_target_error= good_clean_error= step_equal=true state_equal=true seed_index=-1"
+        },
+        {
+          "journal_wall_time": "19:54:28.536",
+          "message": "strategy_guard_diag variant=4 ready=true target_restore=true clean_restore=true bad_ok=false bad_ds=1 bad_ps=0 bad_error=strategy_h1 good_target=true good_clean=true good_target_error= good_clean_error= step_equal=true state_equal=true seed_index=-1"
+        },
+        {
+          "journal_wall_time": "19:54:28.536",
+          "message": "strategy_guard_diag variant=5 ready=false target_restore=false clean_restore=false bad_ok=false bad_ds=0 bad_ps=0 bad_error=strategy_input good_target=false good_clean=false good_target_error=strategy_input good_clean_error=strategy_input step_equal=true state_equal=true seed_index=-1"
+        },
+        {
+          "journal_wall_time": "19:54:28.537",
+          "message": "strategy_guard_diag variant=6 ready=false target_restore=false clean_restore=false bad_ok=false bad_ds=0 bad_ps=0 bad_error=strategy_input good_target=false good_clean=false good_target_error=strategy_input good_clean_error=strategy_input step_equal=true state_equal=true seed_index=-1"
+        },
+        {
+          "journal_wall_time": "19:54:28.537",
+          "message": "AZ03 item7 stage=strategy_corrupt_start elapsed_ms=78"
+        }
+      ],
+      "fatal_errors": [
+        "array out of range in 'StrategyCases.mqh' (332,48)"
+      ],
+      "last_assertion": {
+        "journal_wall_time": "19:54:28.537",
+        "result": "FAILED",
+        "assertion": "strategy_bad_step_valid_retry_6"
+      },
+      "failed_assertions_with_timestamps": [
+        {
+          "journal_wall_time": "19:54:28.536",
+          "result": "FAILED",
+          "assertion": "strategy_bad_step_rejected_5"
+        },
+        {
+          "journal_wall_time": "19:54:28.536",
+          "result": "FAILED",
+          "assertion": "strategy_bad_step_valid_retry_5"
+        },
+        {
+          "journal_wall_time": "19:54:28.537",
+          "result": "FAILED",
+          "assertion": "strategy_bad_step_rejected_6"
+        },
+        {
+          "journal_wall_time": "19:54:28.537",
+          "result": "FAILED",
+          "assertion": "strategy_bad_step_valid_retry_6"
+        }
+      ]
+    },
+    {
+      "tag": "round22-standalone-controller01",
+      "diagnostics": [
+        {
+          "journal_wall_time": "19:42:51.023",
+          "message": "p4 localinput begin mono=39180468"
+        },
+        {
+          "journal_wall_time": "19:42:51.024",
+          "message": "p4 elapsed tag=localinput-configure mono_start=39180468 mono_end=39180468 mono_ms=0 micro_ms=0.001"
+        },
+        {
+          "journal_wall_time": "19:42:51.025",
+          "message": "p4 servicebin tag=localinput-absent-before exists=false size=-1 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:42:51.025",
+          "message": "p4 localinput absent-load begin mono=39180468"
+        },
+        {
+          "journal_wall_time": "19:42:51.025",
+          "message": "p4 elapsed tag=localinput-absent-load mono_start=39180468 mono_end=39180468 mono_ms=0 micro_ms=0.024"
+        },
+        {
+          "journal_wall_time": "19:42:51.025",
+          "message": "p4 servicebin tag=localinput-absent-after exists=false size=-1 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:42:51.025",
+          "message": "p4 localinput absent-load end ok=true code=local_input_absent"
+        },
+        {
+          "journal_wall_time": "19:42:51.033",
+          "message": "p4 servicebin tag=localinput-roundtrip-before exists=true size=746 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:42:51.033",
+          "message": "p4 elapsed tag=localinput-roundtrip-load mono_start=39180484 mono_end=39180484 mono_ms=0 micro_ms=0.242"
+        },
+        {
+          "journal_wall_time": "19:42:51.033",
+          "message": "p4 servicebin tag=localinput-roundtrip-after exists=true size=746 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:42:51.033",
+          "message": "p4 localinput load tag=roundtrip file=true ok=true code=local_input_absent id=local-given"
+        },
+        {
+          "journal_wall_time": "19:42:51.041",
+          "message": "p4 servicebin tag=localinput-partial-before exists=true size=744 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:42:51.041",
+          "message": "p4 elapsed tag=localinput-partial-load mono_start=39180484 mono_end=39180484 mono_ms=0 micro_ms=0.197"
+        },
+        {
+          "journal_wall_time": "19:42:51.041",
+          "message": "p4 servicebin tag=localinput-partial-after exists=true size=744 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:42:51.041",
+          "message": "p4 localinput load tag=partial file=true ok=false code=local_input_partial"
+        },
+        {
+          "journal_wall_time": "19:42:51.047",
+          "message": "p4 servicebin tag=localinput-checksum-before exists=true size=699 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:42:51.047",
+          "message": "p4 elapsed tag=localinput-checksum-load mono_start=39180500 mono_end=39180500 mono_ms=0 micro_ms=0.11"
+        },
+        {
+          "journal_wall_time": "19:42:51.047",
+          "message": "p4 servicebin tag=localinput-checksum-after exists=true size=699 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:42:51.047",
+          "message": "p4 localinput load tag=checksum file=true ok=false code=local_input_checksum"
+        },
+        {
+          "journal_wall_time": "19:42:51.052",
+          "message": "p4 servicebin tag=localinput-wrongbinding-before exists=true size=756 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:42:51.052",
+          "message": "p4 elapsed tag=localinput-wrongbinding-load mono_start=39180500 mono_end=39180500 mono_ms=0 micro_ms=0.152"
+        },
+        {
+          "journal_wall_time": "19:42:51.052",
+          "message": "p4 servicebin tag=localinput-wrongbinding-after exists=true size=756 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:42:51.052",
+          "message": "p4 localinput load tag=wrongbinding file=true ok=false code=service_invalid"
+        },
+        {
+          "journal_wall_time": "19:42:51.061",
+          "message": "p4 servicebin tag=localinput-trailing-before exists=true size=750 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:42:51.061",
+          "message": "p4 elapsed tag=localinput-trailing-load mono_start=39180500 mono_end=39180500 mono_ms=0 micro_ms=0.088"
+        },
+        {
+          "journal_wall_time": "19:42:51.061",
+          "message": "p4 servicebin tag=localinput-trailing-after exists=true size=750 dir_len=108"
+        },
+        {
+          "journal_wall_time": "19:42:51.061",
+          "message": "p4 localinput load tag=trailing file=true ok=false code=local_input_partial"
+        },
+        {
+          "journal_wall_time": "19:42:51.200",
+          "message": "p4 localinput end mono=39180640"
+        }
+      ],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "19:42:51.200",
+        "result": "PASSED",
+        "assertion": "publication_continues_from_durable_ack"
+      },
+      "failed_assertions_with_timestamps": []
+    }
+  ],
+  "selected_assertions": [
+    {
+      "tag": "round22-matrix-broker_sessions01",
+      "assertions": [
+        {
+          "assertion": "broker_driver_stale_day_discarded_not_backfilled",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "broker_driver_gap_finalize_refused_no_backfill",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "broker_driver_unbound_quote_ignored",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_boundary_fixture_owned",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_boundary_fixture_receipt",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_boundary_observe_started",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_boundary_configured",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_pre_day_fresh_quote_uncounted",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_exact_day_start_quote_counted",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_exact_fifteen_second_quote_counted",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_sixteen_second_quote_ignored",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_rollover_excludes_next_day_quote_from_prior_day",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_tuesday_finalized",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_monday_ticks_exact_boundaries_only",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_tuesday_quote_counted_for_tuesday_only",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_wednesday_finalize_still_bound_refused",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_unready_fixture_owned",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_unready_fixture_receipt",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_unready_observe_started",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_unready_configured",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_unready_monday_begins_with_quote",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_unready_rollover_finalizes_monday",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_unready_day_finalizes_zero_ticks",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_monday_tick_preserved",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "g3_unready_day_zero_ticks_no_carryover",
+          "result": "PASSED"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-clock_integration01",
+      "assertions": [
+        {
+          "assertion": "round18_ordinary_commit_makes_export_stale",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_startup_repairs_stale_export_from_tip",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_repaired_export_verifies_against_new_tip",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "sectionB_restart_bounded_calls_service_ready",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_item2_advance_scratch_multibatch_reaches_ready_in_five_calls",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "timer_short_root_home_fits_bound",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "timer_original_home_bound_consistent",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_panel_staged_candidate_published",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_panel_new_stage_clears_published_flag",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_production_startup_restore_preserves_rows_without_lease",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_item3_stepped_candidate_coverage_refused",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_item3_recovery_candidate_validate_pass",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_item3_recovery_candidate_without_transition_refused",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_item3_panel_failed_publish_sets_latch",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_item3_panel_cancel_clears_latch",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_item3_panel_failed_publish_sets_latch_again",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_item3_panel_success_clears_latch",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_item3_panel_new_stage_clears_latch",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_candidate_loop_published",
+          "result": "FAILED"
+        },
+        {
+          "assertion": "round20_candidate_confirm_commits_policy",
+          "result": "FAILED"
+        },
+        {
+          "assertion": "round20_candidate_result_unchanged_after_confirm",
+          "result": "FAILED"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-clock_producer01",
+      "assertions": [
+        {
+          "assertion": "clockprod_lineage_digest_bound",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "clockprod_producer_exact_bound_symbol",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "path_bound_absolute_258_accepted",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "path_bound_absolute_259_refused",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "path_bound_unicode_258_accepted",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "path_bound_unicode_259_refused",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "path_bound_relative_258_accepted",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "path_bound_relative_259_refused",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "path_bound_relative_traversal_refused",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "path_bound_relative_rooted_refused",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "path_bound_store_failed_reconfigure_invalidates",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "path_bound_writer_failed_reconfigure_invalidates",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "path_bound_writer_relative_overlimit_refused",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "path_bound_canonical_publication_verified",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "path_bound_truncated_names_refused",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "path_bound_existing_artifact_mismatch_refused",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "sectionB_restore_fresh_pair_seed_no_backfill",
+          "result": "PASSED"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-clock_provisioning01",
+      "assertions": [
+        {
+          "assertion": "round18_candidate_overlimit_refuses_before_publication",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_candidate_atlimit_publishes_full_digest_with_readback",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_published_candidate_gate_pass",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_published_candidate_substituted_refused",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_published_candidate_deleted_refused",
+          "result": "PASSED"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-contracts01",
+      "assertions": [
+        {
+          "assertion": "raw_v2_full_record_boundary",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "raw_v2_complete_wrapper_boundary",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "raw_v2_complete_wrapper_decode_boundary",
+          "result": "PASSED"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-controller01",
+      "assertions": [
+        {
+          "assertion": "batch_internal_reconciliation_fills",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "ambiguous_send_receipt_durable_without_fill_claim",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "local_input_bound_directory",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_item3_newer_service_digest_tracks_newest_frame",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "live_clock_expires_at_exact_native_snapshot_boundary",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "near_close_reconnect_commits_cutoff_before200bar_backfill",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "clock_extension_interval_boundary_rejected_0",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "clock_extension_interval_boundary_rejected_1",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "clock_extension_interval_boundary_rejected_2",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "clock_extension_interval_boundary_rejected_3",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "clock_extension_interval_boundary_rejected_4",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "clock_extension_interval_boundary_rejected_5",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_item3_extension_service_digest_persists_across_restart",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_item3_policy_checkpoint_lineage_installed",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "clock_recovery_short_root_home_fits_bound",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_item3_recovery_checkpoint_lineages_committed",
+          "result": "PASSED"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-execution01",
+      "assertions": [
+        {
+          "assertion": "fill_consumes_region_0",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "region_uses_proven_fill_clock_after_delayed_reconcile",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "proven_fill_event_published_once",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "fill_consumes_region_1",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "actual_fill_outward_tp_correction",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "actual_fill_risk_overrun_preserved",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "partial_fill_reserved_and_consumed",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "partial_fill_blocks_next_send",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "partial_fill_cancel_remainder_resolves",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "fill_consumes_region_3",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "fill_consumes_region_4",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "two_disjoint_fills_no_numeric_cap",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "fill_consumes_region_5",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "fill_consumes_region_6",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "fill_consumes_region_7",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "fill_consumes_region_8",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "fill_consumes_region_9",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "fill_consumes_region_12",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "fill_consumes_region_13",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "sell_fill_valuation_uses_executable_ask",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "quarantined_fill_event_published_only_after_commit_0",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "unexplained_protection_preserves_fill_without_adoption_0",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "quarantined_fill_event_published_only_after_commit_1",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "unexplained_protection_preserves_fill_without_adoption_1",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "review_legitimate_actual_fill_correction",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "review_actual_fill_correction_confirmed",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "quarantined_fill_event_published_only_after_commit_2",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "unexplained_protection_preserves_fill_without_adoption_2",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "history_only_fill_and_full_exit_events_3",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "history_only_fill_and_full_exit_events_4",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "quarantined_fill_event_published_only_after_commit_5",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "unexplained_protection_preserves_fill_without_adoption_5",
+          "result": "PASSED"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-execution_tester01",
+      "assertions": [
+        {
+          "assertion": "actual_native_OrderSend_simulated_fill",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "native_initial_fill_has_server_protection",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "actual_native_OrderSend_simulated_fill",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "native_initial_fill_has_server_protection",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "native_live_fill_missing_history_waits_without_progress",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "actual_native_executor_fill_reconciled",
+          "result": "PASSED"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-feed01",
+      "assertions": [
+        {
+          "assertion": "h1_boundary",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "h1_successor_boundary_holds_m5_transaction",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "checkpoint_bounded_originals",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "long_outage_bounded_chunks_no_drops",
+          "result": "PASSED"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-h101",
+      "assertions": [
+        {
+          "assertion": "h1_context_at_later_m5_boundary",
+          "result": "PASSED"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-management01",
+      "assertions": [
+        {
+          "assertion": "bot_containing_fill_bar_earns_before_next_rejection",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "two_be_positions_have_independent_original_fills",
+          "result": "PASSED"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-observe01",
+      "assertions": [
+        {
+          "assertion": "observe_real_callback_boundary_records_rollover",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "observe_evidence_recovers_without_backfill",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "observe_restart_never_backfills_outage",
+          "result": "PASSED"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-services01",
+      "assertions": [
+        {
+          "assertion": "timeout_bound",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "delivery_bound_configuration",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "service_executor_actual_unknown_without_fill",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "service_executor_unknown_consumable_without_fill_identity",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "service_executor_request_unicode_without_confirmed_fill",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "service_manual_request_never_claims_protection_or_fill",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "runtime_calendar_week_bounds",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "runtime_clock_expiry_boundary",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_restart_home_provisioned",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_restart_journal_absent_home",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_restart_loop_configured",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_service_acquisition_absent_refused",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_restart_producer_restored_without_lease",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_restart_producer_coverage_preserved",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_legacy_restart_home_provisioned",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_legacy_restart_journal_absent_home",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_legacy_restart_loop_configured",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_legacy_restart_producer_not_restored",
+          "result": "FAILED"
+        },
+        {
+          "assertion": "round18_item3_services_short_root_home_fits_bound",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_item3_services_segment_root_parses_both_roots",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round18_item3_services_long_root_bound_consistent",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_candidate_home_provisioned",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_candidate_request_published",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_candidate_loop_configured",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_candidate_acquired_via_step",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_candidate_result_published",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_candidate_result_validates",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_candidate_ready_frame_refused",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "round20_candidate_stale_challenge_refused",
+          "result": "FAILED"
+        },
+        {
+          "assertion": "round20_candidate_wrong_marker_refused",
+          "result": "FAILED"
+        },
+        {
+          "assertion": "round20_candidate_substituted_digest_refused",
+          "result": "FAILED"
+        },
+        {
+          "assertion": "round20_candidate_expired_refused",
+          "result": "FAILED"
+        }
+      ]
+    },
+    {
+      "tag": "round22-matrix-state01",
+      "assertions": [
+        {
+          "assertion": "inclusive_boundary_overlap_denied",
+          "result": "PASSED"
+        },
+        {
+          "assertion": "fill_before_confirmation_transactional",
+          "result": "PASSED"
+        }
+      ]
+    },
+    {
+      "tag": "round22-standalone-controller01",
+      "assertions": [
+        {
+          "assertion": "local_input_bound_directory",
+          "result": "PASSED"
+        }
+      ]
+    }
+  ]
+}
