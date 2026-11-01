@@ -1461,7 +1461,7 @@ string AZClockIntegrationCases()
    CAZFixtureRates rates2; AZFixtureSource(rates2); rates2.fail_read=true;
    string home2=""; AZStorageDirectory(AZCITimerRoot(),b2,home2,error);
    AZCIMakeDirs(home2);
-   CAZServiceInputs inputs2;
+   CAZServiceInputs inputs3;
    bool r20_svc_cfg=AZServiceWrite(home2+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9798\nconfig_id=native-fixture-config\nconfig_version=v1\n");
    AZClockMap ci_map2; AZCIMap(ci_map2); ci_map2.envelope.binding=b2;
    CAZBinaryIO r20_enc; uchar r20_enc_payload[];
@@ -1477,7 +1477,7 @@ string AZClockIntegrationCases()
    ci_config2.build_hash=az_controller_build; ci_config2.reference_hash=az_controller_reference; ci_config2.clock=ci_map2r;
    ArrayResize(ci_config2.economics,1); ci_config2.economics[0]=broker2.account.economics[0]; ci_config2.anchor=broker2.history; ci_config2.be_policy=AZManagementPolicy(b2);
    CAZController controller2;
-   bool r20_init_ok=r20_dec2_ok && inputs2.Configure(home2,b2,error) && controller2.Init(AZCITimerRoot(),b2,az_controller_build,az_controller_reference,error,GetPointer(broker2),GetPointer(rates2),GetPointer(inputs2),false);
+   bool r20_init_ok=r20_dec2_ok && inputs3.Configure(home2,b2,error) && controller2.Init(AZCITimerRoot(),b2,az_controller_build,az_controller_reference,error,GetPointer(broker2),GetPointer(rates2),GetPointer(inputs3),false);
    AZControlRequest r20_cfg; r20_cfg.binding=b2; r20_cfg.action="configuration"; r20_cfg.configuration=ci_config2;
    bool r20_cfg_staged=r20_init_ok && controller2.Stage(r20_cfg,error); bool r20_cfg_conf=r20_cfg_staged && controller2.Confirm(error);
    AZControlRequest r20_pol; r20_pol.binding=b2; r20_pol.action="clock_lease_policy"; r20_pol.lease_policy=ci_policy2;

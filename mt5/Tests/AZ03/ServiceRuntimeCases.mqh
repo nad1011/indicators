@@ -533,7 +533,7 @@ void AZOperatingLoopCases()
    // carry the runtime's own challenge (consumer/nonce), so the
    // challenge FILE is rewritten with it before the Loop runs.
    CAZClockRuntime r20_rt; r20_rt.SetUptimeForTest((long)GetTickCount64());
-   AZClockChallenge r20_rt_ch; r20_rt.Init(r20_binding,1,error); r20_rt.Challenge(r20_rt_ch);
+   AZClockChallenge r20_rt_ch; r20_rt.Init(r20_binding,1,error); r20_rt.Challenge(r20_rt_ch,error);
    bool r20_ch_ok=AZPublishClockChallenge(r20_home,r20_rt_ch,error);
    AZClockCandidateRequest r20_req; r20_req.binding=r20_binding; r20_req.request_id="req-cand-1"; r20_req.action="clock_lease_policy"; r20_req.challenge=r20_rt_ch;
    r20_req.staged_journal_sequence=0; r20_req.staged_owner_generation=1; r20_req.expires_uptime_msc=(long)GetTickCount64()+60000; r20_req.staged_state_digest=AZOperatingRuntimeHex("d");
