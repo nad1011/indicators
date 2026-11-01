@@ -695,9 +695,19 @@ void AZControllerManagementFixCases()
       ready.clock=AZFixtureClock(); ready.clock.envelope.binding=b; shared.value.feed.map_id=ready.clock.id; shared.value.feed.map_version=ready.clock.map_version;
       shared.value.feed.m5[0].server_close=opened; shared.value.feed.m5[0].server_open=opened-300; ready.inputs.map_id=ready.clock.id; ready.inputs.map_version=ready.clock.map_version;
       ready.inputs.completed_server=opened; AZRiskSealHistory(broker.history); AZSealSnapshot(broker.account,error);
-      CAZOwnership owner; CAZJournal journal; bool seeded=AZControllerOpen(owner,journal,shared,error); broker.shared=GetPointer(shared); broker.journal=GetPointer(journal); broker.auto_fill=true;
+      CAZOwnership owner; CAZJournal journal; string seed_first_stage="",seed_first_code="",seed_first_message=""; bool p4_ran=false,p4_ok=false;
+      bool seeded=AZControllerOpen(owner,journal,shared,error);
+      Print("p4 phase seed stage=open order=",order," ran=1 ok=",(seeded ? 1 : 0)," code=",error.code);
+      if(!seeded) { seed_first_stage="open"; seed_first_code=error.code; seed_first_message=error.message; }
+      broker.shared=GetPointer(shared); broker.journal=GetPointer(journal); broker.auto_fill=true;
       AZControllerReady(broker,shared,owner,ready); CAZExecutor executor(GetPointer(broker),GetPointer(journal),GetPointer(shared)); executor.SetReadiness(ready,broker.history.from_server); executor.SetBEPolicy(AZManagementPolicy(b));
-      AZDecision decision; seeded=seeded && executor.Enter(setup,(datetime)opened,decision,error); AZEvent events[]; seeded=seeded && executor.Reconcile((datetime)opened,events,error);
+      AZDecision decision; p4_ran=seeded; p4_ok=seeded && executor.Enter(setup,(datetime)opened,decision,error);
+      Print("p4 phase seed stage=enter order=",order," ran=",(p4_ran ? 1 : 0)," ok=",(p4_ok ? 1 : 0)," code=",(p4_ran ? error.code : seed_first_code));
+      if(p4_ran && !p4_ok && seed_first_stage=="") { seed_first_stage="enter"; seed_first_code=error.code; seed_first_message=error.message; }
+      seeded=p4_ok; AZEvent events[]; p4_ran=seeded; p4_ok=seeded && executor.Reconcile((datetime)opened,events,error);
+      Print("p4 phase seed stage=reconcile order=",order," ran=",(p4_ran ? 1 : 0)," ok=",(p4_ok ? 1 : 0)," code=",(p4_ran ? error.code : seed_first_code));
+      if(p4_ran && !p4_ok && seed_first_stage=="") { seed_first_stage="reconcile"; seed_first_code=error.code; seed_first_message=error.message; }
+      seeded=p4_ok;
       AZBrokerPosition p; p.ticket="3000"; p.identifier="4000"; p.magic="0"; p.symbol="NAS100"; p.direction="long"; p.lots=2; p.entry=1000; p.stop=995; p.target=1234; p.opened_server=opened-3600;
       p.quote=broker.account.quote; p.spec=broker.account.economics[0].spec; p.quote_ready=true; p.spec_ready=true; p.valuation_ready=true;
       int n=ArraySize(broker.account.positions); ArrayResize(broker.account.positions,n+1); broker.account.positions[n]=p;
@@ -705,7 +715,10 @@ void AZControllerManagementFixCases()
       AZManagementReady(broker,shared,ready,owner.Generation()); executor.SetReadiness(ready,broker.history.from_server); CAZManualBE manual(GetPointer(broker),GetPointer(journal),GetPointer(shared),GetPointer(executor)); manual.SetReadiness(ready);
       AZManualConsent consent; consent.envelope.binding=b; consent.id="phase-consent"; consent.ticket="3000"; consent.identifier="4000"; consent.magic="0"; consent.symbol="NAS100"; consent.direction="long";
       consent.lots=2; consent.entry=1000; consent.current_stop=995; consent.target=1234; consent.initial_stop=990; consent.original_atr=4; consent.original_tick_size=0.01;
-      consent.confirmed=true; consent.confirmed_server=opened; consent.expires_server=opened+60; consent.be_policy=AZManagementPolicy(b); seeded=seeded && manual.Adopt(consent,error);
+      consent.confirmed=true; consent.confirmed_server=opened; consent.expires_server=opened+60; consent.be_policy=AZManagementPolicy(b); p4_ran=seeded; p4_ok=seeded && manual.Adopt(consent,error);
+      Print("p4 phase seed stage=adopt order=",order," ran=",(p4_ran ? 1 : 0)," ok=",(p4_ok ? 1 : 0)," code=",(p4_ran ? error.code : seed_first_code));
+      if(p4_ran && !p4_ok && seed_first_stage=="") { seed_first_stage="adopt"; seed_first_code=error.code; seed_first_message=error.message; }
+      seeded=p4_ok;
       p.ticket="3002"; p.identifier="4002"; n=ArraySize(broker.account.positions); ArrayResize(broker.account.positions,n+1); broker.account.positions[n]=p;
       if(order==1) { AZBrokerPosition swap=broker.account.positions[0]; broker.account.positions[0]=broker.account.positions[1]; broker.account.positions[1]=swap; }
       CAZFixtureRates rates; AZFixtureSource(rates); rates.observation.server_epoch=close-1;
@@ -713,20 +726,40 @@ void AZControllerManagementFixCases()
       long hour=(close-1)/3600*3600; for(int i=0;i<=100;i++) { AZFixtureBar(rates.hour[i],hour-(100-i)*3600,3600); rates.hour[i].envelope.binding.symbol="NAS100"; }
       AZBar rejection[]; AZManagementBars(rejection,7,close,true);
       for(int i=0;i<7;i++) { rejection[i].envelope.binding.symbol="NAS100"; rejection[i].open+=90; rejection[i].high+=90; rejection[i].low+=90; rejection[i].close+=90; rates.five[194+i]=rejection[i]; }
-      CAZFeed feed; AZHealth health; AZBar five[],hours[]; seeded=seeded && feed.Configure("NAS100",ready.clock,GetPointer(rates),error) && AZFixtureReady(feed,rates,five,hours,health,error);
-      CAZStrategy strategy; seeded=seeded && strategy.Init(broker.account.economics[0].spec,ready.clock,error); int used=0;
-      for(int i=0;seeded && i<ArraySize(five);i++)
+      CAZFeed feed; AZHealth health; AZBar five[],hours[]; p4_ran=seeded; p4_ok=seeded && feed.Configure("NAS100",ready.clock,GetPointer(rates),error);
+      Print("p4 phase seed stage=feed_configure order=",order," ran=",(p4_ran ? 1 : 0)," ok=",(p4_ok ? 1 : 0)," code=",(p4_ran ? error.code : seed_first_code));
+      if(p4_ran && !p4_ok && seed_first_stage=="") { seed_first_stage="feed_configure"; seed_first_code=error.code; seed_first_message=error.message; }
+      seeded=p4_ok; p4_ran=seeded; p4_ok=seeded && AZFixtureReady(feed,rates,five,hours,health,error);
+      Print("p4 phase seed stage=feed_ready order=",order," ran=",(p4_ran ? 1 : 0)," ok=",(p4_ok ? 1 : 0)," code=",(p4_ran ? error.code : seed_first_code));
+      if(p4_ran && !p4_ok && seed_first_stage=="") { seed_first_stage="feed_ready"; seed_first_code=error.code; seed_first_message=error.message; }
+      seeded=p4_ok;
+      CAZStrategy strategy; p4_ran=seeded; p4_ok=seeded && strategy.Init(broker.account.economics[0].spec,ready.clock,error);
+      Print("p4 phase seed stage=strategy_init order=",order," ran=",(p4_ran ? 1 : 0)," ok=",(p4_ok ? 1 : 0)," code=",(p4_ran ? error.code : seed_first_code));
+      if(p4_ran && !p4_ok && seed_first_stage=="") { seed_first_stage="strategy_init"; seed_first_code=error.code; seed_first_message=error.message; }
+      seeded=p4_ok; int used=0; bool p4_step_ran=seeded; int p4_step_fail=-1; string p4_step_code="";
+      if(p4_step_ran)
       {
-         AZBar known[]; while(used<ArraySize(hours) && hours[used].server_close<=five[i].server_close) { int count=ArraySize(known); ArrayResize(known,count+1); known[count]=hours[used++]; }
-         AZDecision decisions[]; AZSetup setups[]; seeded=strategy.Step(five[i],known,decisions,setups,error);
+         for(int i=0;i<ArraySize(five);i++)
+         {
+            AZBar known[]; while(used<ArraySize(hours) && hours[used].server_close<=five[i].server_close) { int count=ArraySize(known); ArrayResize(known,count+1); known[count]=hours[used++]; }
+            AZDecision decisions[]; AZSetup setups[]; if(!strategy.Step(five[i],known,decisions,setups,error)) { p4_step_fail=i; p4_step_code=error.code; seeded=false; break; }
+         }
       }
-      feed.Checkpoint(shared.value); seeded=seeded && strategy.Save(shared.value,error);
+      Print("p4 phase seed stage=strategy_step order=",order," ran=",(p4_step_ran ? 1 : 0)," ok=",(seeded ? 1 : 0)," fail_i=",p4_step_fail," code=",(p4_step_ran ? (p4_step_fail>=0 ? p4_step_code : error.code) : seed_first_code));
+      if(p4_step_ran && !seeded && seed_first_stage=="") { seed_first_stage="strategy_step"; seed_first_code=p4_step_code; seed_first_message=error.message; }
+      feed.Checkpoint(shared.value); p4_ran=seeded; p4_ok=seeded && strategy.Save(shared.value,error);
+      Print("p4 phase seed stage=strategy_save order=",order," ran=",(p4_ran ? 1 : 0)," ok=",(p4_ok ? 1 : 0)," code=",(p4_ran ? error.code : seed_first_code));
+      if(p4_ran && !p4_ok && seed_first_stage=="") { seed_first_stage="strategy_save"; seed_first_code=error.code; seed_first_message=error.message; }
+      seeded=p4_ok;
       broker.account.server_epoch=close-1; broker.account.quote.server_epoch=close-1; broker.history.until_server=close-1; AZRiskSealHistory(broker.history);
       for(int i=0;i<ArraySize(broker.account.positions);i++) broker.account.positions[i].quote=broker.account.quote;
       shared.value.controls.configuration=AZControllerConfiguration(broker,b); shared.value.controls.configuration.confirmed=true; shared.value.controls.requested_mode="Live";
       shared.value.controller.service_config_id=shared.value.controls.configuration.id; shared.value.controller.service_config_version="v1"; shared.value.controller.last_strategy_close=close-300;
-      AZState next=shared.value; seeded=seeded && AZManagementCommit(GetPointer(journal),GetPointer(shared),next,error); journal.Close(); owner.Release(error);
-      AZAssert(seeded,"phase_fixture_has_real_feed_strategy_bot_and_manual_evidence_"+IntegerToString(order)); if(!seeded) { Print("phase seed: ",error.code," ",error.message); Print("p4 phase seed order=",order," seeded=",seeded," code=",error.code); continue; }
+      AZState next=shared.value; p4_ran=seeded; p4_ok=seeded && AZManagementCommit(GetPointer(journal),GetPointer(shared),next,error);
+      Print("p4 phase seed stage=commit order=",order," ran=",(p4_ran ? 1 : 0)," ok=",(p4_ok ? 1 : 0)," code=",(p4_ran ? error.code : seed_first_code));
+      if(p4_ran && !p4_ok && seed_first_stage=="") { seed_first_stage="commit"; seed_first_code=error.code; seed_first_message=error.message; }
+      seeded=p4_ok; journal.Close(); owner.Release(error);
+      AZAssert(seeded,"phase_fixture_has_real_feed_strategy_bot_and_manual_evidence_"+IntegerToString(order)); if(!seeded) { Print("phase seed: ",seed_first_code," ",seed_first_message); Print("p4 phase seed order=",order," seeded=",seeded," code=",seed_first_code); continue; }
       broker.refresh_uptime=true; CAZControllerService service; service.absent=false; service.value.binding=b; service.value.id="phase-service"; service.value.sequence=1;
       service.value.produced_server=close-1; service.value.expires_server=close+599; service.value.calendar_status="ready"; service.value.calendar=ready.calendar; AZControllerClockProof(service.value,b,close-1);
       ulong p4_im0=GetTickCount64(); ulong p4_iu0=GetMicrosecondCount();
@@ -860,15 +893,37 @@ void AZControllerClockRecoveryCases()
    // this batch: one quote record (sequence 1, previous digest empty,
    // lineage from the authorized policy), giving an empty coverage
    // (a quote-only batch folds no rows), which is also what Timer's
-   // cursor computes from the same batch under its empty checkpoint
-   // lineages (a quote folds in learn mode; no lease or transition
+   // cursor computes from the same batch under the retained
+   // policy-1 lineage (a quote folds as an active-lineage record;
+   // no lease or transition
    // ever sets the coverage historical/generation fields).
    AZClockProofHead rec_head; AZClockCoverage rec_verified;
    CAZFileProofStore rec_store; CAZClockProofWriter rec_writer;
-   string rec_lineage_id=""; bool rec_id_ok=AZClockLineageId(controller_policy,rec_lineage_id,error);
+   // ROUND23 Item 5 FIX: the producer fixture MUST publish under
+   // the lineage the consumer actually retained, read back from the
+   // committed journal tip above (tip1), NOT recomputed from the
+   // local pre-Confirm policy copy. Controller.mqh flips
+   // staged.policy.confirmed=true at Confirm, and the confirmed flag
+   // is the last field of the encoded policy
+   // (OperatingClock.mqh AZOperatingCodeAZClockLeasePolicy), so the
+   // policy digest -- and therefore AZClockLineageId -- differs
+   // between the unconfirmed local copy and the committed policy.
+   // The old recomputation gave the record a lineage id Timer's
+   // cursor could not match against m_operating.lineages, so
+   // FoldOne refused with operating_replay_lineage even though the
+   // same record verified in isolation under its own rec_lineages.
+   // Taking tip1.lineages[0] wholesale makes divergence
+   // structurally impossible: tip1 is the journal-trailer checkpoint
+   // adopted as m_operating at the policy Confirm commit, so its
+   // lineage id is byte-identical to the retained lineage Timer
+   // validates against. No validation code is touched. The
+   // ArraySize gate fails closed: if the tip carried no lineage,
+   // rec_setup is false and the head-verified assert below fails
+   // instead of publishing under a default lineage.
+   string rec_lineage_id=""; bool rec_id_ok=ArraySize(tip1.lineages)==1;
+   if(rec_id_ok) rec_lineage_id=tip1.lineages[0].id;
    AZClockLineage rec_lineages[]; ArrayResize(rec_lineages,1);
-   rec_lineages[0].id=rec_lineage_id; rec_lineages[0].historical_digest=configured_digest;
-   rec_lineages[0].historical=configured.controls.configuration.clock; rec_lineages[0].policy=controller_policy;
+   if(rec_id_ok) rec_lineages[0]=tip1.lineages[0];
    bool rec_setup=rec_id_ok && rec_store.Configure(controller.Directory(),error) && rec_writer.Configure(rec_store,controller.Directory(),b,error) && rec_writer.Begin(rec_lineages,error);
    AZClockQuoteProof rec_quote; rec_quote.symbol=b.symbol; rec_quote.server_msc=broker.account.server_epoch*1000; rec_quote.observed_uptime_msc=(long)GetTickCount64(); rec_quote.active_lease_record=0; rec_quote.bid=broker.account.quote.bid; rec_quote.ask=broker.account.quote.ask;
    CAZBinaryIO rec_io; AZClockQuoteProof rec_copy=rec_quote; uchar rec_payload[];

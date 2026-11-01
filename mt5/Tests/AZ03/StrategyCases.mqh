@@ -156,18 +156,33 @@ string AZStrategyStepText(const AZDecision &ds[],const AZSetup &ps[])
    }
    for(int i=0;i<ArraySize(ps);i++) out+=AZStrategySetupJSON(ps[i]); return out;
 }
+// ROUND23 Item 3: seed-stage diagnostics. The ROUND22 Windows runs show
+// AZStrategySeed(8,17) returning false (guard variants 5/6 ready=false,
+// seed_index=-1), but the seed error was overwritten by the guard's own
+// Restore/Step calls before its Print, so the first failing stage and
+// its error code were never logged. These prints close that gap: one
+// line per stage (Init, each Step, final outcome) carrying only
+// nonsecret data — fixture/stop/step indices, booleans, error codes,
+// array sizes and the saved index. No prices, setup ids, bindings,
+// paths or key material. Step lines are bounded by the fixture size
+// (seed calls only, never a production tick loop).
 bool AZStrategySeed(const int f,const int stop,AZState &saved,AZBar &bars[],AZBar &h1[],AZError &error)
 {
    string name,expected[]; AZStrategyVector(f,name,bars,h1,expected); CAZStrategy strategy;
    AZSymbolSpec spec; spec.envelope.binding.symbol="NAS100"; spec.tick_size=.1; AZClockMap map=AZFixtureClock();
-   bool ok=strategy.Init(spec,map,error); int pointer=0;
+   bool ok=strategy.Init(spec,map,error);
+   Print("strategy_seed_stage stage=init fixture=",f," stop=",stop," ok=",(ok ? 1 : 0)," error=",error.code);
+   int pointer=0;
    for(int i=0;i<=stop && ok;i++)
    {
       AZBar supplied[]; while(pointer<ArraySize(h1) && AZH1Epoch(h1[pointer].utc_close.value)<=AZH1Epoch(bars[i].utc_close.value))
       { int n=ArraySize(supplied); ArrayResize(supplied,n+1); supplied[n]=h1[pointer++]; }
       AZDecision ds[]; AZSetup ps[]; ok=strategy.Step(bars[i],supplied,ds,ps,error);
+      Print("strategy_seed_stage stage=step fixture=",f," i=",i," ok=",(ok ? 1 : 0)," error=",error.code," supplied=",ArraySize(supplied));
    }
-   return ok && strategy.Save(saved,error);
+   bool ready=ok && strategy.Save(saved,error);
+   Print("strategy_seed_stage stage=done fixture=",f," stop=",stop," ready=",(ready ? 1 : 0)," error=",error.code," seed_index=",saved.strategy.index," bars=",ArraySize(bars)," history=",ArraySize(saved.strategy.history)," map_rows=",ArraySize(saved.strategy.map.rows));
+   return ready;
 }
 // ROUND20 Item 4: isolated seeded-state guards for the two Windows-failing
 // variants (5 and 6). These duplicate the original guard's seed/good/bad
@@ -267,7 +282,7 @@ string AZStrategyGuards()
    long item7_guard_t0=(long)GetTickCount64();
    for(int variant=0;variant<7;variant++)
    {
-      AZState saved; AZBar bars[],h1[],supplied[],bad_h1[]; bool ready=AZStrategySeed(8,variant>=5 ? 17 : -1,saved,bars,h1,error);
+      AZState saved; AZBar bars[],h1[],supplied[],bad_h1[]; bool ready=AZStrategySeed(8,variant>=5 ? 17 : -1,saved,bars,h1,error); string seed_error=error.code;
       AZBar good=bars[0]; if(variant>=5) AZIfvgInput(good,bars[17].server_close,103,104,102,103);
       for(int k=0;k<ArraySize(h1) && variant<5;k++) if(AZH1Epoch(h1[k].utc_close.value)<=AZH1Epoch(good.utc_close.value))
       { int n=ArraySize(supplied); ArrayResize(supplied,n+1); supplied[n]=h1[k]; }
@@ -308,7 +323,7 @@ string AZStrategyGuards()
       bool step_equal=AZStrategyStepText(ds,ps)==AZStrategyStepText(clean_ds,clean_ps);
       AZState a,b; target.Save(a,error); clean.Save(b,error); bool state_equal=AZStrategyStateText(a)==AZStrategyStateText(b);
       bool continued=good_target && good_clean && step_equal && state_equal;
-      Print("strategy_guard_diag variant=",variant," ready=",ready," target_restore=",target_restored," clean_restore=",clean_restored,
+      Print("strategy_guard_diag variant=",variant," ready=",ready," seed_error=",seed_error," target_restore=",target_restored," clean_restore=",clean_restored,
          " bad_ok=",bad_ok," bad_ds=",ArraySize(ds)," bad_ps=",ArraySize(ps)," bad_error=",bad_error,
          " good_target=",good_target," good_clean=",good_clean," good_target_error=",good_target_error," good_clean_error=",good_clean_error," step_equal=",step_equal," state_equal=",state_equal,
          " seed_index=",saved.strategy.index);
@@ -327,25 +342,54 @@ string AZStrategyGuards()
    Print("AZ03 item7 stage=strategy_corrupt_start elapsed_ms=",(long)GetTickCount64()-item7_guard_t0);
    for(int variant=0;variant<17;variant++)
    {
-      AZState saved; AZBar bars[],h1[]; bool ready=AZStrategySeed(8,variant==14 ? 16 : 17,saved,bars,h1,error); AZState corrupt=saved;
+      AZState saved; AZBar bars[],h1[]; bool ready=AZStrategySeed(8,variant==14 ? 16 : 17,saved,bars,h1,error); string seed_error=error.code; AZState corrupt=saved;
       int n=ArraySize(corrupt.strategy.history);
-      if(variant==0) corrupt.strategy.map.rows[0].offset_seconds=3600;
-      if(variant==1) corrupt.strategy.history[n-1].high+=1;
-      if(variant==2) corrupt.strategy.opening.ranges[0]+=1;
-      if(variant==3) corrupt.strategy.opening.windows[0].range.id="unrelated";
-      if(variant==4) corrupt.strategy.opening.day-=86400;
-      if(variant==5) corrupt.strategy.pivots[0].price+=.1;
-      if(variant==6) corrupt.strategy.index++;
-      if(variant==7) corrupt.h1.context.ema20=MathArcsin(2.0);
-      if(variant==8) corrupt.ifvg.previous[ArraySize(corrupt.ifvg.previous)-1].id="unrelated";
-      if(variant==9) corrupt.strategy.selected[0].priority="";
-      if(variant==10) corrupt.strategy.selected[0].structure_id="";
-      if(variant==11) corrupt.strategy.selected[0].priority="unrelated";
-      if(variant==12) corrupt.strategy.selected[0].s04.broken_at-=300;
-      if(variant==13) corrupt.strategy.opening.last_close+=300;
-      if(variant==14) ArrayResize(corrupt.strategy.pivots,0);
-      if(variant==15) corrupt.strategy.selected[0].shared.protection.pivot.price+=.1;
-      if(variant==16) corrupt.strategy.selected[0].atr+=1;
+      // ROUND23 Item 3: never index a possibly unseeded array. When the
+      // seed fails, `saved` is still the caller's default state, so
+      // map.rows, history, opening.ranges, pivots, ifvg.previous and
+      // selected are all empty, and the variant-0 rows[0] write below
+      // (fatal "array out of range" at old line 332 in both ROUND22
+      // runs) stops the tester before the isolated assertions and the
+      // lifecycle section. The corruption is therefore built ONLY
+      // when the seed succeeded and every array the variant touches
+      // is non-empty; otherwise corrupt==saved, the rejected assert
+      // fails loudly instead of fataling, and the suite continues.
+      // windows[3] is a fixed-size member (Types.mqh) and day/index/
+      // ema20/last_close are scalars, so variants 3, 4, 6, 7 and 13
+      // need no size check beyond the seed itself, and variant 14
+      // only resizes. When seeded, every precondition below is true
+      // (fixture 8 seeds 18 history bars, 1 map row, 14 opening
+      // ranges, at least 1 pivot, 1 selected setup and a non-empty
+      // ifvg previous list), so the built corruption is identical
+      // to the pre-change corruption and no variant is weakened.
+      // The assert formulas below are untouched.
+      bool corrupt_built=ready;
+      if(variant==0) corrupt_built=corrupt_built && ArraySize(corrupt.strategy.map.rows)>0;
+      if(variant==1) corrupt_built=corrupt_built && n>0;
+      if(variant==2) corrupt_built=corrupt_built && ArraySize(corrupt.strategy.opening.ranges)>0;
+      if(variant==5) corrupt_built=corrupt_built && ArraySize(corrupt.strategy.pivots)>0;
+      if(variant==8) corrupt_built=corrupt_built && ArraySize(corrupt.ifvg.previous)>0;
+      if((variant>=9 && variant<=13) || variant==15 || variant==16) corrupt_built=corrupt_built && ArraySize(corrupt.strategy.selected)>0;
+      if(corrupt_built)
+      {
+         if(variant==0) corrupt.strategy.map.rows[0].offset_seconds=3600;
+         if(variant==1) corrupt.strategy.history[n-1].high+=1;
+         if(variant==2) corrupt.strategy.opening.ranges[0]+=1;
+         if(variant==3) corrupt.strategy.opening.windows[0].range.id="unrelated";
+         if(variant==4) corrupt.strategy.opening.day-=86400;
+         if(variant==5) corrupt.strategy.pivots[0].price+=.1;
+         if(variant==6) corrupt.strategy.index++;
+         if(variant==7) corrupt.h1.context.ema20=MathArcsin(2.0);
+         if(variant==8) corrupt.ifvg.previous[ArraySize(corrupt.ifvg.previous)-1].id="unrelated";
+         if(variant==9) corrupt.strategy.selected[0].priority="";
+         if(variant==10) corrupt.strategy.selected[0].structure_id="";
+         if(variant==11) corrupt.strategy.selected[0].priority="unrelated";
+         if(variant==12) corrupt.strategy.selected[0].s04.broken_at-=300;
+         if(variant==13) corrupt.strategy.opening.last_close+=300;
+         if(variant==14) ArrayResize(corrupt.strategy.pivots,0);
+         if(variant==15) corrupt.strategy.selected[0].shared.protection.pivot.price+=.1;
+         if(variant==16) corrupt.strategy.selected[0].atr+=1;
+      }
       CAZStrategy target,clean; bool loaded=ready && target.Restore(saved,error) && clean.Restore(saved,error);
       bool rejected=loaded && !target.Restore(corrupt,error); AZState after; target.Save(after,error); bool unchanged=AZStrategyStateText(after)==AZStrategyStateText(saved);
       AZBar next,none[]; AZIfvgInput(next,bars[17].server_close,103,104,102,103); AZDecision ds[],clean_ds[]; AZSetup ps[],clean_ps[];
@@ -353,7 +397,7 @@ string AZStrategyGuards()
       bool continued=target.Step(next,none,ds,ps,error) && clean.Step(next,none,clean_ds,clean_ps,error) && AZStrategyStepText(ds,ps)==AZStrategyStepText(clean_ds,clean_ps);
       AZState a,b; target.Save(a,error); clean.Save(b,error); continued=continued && (variant==14 || ArraySize(a.strategy.selected)==0) && AZStrategyStateText(a)==AZStrategyStateText(b);
       AZAssert(rejected,"strategy_corrupt_restore_rejected_"+IntegerToString(variant)); AZAssert(unchanged,"strategy_corrupt_restore_rollback_"+IntegerToString(variant)); AZAssert(continued,"strategy_corrupt_restore_valid_continuation_"+IntegerToString(variant));
-      Print("AZ03 item7 stage=strategy_corrupt_variant variant=",variant," rejected=",(rejected ? 1 : 0)," unchanged=",(unchanged ? 1 : 0)," continued=",(continued ? 1 : 0)," elapsed_ms=",(long)GetTickCount64()-item7_guard_t0);
+      Print("AZ03 item7 stage=strategy_corrupt_variant variant=",variant," ready=",(ready ? 1 : 0)," seed_error=",seed_error," built=",(corrupt_built ? 1 : 0)," rejected=",(rejected ? 1 : 0)," unchanged=",(unchanged ? 1 : 0)," continued=",(continued ? 1 : 0)," map_rows=",ArraySize(saved.strategy.map.rows)," history=",ArraySize(saved.strategy.history)," pivots=",ArraySize(saved.strategy.pivots)," selected=",ArraySize(saved.strategy.selected)," opening_ranges=",ArraySize(saved.strategy.opening.ranges)," ifvg_previous=",ArraySize(saved.ifvg.previous)," elapsed_ms=",(long)GetTickCount64()-item7_guard_t0);
       all=all && rejected && unchanged && continued; AZAppendJSON(restores,"{\"variant\":"+IntegerToString(variant)+",\"rejected\":"+AZH1Bool(rejected)+",\"unchanged\":"+AZH1Bool(unchanged)+",\"continued\":"+AZH1Bool(continued)+"}");
    }
    // ROUND20 Item 4 fix note: AZStrategyItem4Isolated takes all by reference

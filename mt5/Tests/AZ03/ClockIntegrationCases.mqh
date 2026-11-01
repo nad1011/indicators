@@ -90,17 +90,21 @@ void AZCIBinding(AZBinding &b) { b.server="round14-fixture"; b.login="1"; b.symb
 // because the Loop marker and the request expiry are live. The
 // scripted CAZCIFakeSource/Transport cannot serve a Loop pair:
 // their small scripted uptimes predate the Loop marker and would
-// fail freshness on sight.
+// fail freshness on sight. ROUND23 Item 6: fake_symbol defaults to
+// NAS100 and the integration block sets it to the Loop binding
+// before Configure, as a harmless generalization only: the bound
+// symbol here is NAS100 (RiskCases.mqh:8 override), so the old
+// hardcoded NAS100 check would have passed, not refused.
 class CAZR20CILiveSource : public IAZClockObservationSource
 {
 public:
-   long q_server[16]; int q_count; int q_index;
-   CAZR20CILiveSource() { q_count=0; q_index=0; }
+   long q_server[16]; int q_count; int q_index; string fake_symbol;
+   CAZR20CILiveSource() { q_count=0; q_index=0; fake_symbol="NAS100"; }
    void AddQuote(const long server) { q_server[q_count]=server; q_count++; }
    virtual bool Quote(const AZBinding &binding,AZClockQuoteProof &quote,AZError &error) override
    {
       AZClockQuoteProof out; quote=out;
-      if(binding.symbol!="NAS100") return AZFail(error,"operating_source_binding","fake candidate source symbol mismatch");
+      if(binding.symbol!=fake_symbol) return AZFail(error,"operating_source_binding","fake candidate source symbol mismatch");
       if(q_count==0) return AZFail(error,"operating_source_tick","fake candidate source quote queue empty");
       int i=q_index<q_count ? q_index : q_count-1; if(q_index<q_count) q_index++;
       out.symbol=binding.symbol; out.server_msc=q_server[i]; out.observed_uptime_msc=(long)GetTickCount64(); out.active_lease_record=0; out.bid=999; out.ask=1000; quote=out; return true;
@@ -1455,6 +1459,24 @@ string AZClockIntegrationCases()
    // before config/policy construction, so the config clock, the
    // policy historical digest and the Loop's loaded map are the
    // same decoded bytes (no codec round-trip assumption).
+   // ROUND23 Item 6: the services config below is built from the
+   // Loop binding, and the live source symbol is set to that
+   // binding as a harmless generalization. The pre-fix text copied
+   // the services tests' binding (delivery-fixture / NAS100),
+   // which differs from this block's controller binding in server
+   // only (login, symbol NAS100, and magic 9798 already matched),
+   // so the Loop's config reload refused with
+   // service_config_binding, the candidate linkage then refused
+   // with operating_candidate_config (the config was never
+   // loaded), and the pair never ran. No second symbol barrier
+   // existed: the bound symbol is NAS100, so the old hardcoded
+   // NAS100 check would have passed. One fixture defect, fixed:
+   // no Loop, guard, freshness or linkage rule is changed, and
+   // publication still requires the real Loop pair plus the real
+   // Confirm validation. Stage diagnostics (booleans + error
+   // codes only, one line per stage) are printed before the
+   // three assertions so a Windows rerun shows exactly which
+   // stage first fails.
    CAZExecutionBroker broker2; CAZMutableState unused2; AZSetup setup2; AZReadiness ready2;
    AZControllerFixture(broker2,unused2,setup2,ready2,"9798"); broker2.refresh_uptime=true;
    AZBinding b2=unused2.value.envelope.binding;
@@ -1462,7 +1484,7 @@ string AZClockIntegrationCases()
    string home2=""; AZStorageDirectory(AZCITimerRoot(),b2,home2,error);
    AZCIMakeDirs(home2);
    CAZServiceInputs inputs3;
-   bool r20_svc_cfg=AZServiceWrite(home2+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9798\nconfig_id=native-fixture-config\nconfig_version=v1\n");
+   bool r20_svc_cfg=AZServiceWrite(home2+"az03-services.config","server="+b2.server+"\nlogin="+b2.login+"\nsymbol="+b2.symbol+"\nmagic="+b2.magic+"\nconfig_id=native-fixture-config\nconfig_version=v1\n");
    AZClockMap ci_map2; AZCIMap(ci_map2); ci_map2.envelope.binding=b2;
    CAZBinaryIO r20_enc; uchar r20_enc_payload[];
    bool r20_enc_ok=r20_svc_cfg && AZStateCodeAZClockMap(r20_enc,ci_map2) && r20_enc.Bytes(r20_enc_payload) && AZPublishCommittedFile(home2+"clockmap.bin","az03-clockmap-v1",r20_enc_payload,error);
@@ -1477,26 +1499,68 @@ string AZClockIntegrationCases()
    ci_config2.build_hash=az_controller_build; ci_config2.reference_hash=az_controller_reference; ci_config2.clock=ci_map2r;
    ArrayResize(ci_config2.economics,1); ci_config2.economics[0]=broker2.account.economics[0]; ci_config2.anchor=broker2.history; ci_config2.be_policy=AZManagementPolicy(b2);
    CAZController controller2;
+   // ROUND23 Item 6 stage diagnostics: the shared error value is
+   // reset before each stage call and its code captured right
+   // after, so each printed code belongs to that stage alone; a
+   // stage skipped by a failed prerequisite prints ok=false with
+   // an empty code, and its prerequisite's own line names the
+   // failure. Prints carry booleans and error codes only: no
+   // binding, server, digest, path or message payload. One line
+   // per stage, printed once before the assertions below; the
+   // Loop's per-Step last error is the acquisition/linkage
+   // signal, because a terminal linkage refusal clears the
+   // acquisition inside the Step itself.
+   error.code=""; error.message="";
    bool r20_init_ok=r20_dec2_ok && inputs3.Configure(home2,b2,error) && controller2.Init(AZCITimerRoot(),b2,az_controller_build,az_controller_reference,error,GetPointer(broker2),GetPointer(rates2),GetPointer(inputs3),false);
+   string r20_diag_init=error.code;
    AZControlRequest r20_cfg; r20_cfg.binding=b2; r20_cfg.action="configuration"; r20_cfg.configuration=ci_config2;
-   bool r20_cfg_staged=r20_init_ok && controller2.Stage(r20_cfg,error); bool r20_cfg_conf=r20_cfg_staged && controller2.Confirm(error);
+   error.code=""; error.message="";
+   bool r20_cfg_staged=r20_init_ok && controller2.Stage(r20_cfg,error); string r20_diag_cfg_stage=error.code;
+   error.code=""; error.message="";
+   bool r20_cfg_conf=r20_cfg_staged && controller2.Confirm(error); string r20_diag_cfg_conf=error.code;
    AZControlRequest r20_pol; r20_pol.binding=b2; r20_pol.action="clock_lease_policy"; r20_pol.lease_policy=ci_policy2;
-   bool r20_pol_staged=r20_cfg_conf && controller2.Stage(r20_pol,error);
-   bool r20_pub_req=r20_pol_staged && controller2.PublishStagedClockCandidateRequest(error);
-   CAZR20CILiveSource r20_src; r20_src.AddQuote(1767671995900); r20_src.AddQuote(1767671996100); r20_src.AddQuote(1767671996900); r20_src.AddQuote(1767671998450);
+   error.code=""; error.message="";
+   bool r20_pol_staged=r20_cfg_conf && controller2.Stage(r20_pol,error); string r20_diag_pol_stage=error.code;
+   error.code=""; error.message="";
+   bool r20_pub_req=r20_pol_staged && controller2.PublishStagedClockCandidateRequest(error); string r20_diag_pub_req=error.code;
+   bool r20_pub_req_file=FileIsExist(home2+"clock-candidate-request.bin",FILE_COMMON);
+   CAZR20CILiveSource r20_src; r20_src.fake_symbol=b2.symbol; r20_src.AddQuote(1767671995900); r20_src.AddQuote(1767671996100); r20_src.AddQuote(1767671996900); r20_src.AddQuote(1767671998450);
    CAZR20CILiveTransport r20_cloud2; r20_cloud2.t_status=200; r20_cloud2.t_headers="Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n"; r20_cloud2.t_body="trace-body";
    CAZR20CILiveTransport r20_google2; r20_google2.t_status=204; r20_google2.t_headers="Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n"; r20_google2.t_body="";
    CAZR20CILiveTransport r20_cal2; r20_cal2.t_status=500; r20_cal2.t_headers=""; r20_cal2.t_body="";
    CAZServiceLoop r20_loop2;
+   error.code=""; error.message="";
    bool r20_loop_conf=r20_pub_req && r20_loop2.Configure(AZ_DELIVERY_DISABLED,GetPointer(r20_cloud2),GetPointer(r20_google2),GetPointer(r20_cal2),NULL,NULL,NULL,home2,b2,GetPointer(r20_src),error);
+   string r20_diag_loop_conf=error.code;
    AZServiceSnapshot r20_snap2;
+   error.code=""; error.message="";
    bool r20_l1=r20_loop_conf && r20_loop2.Step((datetime)1767672000,r20_snap2,error);
+   string r20_diag_l1=error.code; string r20_diag_l1_last=r20_loop2.LastError(); bool r20_diag_l1_acq=r20_loop2.CandidateRequestAcquired(); bool r20_diag_l1_pub=r20_loop2.CandidatePublished();
+   error.code=""; error.message="";
    bool r20_l2=r20_l1 && r20_loop2.Step((datetime)1767672001,r20_snap2,error);
+   string r20_diag_l2=error.code; string r20_diag_l2_last=r20_loop2.LastError(); bool r20_diag_l2_acq=r20_loop2.CandidateRequestAcquired(); bool r20_diag_l2_pub=r20_loop2.CandidatePublished();
+   error.code=""; error.message="";
    bool r20_l3=r20_l2 && r20_loop2.Step((datetime)1767672002,r20_snap2,error);
-   AZAssert(r20_init_ok && r20_cfg_conf && r20_pol_staged && r20_pub_req && r20_loop_conf && r20_l1 && r20_l2 && r20_l3 && r20_loop2.CandidatePublished(),"round20_candidate_loop_published");
-   bool r20_confirm=r20_loop2.CandidatePublished() && controller2.Confirm(error);
-   AZAssert(r20_confirm && FileIsExist(home2+"clock-policy.bin",FILE_COMMON) && FileIsExist(home2+"clock-policy-authority.bin",FILE_COMMON),"round20_candidate_confirm_commits_policy");
-   AZClockCandidateResult r20_after; bool r20_after_ok=AZReadCandidateResultFile(home2,r20_after,error);
+   string r20_diag_l3=error.code; string r20_diag_l3_last=r20_loop2.LastError(); bool r20_diag_l3_acq=r20_loop2.CandidateRequestAcquired(); bool r20_diag_l3_pub=r20_loop2.CandidatePublished(); bool r20_diag_l3_failed=r20_loop2.CandidateFailed();
+   bool r20_published=r20_diag_l3_pub;
+   error.code=""; error.message="";
+   bool r20_confirm=r20_published && controller2.Confirm(error); string r20_diag_confirm=error.code;
+   bool r20_diag_policy_file=FileIsExist(home2+"clock-policy.bin",FILE_COMMON); bool r20_diag_authority_file=FileIsExist(home2+"clock-policy-authority.bin",FILE_COMMON);
+   AZClockCandidateResult r20_after; error.code=""; error.message="";
+   bool r20_after_ok=AZReadCandidateResultFile(home2,r20_after,error); string r20_diag_after=error.code;
+   Print("AZ03 item6 stage=init ok=",(r20_init_ok ? "true" : "false")," code=",r20_diag_init);
+   Print("AZ03 item6 stage=cfg_stage ok=",(r20_cfg_staged ? "true" : "false")," code=",r20_diag_cfg_stage);
+   Print("AZ03 item6 stage=cfg_confirm ok=",(r20_cfg_conf ? "true" : "false")," code=",r20_diag_cfg_conf);
+   Print("AZ03 item6 stage=pol_stage ok=",(r20_pol_staged ? "true" : "false")," code=",r20_diag_pol_stage);
+   Print("AZ03 item6 stage=pub_req ok=",(r20_pub_req ? "true" : "false")," code=",r20_diag_pub_req," request_file=",(r20_pub_req_file ? "true" : "false"));
+   Print("AZ03 item6 stage=loop_configure ok=",(r20_loop_conf ? "true" : "false")," code=",r20_diag_loop_conf);
+   Print("AZ03 item6 stage=step1 ok=",(r20_l1 ? "true" : "false")," code=",r20_diag_l1," loop_last_error=",r20_diag_l1_last," acquired=",(r20_diag_l1_acq ? "true" : "false")," published=",(r20_diag_l1_pub ? "true" : "false"));
+   Print("AZ03 item6 stage=step2 ok=",(r20_l2 ? "true" : "false")," code=",r20_diag_l2," loop_last_error=",r20_diag_l2_last," acquired=",(r20_diag_l2_acq ? "true" : "false")," published=",(r20_diag_l2_pub ? "true" : "false"));
+   Print("AZ03 item6 stage=step3 ok=",(r20_l3 ? "true" : "false")," code=",r20_diag_l3," loop_last_error=",r20_diag_l3_last," acquired=",(r20_diag_l3_acq ? "true" : "false")," published=",(r20_diag_l3_pub ? "true" : "false")," failed=",(r20_diag_l3_failed ? "true" : "false"));
+   Print("AZ03 item6 stage=confirm ok=",(r20_confirm ? "true" : "false")," code=",r20_diag_confirm," policy_file=",(r20_diag_policy_file ? "true" : "false")," authority_file=",(r20_diag_authority_file ? "true" : "false"));
+   Print("AZ03 item6 stage=after_read ok=",(r20_after_ok ? "true" : "false")," code=",r20_diag_after);
+   AZAssert(r20_init_ok && r20_cfg_conf && r20_pol_staged && r20_pub_req && r20_loop_conf && r20_l1 && r20_l2 && r20_l3 && r20_published,"round20_candidate_loop_published");
+   AZAssert(r20_confirm && r20_diag_policy_file && r20_diag_authority_file,"round20_candidate_confirm_commits_policy");
    AZAssert(r20_after_ok && r20_after.frame.clock_status=="candidate" && r20_after.frame.sequence==1 && ArraySize(r20_after.frame.coverage.rows)==0,"round20_candidate_result_unchanged_after_confirm");
    // ROUND20 Item 7: final-summary boundary. If this print appears but
    // no native_summary.json follows, the stall is in the harness

@@ -102,11 +102,24 @@ public:
 // proof head — the initial-ceremony home a candidate pair must
 // start from. The staged policy is UNCONFIRMED (candidate), bound
 // to the provisioned map digest and to config cfg-cand/1.
-bool AZR20CandidateHome(string &home,AZBinding &binding,AZClockMap &map,AZClockLeasePolicy &policy,AZClockChallenge &challenge,AZError &error)
+// ROUND23 Item 1: the magic is a parameter, and every candidate
+// case passes its own magic (positive 9821, negatives 9841-9844).
+// The magic is part of the binding, and the owner directory is
+// root + SHA256(server, login, symbol, magic), so distinct magics
+// give distinct homes. Sharing one magic across cases broke every
+// negative: Configure (ServiceDeliveryCases.mqh:38) short-circuits
+// at m_owner.Acquire BEFORE Journal::Configure/Create: owner.bin
+// still stands ACTIVE, since the helper producer's destructor only
+// closes the handle and never releases, so Ownership.mqh:156-159
+// returns ownership_reconciliation_required, so provisioning failed
+// before any refusal was exercised; journal_create (Journal.mqh:207) is only the second barrier, and a fresh magic clears both. The config magic below always matches the binding
+// magic, and every other field (config id/version, map, policy,
+// challenge) is identical across cases.
+bool AZR20CandidateHome(const string magic,string &home,AZBinding &binding,AZClockMap &map,AZClockLeasePolicy &policy,AZClockChallenge &challenge,AZError &error)
 {
    CAZServiceProducer producer;
-   if(!producer.Configure("9821",error)) return false;
-   if(!AZServiceWrite(producer.home+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9821\nconfig_id=cfg-cand\nconfig_version=1\n")) return false;
+   if(!producer.Configure(magic,error)) return false;
+   if(!AZServiceWrite(producer.home+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic="+magic+"\nconfig_id=cfg-cand\nconfig_version=1\n")) return false;
    if(!AZRuntimeWriteClockMap(producer.home,producer.binding,1767672000)) return false;
    uchar map_payload[]; AZClockMap clockmap; string map_digest="";
    if(!AZReadCommittedBinary(producer.home+"clockmap.bin","az03-clockmap-v1",map_payload,error)) return false;
@@ -457,9 +470,31 @@ void AZOperatingLoopCases()
    CAZServiceLoop r20leg_loop;
    AZAssert(r20leg_loop.Configure(AZ_DELIVERY_DISABLED,GetPointer(fake),GetPointer(fake),GetPointer(fake),NULL,NULL,NULL,r20leg_home,r20leg_binding,GetPointer(r20leg_source),error),"round20_legacy_restart_loop_configured");
    AZServiceSnapshot r20leg_snap;
-   r20leg_loop.SetBoundQuote(AZOperatingLoopQuote(r20leg_binding,t0));
-   bool r20leg_step=r20leg_loop.Step((datetime)t0,r20leg_snap,error);
+   // ROUND23 Item 2 FIX: the restart Step must run at a clock-due
+   // time, not at t0. The minting loop's last checkpoint (written by
+   // its Step-2 publish) restores m_next_clock=t0+301 (pair at t0+1
+   // plus renew_seconds 300) and m_next_calendar=0 into this fresh
+   // loop via LoadCheckpoint, and Configure's matching-recovery
+   // branch does not reset them. A Step at t0 therefore skips the
+   // config block (t0<t0+300, so no policy load), finds clock not
+   // due but calendar due, and runs the CALENDAR action instead of
+   // any producer path: ProducerConfigured() stays false and the
+   // coverage lookup fails trivially, but LastError() is the
+   // calendar code (service_calendar_malformed for the "{}" body),
+   // never operating_http_proof. That was the single failing
+   // conjunct (c) on Windows; (a), (b) and (d) held. Stepping at
+   // t0+301 runs the config block (policy loads), clock is due and
+   // wins the cycle before calendar, so the Step takes the producer
+   // path and ConfigureProducer's writer-Begin fold refusal is what
+   // is actually asserted. The expectation is unchanged: only the
+   // Step time was wrong. The diagnostic print below logs every
+   // conjunct separately (1/0 booleans, both error codes, and the
+   // action actually selected) so a future failure names its
+   // conjunct instead of failing as one opaque conjunction.
+   r20leg_loop.SetBoundQuote(AZOperatingLoopQuote(r20leg_binding,t0+301));
+   bool r20leg_step=r20leg_loop.Step((datetime)(t0+301),r20leg_snap,error);
    AZClockCoverage r20leg_cov; AZError r20leg_cov_error; bool r20leg_cov_ok=r20leg_loop.ProducerCoverage(r20leg_cov,r20leg_cov_error);
+   Print("AZ03 round23_item2 stage=legacy_restart_conjuncts step=",(r20leg_step ? 1 : 0)," configured=",(r20leg_loop.ProducerConfigured() ? 1 : 0)," action=",r20leg_loop.LastAction()," last_error=",r20leg_loop.LastError()," coverage_ok=",(r20leg_cov_ok ? 1 : 0)," coverage_error=",r20leg_cov_error.code);
    AZAssert(r20leg_step && !r20leg_loop.ProducerConfigured() && r20leg_loop.LastError()=="operating_http_proof" && !r20leg_cov_ok,"round20_legacy_restart_producer_not_restored");
    // ============ ROUND18 Item 3 (d): services short-root fixture ============
    // The services fixture now runs under the 40-character short
@@ -528,7 +563,7 @@ void AZOperatingLoopCases()
    // (3000 ms); a >3000 ms stall between pair and Confirm
    // refuses as stale by design, not as a fixture failure.
    string r20_home=""; AZBinding r20_binding; AZClockMap r20_map; AZClockLeasePolicy r20_policy; AZClockChallenge r20_challenge;
-   AZAssert(AZR20CandidateHome(r20_home,r20_binding,r20_map,r20_policy,r20_challenge,error),"round20_candidate_home_provisioned");
+   AZAssert(AZR20CandidateHome("9821",r20_home,r20_binding,r20_map,r20_policy,r20_challenge,error),"round20_candidate_home_provisioned");
    // Validation runtime challenge: the candidate request must
    // carry the runtime's own challenge (consumer/nonce), so the
    // challenge FILE is rewritten with it before the Loop runs.
@@ -571,12 +606,14 @@ void AZOperatingLoopCases()
    AZError r20_ready_error; bool r20_ready_ok=r20_loop.PublishClockCandidateResult(r20_ready,r20_ready_error);
    AZClockCandidateResult r20_still; bool r20_still_ok=AZReadCandidateResultFile(r20_home,r20_still,error);
    AZAssert(!r20_ready_ok && r20_ready_error.code=="operating_candidate_status" && r20_still_ok && r20_still.frame.clock_status=="candidate","round20_candidate_ready_frame_refused");
-   // Negatives, each on a fresh home, driven through Step so the
-   // config file is loaded exactly as production loads it:
+   // Negatives, each on a fresh home (own magic 9841-9844, so
+   // own owner directory — never the positive case's 9821 home),
+   // driven through Step so the config file is loaded exactly as
+   // production loads it:
    // Step 1 acquires and stages the first pair request; the
    // substitution is then applied; Step 2 must refuse terminally.
    string r20c_home=""; AZBinding r20c_binding; AZClockMap r20c_map; AZClockLeasePolicy r20c_policy; AZClockChallenge r20c_challenge;
-   bool r20c_home_ok=AZR20CandidateHome(r20c_home,r20c_binding,r20c_map,r20c_policy,r20c_challenge,error);
+   bool r20c_home_ok=AZR20CandidateHome("9841",r20c_home,r20c_binding,r20c_map,r20c_policy,r20c_challenge,error);
    AZClockCandidateRequest r20c_req; r20c_req.binding=r20c_binding; r20c_req.request_id="req-cand-c"; r20c_req.action="clock_lease_policy"; r20c_req.challenge=r20c_challenge;
    r20c_req.staged_journal_sequence=0; r20c_req.staged_owner_generation=1; r20c_req.expires_uptime_msc=(long)GetTickCount64()+60000; r20c_req.staged_state_digest=AZOperatingRuntimeHex("d");
    r20c_req.historical=r20c_map; r20c_req.policy=r20c_policy;
@@ -592,7 +629,7 @@ void AZOperatingLoopCases()
    bool r20c_s2=r20c_tamper && r20c_loop.Step((datetime)(r20_t0+1),r20c_snap,error);
    AZAssert(r20c_home_ok && r20c_pub && r20c_conf && r20c_s1 && r20c_tamper && r20c_loop.LastError()=="operating_candidate_challenge" && r20c_loop.CandidateFailed() && !r20c_loop.CandidatePublished() && !FileIsExist(r20c_home+"clock-candidate-result.bin",FILE_COMMON),"round20_candidate_stale_challenge_refused");
    string r20m_home=""; AZBinding r20m_binding; AZClockMap r20m_map; AZClockLeasePolicy r20m_policy; AZClockChallenge r20m_challenge;
-   bool r20m_home_ok=AZR20CandidateHome(r20m_home,r20m_binding,r20m_map,r20m_policy,r20m_challenge,error);
+   bool r20m_home_ok=AZR20CandidateHome("9842",r20m_home,r20m_binding,r20m_map,r20m_policy,r20m_challenge,error);
    AZClockCandidateRequest r20m_req; r20m_req.binding=r20m_binding; r20m_req.request_id="req-cand-m"; r20m_req.action="clock_lease_policy"; r20m_req.challenge=r20m_challenge;
    r20m_req.staged_journal_sequence=0; r20m_req.staged_owner_generation=1; r20m_req.expires_uptime_msc=(long)GetTickCount64()+60000; r20m_req.staged_state_digest=AZOperatingRuntimeHex("d");
    r20m_req.historical=r20m_map; r20m_req.policy=r20m_policy;
@@ -608,7 +645,7 @@ void AZOperatingLoopCases()
    bool r20m_s2=r20m_swap && r20m_loop.Step((datetime)(r20_t0+1),r20m_snap,error);
    AZAssert(r20m_home_ok && r20m_pub && r20m_conf && r20m_s1 && r20m_swap && r20m_loop.LastError()=="operating_runtime_marker" && r20m_loop.CandidateFailed() && !r20m_loop.CandidatePublished() && !FileIsExist(r20m_home+"clock-candidate-result.bin",FILE_COMMON),"round20_candidate_wrong_marker_refused");
    string r20d_home=""; AZBinding r20d_binding; AZClockMap r20d_map; AZClockLeasePolicy r20d_policy; AZClockChallenge r20d_challenge;
-   bool r20d_home_ok=AZR20CandidateHome(r20d_home,r20d_binding,r20d_map,r20d_policy,r20d_challenge,error);
+   bool r20d_home_ok=AZR20CandidateHome("9843",r20d_home,r20d_binding,r20d_map,r20d_policy,r20d_challenge,error);
    AZClockCandidateRequest r20d_req; r20d_req.binding=r20d_binding; r20d_req.request_id="req-cand-d"; r20d_req.action="clock_lease_policy"; r20d_req.challenge=r20d_challenge;
    r20d_req.staged_journal_sequence=0; r20d_req.staged_owner_generation=1; r20d_req.expires_uptime_msc=(long)GetTickCount64()+60000; r20d_req.staged_state_digest=AZOperatingRuntimeHex("d");
    r20d_req.historical=r20d_map; r20d_req.policy=r20d_policy;
@@ -624,7 +661,7 @@ void AZOperatingLoopCases()
    bool r20d_s2=r20d_sub_pub && r20d_loop.Step((datetime)(r20_t0+1),r20d_snap,error);
    AZAssert(r20d_home_ok && r20d_pub && r20d_conf && r20d_s1 && r20d_sub_pub && r20d_loop.LastError()=="operating_candidate_digest" && r20d_loop.CandidateFailed() && !r20d_loop.CandidatePublished() && !FileIsExist(r20d_home+"clock-candidate-result.bin",FILE_COMMON),"round20_candidate_substituted_digest_refused");
    string r20e_home=""; AZBinding r20e_binding; AZClockMap r20e_map; AZClockLeasePolicy r20e_policy; AZClockChallenge r20e_challenge;
-   bool r20e_home_ok=AZR20CandidateHome(r20e_home,r20e_binding,r20e_map,r20e_policy,r20e_challenge,error);
+   bool r20e_home_ok=AZR20CandidateHome("9844",r20e_home,r20e_binding,r20e_map,r20e_policy,r20e_challenge,error);
    AZClockCandidateRequest r20e_req; r20e_req.binding=r20e_binding; r20e_req.request_id="req-cand-e"; r20e_req.action="clock_lease_policy"; r20e_req.challenge=r20e_challenge;
    r20e_req.staged_journal_sequence=0; r20e_req.staged_owner_generation=1; r20e_req.expires_uptime_msc=(long)GetTickCount64()-1; r20e_req.staged_state_digest=AZOperatingRuntimeHex("d");
    r20e_req.historical=r20e_map; r20e_req.policy=r20e_policy;

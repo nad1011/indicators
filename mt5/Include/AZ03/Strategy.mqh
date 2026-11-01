@@ -229,7 +229,20 @@ public:
       if(!h1.Configure(symbol,spec.tick_size,error) || !liquidity.Configure(symbol,spec.tick_size,error) || !ifvg.Configure(symbol,spec.tick_size,error) || !ob.Configure(symbol,spec.tick_size,error)) return false;
       next.strategy.configured=true; next.strategy.spec=spec; next.strategy.map=map;
       if(!h1.Save(next,error) || !liquidity.Save(next,error) || !ifvg.Save(next,error) || !ob.Save(next,error)) return false;
-      m=next; AZStrategyStages empty; m_stages=empty; return true;
+      m=next; AZStrategyStages empty; m_stages=empty;
+      // ROUND23 Item 3: Init must establish the whole Step invariant.
+      // Advance reads m_use_effective before any other write (line
+      // 182): when true it maps new H1 bars through the default
+      // unverified row-less m_effective instead of the checkpoint
+      // map, so AZMapTime fails and the first seeded Step fails
+      // with strategy_h1 even though Init returned true. Only
+      // SetOperatingView may set the flag, and ConfigureRuntime
+      // re-applies it after Init/Restore only when an operating
+      // view is present (Controller.mqh:176-178); when absent,
+      // false is the correct map selection, so resetting here
+      // changes no correct flow (Feed.Configure already resets
+      // its own flag the same way).
+      m_use_effective=false; return true;
    }
    bool Step(const AZBar &m5,const AZBar &new_h1[],AZDecision &decisions[],AZSetup &setups[],AZError &error)
    {
@@ -333,7 +346,16 @@ public:
       }
       if(ArraySize(rebuilt.pivots)!=ArraySize(c.pivots)) return AZFail(error,"strategy_state","complete active pivot evidence required");
       for(int i=0;i<ArraySize(c.pivots);i++) if(!AZProtectPivotSame(c.pivots[i],rebuilt.pivots[i])) return AZFail(error,"strategy_state","exact active pivot evidence required");
-      m=s; AZStrategyStages empty; m_stages=empty; return true;
+      m=s; AZStrategyStages empty; m_stages=empty;
+      // ROUND23 Item 3: same invariant as Init above — a restored
+      // object must validate against its checkpoint map until
+      // SetOperatingView is explicitly called again after Restore
+      // (ConfigureRuntime does exactly that, but only when an
+      // operating view is present, Controller.mqh:176-178; when
+      // absent, false is the correct map selection); a stale flag
+      // from a
+      // previous life of this object must not survive Restore.
+      m_use_effective=false; return true;
    }
 };
 #endif
