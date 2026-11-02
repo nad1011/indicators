@@ -1049,7 +1049,7 @@ void AZControllerClockRecoveryCases()
    AZState r25_state_after; controller.State(r25_state_after);
    AZAssert(r25_j_read && r25_tip_read && r25_stale_denied2 && error.code=="operating_quote_stale" && r25_j_read2 && AZProvisioningBytesEqual(r25_j_before,r25_j_after) && r25_state_after.journal.sequence==r25_state_before.journal.sequence,"round25_item2_stale_refusal_leaves_journal_bytes_and_sequence_identical");
    AZOperatingClockCheckpoint r25_tip_after; long r25_seq_after=0,r25_gen_after=0; string r25_dig_after="";
-   bool r25_tip_read2=AZReadCommittedOperatingCheckpoint(controller.Directory(),r25_tip_after,r25_seq_after,r25_dig_after,error);
+   bool r25_tip_read2=AZReadCommittedOperatingCheckpoint(controller.Directory(),r25_tip_after,r25_seq_after,r25_gen_after,r25_dig_after,error);
    AZAssert(r25_tip_read2 && r25_seq_after==r25_seq_before && r25_gen_after==r25_gen_before && r25_dig_after==r25_dig_before && r25_seq_after==tip2_seq && r25_dig_after==tip2_digest,"round25_item2_stale_refusal_leaves_authorization_record_digest_identical");
    ArrayResize(broker.account.orders,1); broker.account.orders[0].ticket="555"; AZSealSnapshot(broker.account,error);
    request.action="clock_recovery"; request.recovery_proposal=stale_proposal;
