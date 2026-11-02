@@ -9,16 +9,47 @@ from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
 
+from az03_native.monitor_activation import activation_state, pre_expiry_alert
 from az03_native.telemetry import MAX_DEALS, read_events, read_service_status, read_snapshot
 
 
 class NativeMonitorService:
-    def __init__(self, root: Path, binding: dict):
+    def __init__(self, root: Path, binding: dict, *, warn_before_seconds: int = 300):
+        if type(warn_before_seconds) is not int or warn_before_seconds < 0:
+            raise ValueError("warn_before_seconds must be a non-negative integer")
         self.root = Path(root)
         self.binding = dict(binding)
+        self.warn_before_seconds = warn_before_seconds
         self._last_good: dict | None = None
         self._last_receipt: datetime | None = None
         self._lock = RLock()
+
+    def _activation(self, data, *, valid: bool, stale: bool) -> dict:
+        # Only current, committed native evidence can describe activation.
+        # Local wall time must not extrapolate a broker timestamp or grant Live.
+        view = {
+            "available": False, "activation_state": "unknown", "alert": None,
+            "seconds_to_expiry": None, "warn_before_seconds": self.warn_before_seconds,
+            "effective_mode": None, "reason": "telemetry_unavailable_or_stale",
+        }
+        if not valid or stale or not isinstance(data, dict):
+            return view
+        activation = data.get("activation")
+        now = data.get("server_epoch")
+        if not isinstance(activation, dict) or type(now) is not int or now <= 0:
+            return view
+        installed = activation["slot_installed"]
+        expires = activation["expires_server"]
+        state = activation_state(
+            installed, activation["latched"], activation["staged"], expires, now,
+        )
+        warning = pre_expiry_alert(expires, now, self.warn_before_seconds) if installed else None
+        return {
+            **view, "available": True, "activation_state": state,
+            "alert": warning["alert"] if warning else None,
+            "seconds_to_expiry": expires - now if installed else None,
+            "effective_mode": data.get("effective_mode"), "reason": activation["reason"],
+        }
 
     def snapshot(self, days: int = 7) -> dict:
         with self._lock:
@@ -91,4 +122,5 @@ class NativeMonitorService:
             "days": days,
             "last_success": last_success,
             "age_seconds": result["age_seconds"],
+            "activation": self._activation(data, valid=valid, stale=stale),
         }

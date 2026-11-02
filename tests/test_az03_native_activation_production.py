@@ -849,5 +849,6 @@ def test_native_production_case_count_matches_suites_json():
     suites = json.loads(
         (ROOT / "mt5/Tests/AZ03/suites.json").read_text()
     )
-    assert suites["controller"]["case_count"] == 401
-    assert sum(spec["case_count"] for spec in suites.values()) == 3783
+    # ROUND31 adds four telemetry assertions and one empty-checkpoint assertion.
+    assert suites["controller"]["case_count"] == 406
+    assert sum(spec["case_count"] for spec in suites.values()) == 3788

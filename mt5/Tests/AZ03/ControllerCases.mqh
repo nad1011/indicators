@@ -143,6 +143,7 @@ void AZControllerPublicationCases()
    AZAssert(tail.Configure(AZStateRoot(),shared.value.envelope.binding,GetPointer(shared),GetPointer(owner),az_controller_build,az_controller_reference,error,GetPointer(file)) && file.Read(directory+"events.jsonl",duplicate) && duplicate==original,"partial_tail_preserved_and_proven_prefix_rebuilt");
    AZHealth health; health.envelope.binding=shared.value.envelope.binding; health.server_epoch=broker.account.server_epoch; tail.SetAccount(broker.account);
    AZAssert(tail.Publish(shared.value,health,error) && file.Read(directory+"snapshot.json",original) && StringFind(original,"\"effective_mode\":\"Observe\"")>=0 && StringFind(original,"\"ticket\":\"1001\"")>=0,"snapshot_string_ids_committed_observe");
+   AZAssert(StringFind(original,"\"activation\":{\"slot_installed\":false,\"latched\":false,\"staged\":false,\"expires_server\":0,")>=0,"snapshot_activation_absent_is_explicit");
    AZAssert(StringFind(original,"\"account_risk\":")>=0 && StringFind(original,"\"aggregate_stop_loss_usd\":3640.0")>=0 && StringFind(original,"\"daily_headroom_usd\":null")>=0,"snapshot_exposes_aggregate_risk_and_missing_baseline_headroom");
    string marker; AZAssert(file.Read(directory+"snapshot.commit.json",marker) && StringFind(marker,"\"sha256\":")>=0,"snapshot_has_separate_commit_marker");
    file.fail_snapshot_marker=true; long journal_sequence=shared.value.journal.sequence; string interrupted,old_marker;
@@ -158,6 +159,12 @@ void AZControllerPublicationCases()
    AZAssert(conflict && broker.sends==2,"unexplained_protection_has_durable_ticket_block_without_send");
    sequence=shared.value.event_sequence; executor.Reconcile(now,events,error);
    AZAssert(shared.value.event_sequence==sequence,"unchanged_protection_conflict_never_duplicates_event");
+   tail.SetActivationEvidence(true,false,false,health.server_epoch+300,"");
+   AZAssert(tail.Publish(shared.value,health,error) && file.Read(directory+"snapshot.json",original) && StringFind(original,"\"slot_installed\":true,\"latched\":false,\"staged\":false,\"expires_server\":"+IntegerToString(health.server_epoch+300))>=0,"snapshot_activation_installed_expiry");
+   tail.SetActivationEvidence(false,true,false,0,"activation_trust_missing");
+   AZAssert(tail.Publish(shared.value,health,error) && file.Read(directory+"snapshot.json",original) && StringFind(original,"\"latched\":true")>=0 && StringFind(original,"\"reason\":\"activation_trust_missing\"")>=0,"snapshot_activation_latch_reason");
+   tail.SetActivationEvidence(false,false,true,0,"activation_not_confirmed");
+   AZAssert(tail.Publish(shared.value,health,error) && file.Read(directory+"snapshot.json",original) && StringFind(original,"\"staged\":true")>=0 && StringFind(original,"\"reason\":\"activation_not_confirmed\"")>=0,"snapshot_activation_staged_grants_no_slot");
    journal.Close(); owner.Release(error);
 }
 void AZControllerHistoryOnlyCases()
@@ -976,7 +983,11 @@ void AZControllerClockRecoveryCases()
    AZClockRecoveryProposal proposal; proposal.historical=new_map; proposal.policy=new_policy; proposal.candidate_lease=candidate_lease;
    AZClockProofHead empty_head; empty_head.binding=b; empty_head.first_sequence=0; empty_head.last_sequence=0; proposal.proof_head=empty_head;
    request.action="clock_recovery"; request.recovery_proposal=proposal;
-   bool recovered=controller.Stage(request,error) && controller.Confirm(error); AZState after_recovery; controller.State(after_recovery);
+   bool recovery_staged=controller.Stage(request,error);
+   Print("AZ03 recovery controller stage=",recovery_staged," code=",error.code);
+   bool recovered=recovery_staged && controller.Confirm(error);
+   Print("AZ03 recovery controller confirm=",recovered," code=",error.code);
+   AZState after_recovery; controller.State(after_recovery);
    AZAssert(recovered && ArraySize(after_recovery.controls.configuration.clock.rows)==ArraySize(new_map.rows) && broker.sends==0,"clock_recovery_confirm_success");
    AZOperatingClockCheckpoint tip2; long tip2_seq=0,tip2_gen=0; string tip2_digest="";
    AZAssert(AZReadCommittedOperatingCheckpoint(controller.Directory(),tip2,tip2_seq,tip2_gen,tip2_digest,error) && ArraySize(tip2.lineages)==2 && tip2.lineages[0].policy.id=="policy-1" && tip2.lineages[1].policy.id=="policy-2" && tip2.lineages[0].id!=tip2.lineages[1].id && tip2.policy.id=="policy-2" && tip2.policy.confirmed,"round20_item3_recovery_checkpoint_lineages_committed");

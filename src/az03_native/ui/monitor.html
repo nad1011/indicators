@@ -29,6 +29,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;line-height:1.5}.hi
 <div class="card">Equity · USD<strong id="equity">—</strong><span id="balance" class="muted"></span></div>
 <div class="card">Dư địa / rủi ro tài khoản<pre id="risk">—</pre></div>
 </div>
+<section><h2>Quyền Live & thời hạn</h2><strong id="activation-state">unknown</strong><p id="activation-alert" role="status">Chưa có dữ liệu activation từ EA</p></section>
 <section><h2>Trạng thái & điều kiện giao dịch</h2><div id="blockers"></div><pre id="snapshot">Đang tải…</pre><div id="readiness"></div></section>
 <section><h2>Vị thế toàn tài khoản & BE từng lệnh</h2><div id="positions" class="scroll"></div></section>
 <section><h2>Lệnh chờ & yêu cầu đang đối chiếu</h2><div id="orders" class="scroll"></div><pre id="intents"></pre></section>
@@ -60,6 +61,12 @@ function events(){const query=byId('search').value.toLocaleLowerCase();byId('eve
   byId('event-coverage').textContent='Đang lọc tối đa 150 sự kiện gần nhất.'+(last?.events_truncated?' Các sự kiện cũ hơn đã được lược khỏi phần hiển thị.':'');}
 function render(s){
   last=s;const d=s.data||{},a=d.account||{};byId('mode').textContent=text(d.effective_mode);
+  const activation=s.activation||{},current=activation.available===true&&s.valid===true&&!s.stale;
+  byId('activation-state').textContent=current?text(activation.activation_state):'unknown';
+  const warning=activation.alert==='expired'?'Quyền Live đã hết hạn':activation.alert==='expiring_soon'?'Quyền Live sắp hết hạn':'Thời hạn activation';
+  byId('activation-alert').textContent=current?
+    warning+' · còn '+text(activation.seconds_to_expiry)+' giây · ngưỡng cảnh báo '+text(activation.warn_before_seconds)+' giây'+(activation.reason?' · '+text(activation.reason):''):
+    'Dữ liệu activation chưa có hoặc quá hạn; chưa xác nhận trạng thái hiện tại';
   byId('requested').textContent='Yêu cầu: '+text(d.requested_mode)+(d.pause_entries?' · Đang tạm dừng entry':'');
   byId('equity').textContent=number(a.equity);byId('balance').textContent='Balance '+number(a.balance)+' · '+text(a.currency);
   byId('risk').textContent=JSON.stringify({...(d.account_risk||{}),daily_floor_usd:d.daily_floor_usd,total_floor_usd:d.total_floor_usd},null,2);
@@ -91,11 +98,13 @@ function render(s){
 }
 async function load(){
   if(busy)return;busy=true;
-  try{const response=await fetch('/api/snapshot?days='+encodeURIComponent(byId('days').value),{cache:'no-store'});
+  const controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),5000);
+  try{const response=await fetch('/api/snapshot?days='+encodeURIComponent(byId('days').value),{cache:'no-store',signal:controller.signal});
     if(!response.ok)throw Error('HTTP '+response.status);render(await response.json());
   }catch(error){const row=document.createElement('div');row.className='blocker';row.textContent='Không đọc được monitoring: '+text(error.message);byId('blockers').replaceChildren(row);
     byId('snapshot').textContent='Kết nối monitoring gián đoạn; dữ liệu đang xem có thể quá hạn';
-  }finally{busy=false;}
+    byId('activation-state').textContent='unknown';byId('activation-alert').textContent='Dữ liệu activation quá hạn; kết nối monitoring gián đoạn';
+  }finally{clearTimeout(deadline);busy=false;}
 }
 byId('refresh').addEventListener('click',load);byId('days').addEventListener('change',load);byId('search').addEventListener('input',events);
 load();setInterval(load,2000);

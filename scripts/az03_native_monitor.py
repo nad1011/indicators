@@ -23,9 +23,13 @@ def main():
     parser.add_argument("--binding", required=True)
     parser.add_argument("--port", type=int, default=8780)
     parser.add_argument("--open-browser", action="store_true")
+    parser.add_argument("--warn-before-seconds", type=int, default=300,
+                        help="Read-only activation expiry warning threshold (default: 300 seconds)")
     args = parser.parse_args()
     binding = json.loads(Path(args.binding).read_text(encoding="utf-8"))
-    service = NativeMonitorService(Path(args.root), binding)
+    service = NativeMonitorService(
+        Path(args.root), binding, warn_before_seconds=args.warn_before_seconds,
+    )
     with make_server(service, port=args.port) as server:
         url = f"http://127.0.0.1:{server.server_port}"
         print(f"AZ03 native monitor (read-only) on {url}")

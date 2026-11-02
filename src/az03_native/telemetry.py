@@ -156,6 +156,21 @@ def read_snapshot(root: Path, binding: dict, now: datetime, previous: dict | Non
         if (field in snapshot and snapshot[field] is not None
                 and not isinstance(snapshot[field], dict)):
             errors.append(f"{field}: object or null required")
+    if "activation" in snapshot:
+        activation = snapshot["activation"]
+        if not isinstance(activation, dict):
+            errors.append("activation: object required")
+        else:
+            for field in ("slot_installed", "latched", "staged"):
+                if type(activation.get(field)) is not bool:
+                    errors.append(f"activation.{field}: boolean required")
+            expires = activation.get("expires_server")
+            if type(expires) is not int or expires < 0:
+                errors.append("activation.expires_server: non-negative integer required")
+            elif activation.get("slot_installed") is True and expires == 0:
+                errors.append("activation.expires_server: installed slot requires expiry")
+            if not isinstance(activation.get("reason"), str):
+                errors.append("activation.reason: string required")
     if errors:
         return result
     snap_binding = snapshot.get("binding")

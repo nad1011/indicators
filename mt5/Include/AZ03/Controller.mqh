@@ -231,6 +231,11 @@ private:
    // makes ObservationSourceBound() true.
    bool BindClockObservationSource(AZError &error)
    {
+      // Tester fixtures own their synthetic quotes. Binding the native
+      // account provider here makes Confirm read the real demo account
+      // against a fixture binding. Production still requires that provider.
+      if(MQLInfoInteger(MQL_TESTER)!=0)
+         return AZFail(error,"operating_source_tester","native account observation is production-only");
       if(!m_clock_observation_source.Configure(m_state.value.envelope.binding,error)) return false;
       AZClockProcessMarker marker; if(!AZReadClockProcessMarker(m_owner.Directory(),marker,error)) return false;
       m_clock_observation_source.SetMarker(marker);
@@ -1471,6 +1476,17 @@ public:
          if(!Commit(next,error)) return false;
       }
       Status("telemetry","monitoring",published ? "ready" : "waiting",published ? "local_committed_prefix" : publication.code,"retry local publication from durable pending prefix; trade proof remains in journal");
+      // Publish observed activation state without evaluating clock authority
+      // again. Monitoring must not mutate runtime freshness or grant Live.
+      bool tester=MQLInfoInteger(MQL_TESTER)!=0;
+      AZControlRequest pending_activation; AZError preview_error;
+      bool staged=!tester && m_staged_activation.present && m_panel.StagedRequest(pending_activation,preview_error) &&
+         pending_activation.action=="activation" && pending_activation.activation_id==m_staged_activation.slot.capability.id;
+      bool installed=tester ? m_activation.verified : m_production_activation.installed;
+      long expires=installed ? (tester ? m_activation.expires_server : m_production_activation.capability.expires_server) : 0;
+      string activation_reason=staged ? "activation_not_confirmed" : (!tester && StringLen(m_production_reason)>0 ? m_production_reason : "");
+      if(!installed && !staged && StringLen(activation_reason)==0) activation_reason="observe_release_pending";
+      m_telemetry.SetActivationEvidence(installed,!tester && m_production_latched,staged,expires,activation_reason);
       if(!FlushStatus(error) || !m_telemetry.Publish(m_state.value,m_health,error)) return false;
       m_panel.Render(m_state.value,m_health); return ok;
    }

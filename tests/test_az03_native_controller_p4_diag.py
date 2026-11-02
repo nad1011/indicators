@@ -72,13 +72,14 @@ def test_p4_selector_wiring_runner_and_validator():
 def test_p4_diagnostic_only_leaves_suites_json_unchanged():
     # ROUND29 Item 2: the P4 diagnostic itself still adds no assert;
     # the registry moved only because AZProductionActivationCases
-    # added 57 straight-line asserts (344 + 57 = 401 controller,
-    # 3726 + 57 = 3783 total). This pin tracks that derivation, not
+    # added 57 straight-line asserts. ROUND31 adds four telemetry
+    # assertions and one empty-checkpoint assertion (406 controller,
+    # 3788 total). This pin tracks that derivation, not
     # the old ROUND28 totals.
     suites = json.loads(SUITES.read_text(encoding="utf-8"))
-    assert suites["controller"]["case_count"] == 401
+    assert suites["controller"]["case_count"] == 406
     assert not any("p4" in name for name in suites)
-    assert sum(spec["case_count"] for spec in suites.values()) == 3783
+    assert sum(spec["case_count"] for spec in suites.values()) == 3788
 
 
 def test_p4_printed_fields_carry_no_secret_or_path():

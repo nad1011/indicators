@@ -41,6 +41,8 @@ private:
    string m_directory,m_build,m_reference; CAZMutableState *m_state; CAZOwnership *m_owner;
    CAZTelemetryFile m_native; CAZTelemetryFile *m_file; long m_stream_sequence; bool m_stream_ready,m_account_ready;
    AZAccountSnapshot m_account; string m_clock_proof; long m_clock_expires,m_publication_sequence;
+   bool m_activation_installed,m_activation_latched,m_activation_staged;
+   long m_activation_expires; string m_activation_reason;
    // Operating view for read-only health UTC mapping only; published
    // clock id/version stay the configuration values.
    AZClockMap m_effective; bool m_use_effective;
@@ -158,7 +160,8 @@ public:
       AZClockMap effective; if(!AZOperatingView(m_state.value.controls.configuration.clock,lineages,effective,error)) return false;
       m_effective=effective; m_use_effective=true; return true;
    }
-   CAZTelemetry() { m_state=NULL; m_owner=NULL; m_file=GetPointer(m_native); m_stream_sequence=0; m_stream_ready=false; m_account_ready=false; m_clock_expires=0; m_publication_sequence=0; }
+   CAZTelemetry() { m_state=NULL; m_owner=NULL; m_file=GetPointer(m_native); m_stream_sequence=0; m_stream_ready=false; m_account_ready=false; m_clock_expires=0; m_publication_sequence=0;
+      m_activation_installed=false; m_activation_latched=false; m_activation_staged=false; m_activation_expires=0; m_activation_reason="observe_release_pending"; }
    bool Configure(const string root,const AZBinding &binding,CAZMutableState *state,CAZOwnership *owner,const string build,const string reference,AZError &error,CAZTelemetryFile *file=NULL)
    {
       if(!AZStorageDirectory(root,binding,m_directory,error) || CheckPointer(state)==POINTER_INVALID || CheckPointer(owner)==POINTER_INVALID ||
@@ -179,6 +182,8 @@ public:
    }
    void SetAccount(const AZAccountSnapshot &account) { m_account=account; m_account_ready=true; }
    void SetClockEvidence(const string id,const long expires) { m_clock_proof=id; m_clock_expires=expires; }
+   void SetActivationEvidence(const bool installed,const bool latched,const bool staged,const long expires,const string reason)
+   { m_activation_installed=installed; m_activation_latched=latched; m_activation_staged=staged; m_activation_expires=expires; m_activation_reason=reason; }
    long StreamSequence() { return m_stream_sequence; }
    bool Append(const AZEvent &event,AZError &error)
    {
@@ -242,6 +247,8 @@ public:
          ",\"binding\":"+AZTelemetryBinding(state.envelope.binding)+",\"requested_mode\":"+AZJsonString(state.controls.requested_mode)+",\"effective_mode\":"+AZJsonString(health.effective_mode)+
          ",\"config_id\":"+AZJsonString(state.controls.configuration.id)+",\"config_version\":"+AZJsonString(state.controls.configuration.version)+
          ",\"pause_entries\":"+(state.controls.pause_entries ? "true" : "false")+",\"release_ready\":"+(health.release_ready ? "true" : "false")+",\"server_epoch\":"+IntegerToString(health.server_epoch)+
+         ",\"activation\":{\"slot_installed\":"+(m_activation_installed ? "true" : "false")+",\"latched\":"+(m_activation_latched ? "true" : "false")+",\"staged\":"+(m_activation_staged ? "true" : "false")+
+         ",\"expires_server\":"+IntegerToString(m_activation_expires)+",\"reason\":"+AZJsonString(m_activation_reason)+"}"+
          ",\"utc\":"+utc+",\"time_basis\":"+AZJsonString(utc=="null" ? "broker" : "broker_epoch_and_explicit_mapped_utc")+",\"clock_id\":"+AZJsonString(state.controls.configuration.clock.id)+",\"clock_version\":"+AZJsonString(state.controls.configuration.clock.map_version)+
          ",\"latest_m5_server\":"+IntegerToString(m5)+",\"latest_h1_server\":"+IntegerToString(h1)+",\"callback_ms\":"+AZTelemetryNumber(health.callback_ms)+",\"startup_ms\":"+AZTelemetryNumber(health.startup_ms)+
          ",\"input_wait_seconds\":"+IntegerToString(health.input_wait_seconds)+",\"components\":"+Components(health)+",\"account\":"+account+",\"account_risk\":"+AccountRisk(state)+",\"positions\":"+Positions(state)+",\"manual\":"+manual+"]"+

@@ -590,6 +590,14 @@ struct AZOperatingClockCheckpoint
    AZClockLineage lineages[];
    string lineage_root;
    long last_server,last_utc,accepted_service_sequence;
+   AZOperatingClockCheckpoint()
+   {
+      // Automatic local structs must not manufacture prior authority from
+      // reused stack scalars. Decoding/assignment overwrites these defaults.
+      ZeroMemory(policy); ZeroMemory(lease); ZeroMemory(coverage); ZeroMemory(proof_head);
+      ArrayResize(lineages,0); lineage_root="";
+      last_server=0; last_utc=0; accepted_service_sequence=0;
+   }
 };
 struct AZClockProcessMarker
 {

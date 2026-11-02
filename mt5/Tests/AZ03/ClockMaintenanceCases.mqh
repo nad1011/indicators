@@ -563,13 +563,17 @@ void AZOperatingFixCases()
    // degenerate lineage-0; the new lineage is the only lineage.
    AZOperatingClockCheckpoint first_checkpoint; first_checkpoint.policy=AZOperatingTestPolicy(map_digest,0,10800); first_checkpoint.policy.confirmed=true;
    first_checkpoint.last_server=1700000000; first_checkpoint.last_utc=1699989200; first_checkpoint.accepted_service_sequence=0;
+   AZAssert(first_checkpoint.proof_head.last_sequence==0 && ArraySize(first_checkpoint.coverage.rows)==0 && ArraySize(first_checkpoint.lineages)==0,"operating_empty_checkpoint_has_no_authority");
    AZClockLeasePolicy first_policy=AZOperatingTestPolicy(recovery_map_digest,1,10800); first_policy.id="policy-1";
    AZClockRecoveryProposal first_proposal; first_proposal.historical=recovery_map; first_proposal.policy=first_policy;
    first_proposal.candidate_lease=AZOperatingTestLease("ea-1","n-1",recovery_map_digest); first_proposal.candidate_lease.policy_id="policy-1"; first_proposal.candidate_lease.policy_generation=1;
    first_proposal.proof_head=fix_empty_head;
    AZState first_candidate; AZOperatingClockCheckpoint first_staged;
    string expected_lineage_1=""; AZClockLineageId(first_policy,expected_lineage_1,error);
-   AZAssert(AZClockRecoveryStageWithCheckpoint(preserved_state,first_checkpoint,first_proposal,fix_store,fix_runtime,first_candidate,first_staged,error) && ArraySize(first_staged.lineages)==1 && first_staged.lineages[0].id==expected_lineage_1,"operating_fix_first_recovery_single_lineage");
+   Print("AZ03 recovery first input generation=",first_checkpoint.policy.generation," rows=",ArraySize(first_checkpoint.coverage.rows)," proof_sequence=",first_checkpoint.proof_head.last_sequence," prior_lineages=",ArraySize(first_checkpoint.lineages));
+   bool first_recovered=AZClockRecoveryStageWithCheckpoint(preserved_state,first_checkpoint,first_proposal,fix_store,fix_runtime,first_candidate,first_staged,error);
+   Print("AZ03 recovery first ok=",first_recovered," code=",error.code," lineages=",ArraySize(first_staged.lineages)," expected_id_match=",ArraySize(first_staged.lineages)==1 && first_staged.lineages[0].id==expected_lineage_1);
+   AZAssert(first_recovered && ArraySize(first_staged.lineages)==1 && first_staged.lineages[0].id==expected_lineage_1,"operating_fix_first_recovery_single_lineage");
 }
 void AZControllerClockExtensionCases()
 {

@@ -342,16 +342,17 @@ def test_native_activation_case_count_matches_suites_json():
     # ROUND29 Item 2 adds 57 straight-line asserts in the called
     # AZProductionActivationCases() (counted by
     # test_production_activation_native_case_count below), so the
-    # registry value becomes 344 + 57 = 401 controller and
-    # 3726 + 57 = 3783 total. This replaces the stale 289 + 40 + 3
+    # ROUND31 adds four activation telemetry assertions and one empty
+    # checkpoint assertion: 344 + 57 + 5 = 406 controller and
+    # 3726 + 57 + 5 = 3788 total. This replaces the stale 289 + 40 + 3
     # = 332 formula, which predated the executed-count
     # reconciliation; it changes no production behaviour and no other
-    # expectation. The Windows lane must still confirm 400 as the
+    # expectation. The Windows lane must still confirm 406 as the
     # OBSERVED runtime count (registry I-4) before any controller
     # pass claim.
-    assert suites["controller"]["case_count"] == 401, (
+    assert suites["controller"]["case_count"] == 406, (
         count,
         suites["controller"]["case_count"],
     )
-    assert sum(spec["case_count"] for spec in suites.values()) == 3783
+    assert sum(spec["case_count"] for spec in suites.values()) == 3788
     assert "AZActivationDormantCases()" in text.split("string AZControllerCases()")[1]
