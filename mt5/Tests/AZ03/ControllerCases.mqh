@@ -851,6 +851,21 @@ void AZControllerManagementFixCases()
 // the capacity assert below fails closed on longer Common paths
 // (it fits while Common is at most 60 units).
 string AZControllerShortRoot() { return "AZ03-T/"+AZ03_RUN_NONCE+"/"; }
+// ROUND25 Item 2 helper: read the controller journal file bytes as
+// they stand on disk. The journal handle held by the controller
+// admits a second read handle (the existing AZControllerJournalBytes
+// size helper already relies on this); this helper returns the full
+// bytes so a refusal can be proven byte-identical, not merely
+// same-length. It asserts nothing and writes nothing.
+bool AZControllerReadJournalBytes(const string directory,uchar &bytes[])
+{
+   int h=FileOpen(directory+"journal.bin",FILE_COMMON|FILE_BIN|FILE_READ|FILE_SHARE_READ|FILE_SHARE_WRITE);
+   if(h==INVALID_HANDLE) return false;
+   ulong size=FileSize(h); bool ok=size>0 && size<=1048576;
+   ArrayResize(bytes,0);
+   if(ok) { ArrayResize(bytes,(int)size); ok=FileReadArray(h,bytes,0,(int)size)==size; }
+   FileClose(h); return ok;
+}
 void AZControllerClockRecoveryCases()
 {
    AZError error; CAZExecutionBroker broker; CAZMutableState unused; AZSetup setup; AZReadiness ready;
@@ -965,6 +980,32 @@ void AZControllerClockRecoveryCases()
    AZAssert(recovered && ArraySize(after_recovery.controls.configuration.clock.rows)==ArraySize(new_map.rows) && broker.sends==0,"clock_recovery_confirm_success");
    AZOperatingClockCheckpoint tip2; long tip2_seq=0,tip2_gen=0; string tip2_digest="";
    AZAssert(AZReadCommittedOperatingCheckpoint(controller.Directory(),tip2,tip2_seq,tip2_gen,tip2_digest,error) && ArraySize(tip2.lineages)==2 && tip2.lineages[0].policy.id=="policy-1" && tip2.lineages[1].policy.id=="policy-2" && tip2.lineages[0].id!=tip2.lineages[1].id && tip2.policy.id=="policy-2" && tip2.policy.confirmed,"round20_item3_recovery_checkpoint_lineages_committed");
+   // ROUND25 Item 2 (c): decode the EXPORTED policy file (not just
+   // its existence) and require it to be the committed policy:
+   // same fields, same lineage bindings, and byte-identical to the
+   // re-encoded journal-tip policy. A tampered export fails here:
+   // the committed wrapper checksum refuses a flipped payload byte,
+   // and a policy from any other generation/id/history encodes to
+   // different bytes and a different digest.
+   uchar r25_pol_payload[]; CAZBinaryIO r25_pio; AZClockLeasePolicy r25_exported_policy;
+   bool r25_pol_read=AZReadCommittedBinary(controller.Directory()+"clock-policy.bin","az03-clock-policy-v1",r25_pol_payload,error);
+   r25_pio.Decode(r25_pol_payload);
+   bool r25_pol_dec=r25_pol_read && AZOperatingCodeAZClockLeasePolicy(r25_pio,r25_exported_policy) && r25_pio.End();
+   uchar r25_pol_expected[]; string r25_pol_digest="";
+   bool r25_pol_enc=r25_pol_dec && AZOperatingEncodePolicy(tip2.policy,r25_pol_expected,error) && AZOperatingPolicyDigest(tip2.policy,r25_pol_digest,error);
+   AZAssert(r25_pol_dec && r25_pol_enc && AZProvisioningBytesEqual(r25_pol_payload,r25_pol_expected) && r25_exported_policy.id=="policy-2" && r25_exported_policy.confirmed && r25_exported_policy.generation==2 && r25_exported_policy.historical_digest==new_map_digest && r25_exported_policy.config_id==configured.controls.configuration.id && r25_exported_policy.config_version==configured.controls.configuration.version && AZBindingSame(r25_exported_policy.binding,b) && r25_exported_policy.build_hash==az_controller_build && r25_exported_policy.reference_hash==az_controller_reference && r25_exported_policy.offset_seconds==10800 && r25_exported_policy.max_lease_seconds==600 && r25_exported_policy.renew_seconds==300 && r25_exported_policy.max_observation_gap_msc==3000,"round25_item2_exported_policy_decodes_to_committed_policy");
+   // ROUND25 Item 2 (d): decode the EXPORTED authority descriptor
+   // and require every link to name the committed journal tip:
+   // descriptor/journal sequence, owner generation, record digest,
+   // binding and policy digest, plus the full committed-authority
+   // verification (config/history links included). A descriptor
+   // naming any other tip is stale/revoked and refuses there.
+   uchar r25_auth_payload[]; CAZBinaryIO r25_aio; AZClockPolicyAuthority r25_authority;
+   bool r25_auth_read=AZReadCommittedBinary(controller.Directory()+"clock-policy-authority.bin",AZ03_CLOCK_POLICY_AUTHORITY_WRAPPER,r25_auth_payload,error);
+   r25_aio.Decode(r25_auth_payload);
+   bool r25_auth_dec=r25_auth_read && AZProvisioningCodeAZClockPolicyAuthority(r25_aio,r25_authority) && r25_aio.End();
+   bool r25_auth_verify=r25_auth_dec && AZVerifyCommittedPolicyAuthority(controller.Directory(),b,configured.controls.configuration.id,configured.controls.configuration.version,new_map_digest,error);
+   AZAssert(r25_auth_dec && r25_auth_verify && r25_authority.authorization_sequence==tip2_seq && r25_authority.authorization_owner_generation==tip2_gen && r25_authority.authorization_record_digest==tip2_digest && r25_authority.policy_digest==r25_pol_digest && AZBindingSame(r25_authority.binding,b) && AZBindingSame(r25_authority.binding,tip2.policy.binding),"round25_item2_exported_authority_links_match_committed_tip");
    // Stage-valid / Confirm-stale: a generation-3 proposal whose candidate
    // lease observation sits 700 s before the current bound quote. Stage
    // builds the candidate (generation, map, binding and challenge all
@@ -988,11 +1029,51 @@ void AZControllerClockRecoveryCases()
    AZState before_stale; controller.State(before_stale); string stale_digest=AZClockStateDigest(before_stale);
    bool stale_denied=!(controller.Stage(request,error) && controller.Confirm(error)); AZState after_stale; controller.State(after_stale);
    AZAssert(stale_denied && error.code=="operating_quote_stale" && AZClockStateDigest(after_stale)==stale_digest,"clock_recovery_confirm_stale_refused_without_mutation");
+   // ROUND25 Item 2 (a)/(b), stale variant: repeat the refused
+   // operation and require the journal itself to be unchanged:
+   // (a) the journal.bin bytes and the in-memory journal sequence
+   // are byte/sequence-identical before and after the refusal;
+   // (b) the authorization record digest (the committed tip record
+   // digest AZReadCommittedOperatingCheckpoint returns, the same
+   // value Confirm passes to the authority export) is identical,
+   // and still names the recovery tip (tip2). The state-digest
+   // assert above does not prove either: state encoding omits the
+   // journal record chain, and the tip digest is a separate value.
+   uchar r25_j_before[]; bool r25_j_read=AZControllerReadJournalBytes(controller.Directory(),r25_j_before);
+   AZState r25_state_before; controller.State(r25_state_before);
+   AZOperatingClockCheckpoint r25_tip_before; long r25_seq_before=0,r25_gen_before=0; string r25_dig_before="";
+   bool r25_tip_read=AZReadCommittedOperatingCheckpoint(controller.Directory(),r25_tip_before,r25_seq_before,r25_gen_before,r25_dig_before,error);
+   request.action="clock_recovery"; request.recovery_proposal=stale_proposal;
+   bool r25_stale_denied2=!(controller.Stage(request,error) && controller.Confirm(error));
+   uchar r25_j_after[]; bool r25_j_read2=AZControllerReadJournalBytes(controller.Directory(),r25_j_after);
+   AZState r25_state_after; controller.State(r25_state_after);
+   AZAssert(r25_j_read && r25_tip_read && r25_stale_denied2 && error.code=="operating_quote_stale" && r25_j_read2 && AZProvisioningBytesEqual(r25_j_before,r25_j_after) && r25_state_after.journal.sequence==r25_state_before.journal.sequence,"round25_item2_stale_refusal_leaves_journal_bytes_and_sequence_identical");
+   AZOperatingClockCheckpoint r25_tip_after; long r25_seq_after=0,r25_gen_after=0; string r25_dig_after="";
+   bool r25_tip_read2=AZReadCommittedOperatingCheckpoint(controller.Directory(),r25_tip_after,r25_seq_after,r25_dig_after,error);
+   AZAssert(r25_tip_read2 && r25_seq_after==r25_seq_before && r25_gen_after==r25_gen_before && r25_dig_after==r25_dig_before && r25_seq_after==tip2_seq && r25_dig_after==tip2_digest,"round25_item2_stale_refusal_leaves_authorization_record_digest_identical");
    ArrayResize(broker.account.orders,1); broker.account.orders[0].ticket="555"; AZSealSnapshot(broker.account,error);
    request.action="clock_recovery"; request.recovery_proposal=stale_proposal;
    AZState before_pending; controller.State(before_pending); string pending_digest=AZClockStateDigest(before_pending);
    bool pending_denied=!(controller.Stage(request,error) && controller.Confirm(error)); AZState after_pending; controller.State(after_pending);
    AZAssert(pending_denied && error.code=="clock_recovery_guard" && AZClockStateDigest(after_pending)==pending_digest,"clock_recovery_pending_order_refused_without_mutation");
+   // ROUND25 Item 2 (a)/(b), pending variant: same journal and
+   // authorization-digest invariance, on the different refusal
+   // path (guard fires before any quote/Now check, so a guard-only
+   // proof cannot stand in for the stale path above, and vice
+   // versa). The pending order is still installed from the setup
+   // above; the existing clear below runs after these asserts.
+   uchar r25_pj_before[]; bool r25_pj_read=AZControllerReadJournalBytes(controller.Directory(),r25_pj_before);
+   AZState r25_pstate_before; controller.State(r25_pstate_before);
+   AZOperatingClockCheckpoint r25_ptip_before; long r25_pseq_before=0,r25_pgen_before=0; string r25_pdig_before="";
+   bool r25_ptip_read=AZReadCommittedOperatingCheckpoint(controller.Directory(),r25_ptip_before,r25_pseq_before,r25_pgen_before,r25_pdig_before,error);
+   request.action="clock_recovery"; request.recovery_proposal=stale_proposal;
+   bool r25_pending_denied2=!(controller.Stage(request,error) && controller.Confirm(error));
+   uchar r25_pj_after[]; bool r25_pj_read2=AZControllerReadJournalBytes(controller.Directory(),r25_pj_after);
+   AZState r25_pstate_after; controller.State(r25_pstate_after);
+   AZAssert(r25_pj_read && r25_ptip_read && r25_pending_denied2 && error.code=="clock_recovery_guard" && r25_pj_read2 && AZProvisioningBytesEqual(r25_pj_before,r25_pj_after) && r25_pstate_after.journal.sequence==r25_pstate_before.journal.sequence,"round25_item2_pending_refusal_leaves_journal_bytes_and_sequence_identical");
+   AZOperatingClockCheckpoint r25_ptip_after; long r25_pseq_after=0,r25_pgen_after=0; string r25_pdig_after="";
+   bool r25_ptip_read2=AZReadCommittedOperatingCheckpoint(controller.Directory(),r25_ptip_after,r25_pseq_after,r25_pgen_after,r25_pdig_after,error);
+   AZAssert(r25_ptip_read2 && r25_pseq_after==r25_pseq_before && r25_pgen_after==r25_pgen_before && r25_pdig_after==r25_pdig_before && r25_pseq_after==tip2_seq && r25_pdig_after==tip2_digest,"round25_item2_pending_refusal_leaves_authorization_record_digest_identical");
    ArrayResize(broker.account.orders,0); AZSealSnapshot(broker.account,error);
    controller.Shutdown();
 }

@@ -15,6 +15,8 @@ tests/test_az03_native_sectionC.py
 """
 
 import copy
+import hashlib
+import json
 
 import pytest
 from test_az03_native_clock_adoption import (
@@ -585,3 +587,155 @@ def test_sectionC_restore_from_cursor_output_direct():
     # now-non-empty view refuses (fresh-view-only rule).
     with pytest.raises(cp.ClockError):
         fresh.restore_from_coverage(verified, writer.head)
+
+
+# ---------------- ROUND25 Item 2: four carried Item 5 evidence gaps ----
+
+def _round25_journal_identity(journal):
+    """The mirror's journal-record identity: sequence, record digest,
+    owner generation, and deep copies of the committed state/trailer
+    (the mirror has no raw journal file; state/trailer deep equality
+    is its byte-identity analogue). Pending stages are included:
+    a refusal must leave no staged trailer behind."""
+    return (journal.commit_count, journal.record_digest,
+            journal.owner_generation,
+            copy.deepcopy(journal.committed_state),
+            copy.deepcopy(journal.committed_trailer),
+            journal.pending_trailer)
+
+
+def _round25_policy_digest(policy):
+    """Independent recomputation of the mirror policy digest
+    (canonical JSON, sort_keys), not a reuse of the mirror's own
+    _digest helper, so the digest linkage is checked, not assumed."""
+    return hashlib.sha256(json.dumps(
+        policy, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _round25_second_stage():
+    hist2, policy2 = _policy_map()
+    policy2 = dict(policy2, id="policy-2")
+    staged2 = stage_candidate(hist2, policy2,
+                              {"consumer_instance": "ea-1",
+                               "nonce": "nonce-1"}, 600000, "req-2")
+    candidate2 = {"request_id": "req-2",
+                  "challenge": dict(staged2["challenge"]),
+                  "map": copy.deepcopy(staged2["map"]),
+                  "policy": copy.deepcopy(staged2["policy"]),
+                  "produced_uptime_msc": 601000, "pair_uptime_msc": 600000,
+                  "lease": {"observed_utc": 1699989200,
+                            "pair_uptime_msc": 600000,
+                            "offset_seconds": 10800}}
+    return staged2, candidate2
+
+
+def test_round25_item2_stale_refusal_leaves_journal_and_authority_identical():
+    """Gap (a)/(b), stale variant: a Confirm refused by a stale
+    quote (mirror: a runtime whose now() raises
+    operating_quote_stale) leaves the journal sequence, record
+    digest, committed state/trailer and pending stage identical.
+    The pre-existing state-digest style checks do not prove this:
+    they never read the journal identity back."""
+    journal = _confirmed()
+    assert journal.commit_count == 1
+    staged2, candidate2 = _round25_second_stage()
+
+    class StaleRuntime:
+        def now(self, lease, quote, marker):
+            raise ValueError("operating_quote_stale")
+
+    before = _round25_journal_identity(journal)
+    with pytest.raises(AdoptionError, match="operating_quote_stale"):
+        confirm_policy(staged2, candidate2, confirm_uptime=601000,
+                       account=_account(),
+                       current_challenge={"consumer_instance": "ea-1",
+                                          "nonce": "nonce-1"},
+                       consumed_digest="d" * 64, journal=journal,
+                       state=copy.deepcopy(journal.committed_state),
+                       runtime=StaleRuntime(), quote={}, marker={})
+    assert _round25_journal_identity(journal) == before
+    # Non-vacuity, in-test: the identity comparison catches a
+    # changed record digest and a changed sequence.
+    tampered_digest = (before[0], "e" * 64, before[2], before[3],
+                       before[4], before[5])
+    assert tampered_digest != before
+    assert (before[0] + 1, before[1], before[2], before[3],
+            before[4], before[5]) != before
+
+
+def test_round25_item2_pending_refusal_leaves_journal_and_authority_identical():
+    """Gap (a)/(b), pending variant: the same invariance on the
+    different refusal path (pending-order guard fires before any
+    quote/Now check). One path's proof cannot stand in for the
+    other's."""
+    journal = _confirmed()
+    staged2, candidate2 = _round25_second_stage()
+    before = _round25_journal_identity(journal)
+    with pytest.raises(AdoptionError,
+                       match="operating_candidate_pending_order"):
+        confirm_policy(staged2, candidate2, confirm_uptime=601000,
+                       account=_account(orders=[{"ticket": "555"}]),
+                       current_challenge={"consumer_instance": "ea-1",
+                                          "nonce": "nonce-1"},
+                       consumed_digest="d" * 64, journal=journal,
+                       state=copy.deepcopy(journal.committed_state))
+    assert _round25_journal_identity(journal) == before
+
+
+def test_round25_item2_exported_policy_decodes_to_committed_policy():
+    """Gap (c): the exported policy is decoded and required to
+    equal the committed journal-trailer policy field by field
+    (id, generation, history, config, binding, limits, confirmed
+    flag), and its independently recomputed digest must equal the
+    authority descriptor's policy digest. File existence alone
+    proves none of this."""
+    journal = _confirmed()
+    policy, authority = export_authorized_policy_with_descriptor(journal)
+    trailer_policy = journal.committed_trailer["checkpoint"]["policy"]
+    assert policy == trailer_policy
+    assert policy["confirmed"] is True
+    assert policy["id"] == "policy-1"
+    assert policy["generation"] == 1
+    assert policy["historical_digest"] == "c" * 64
+    assert policy["config_id"] == "cfg"
+    assert policy["config_version"] == "1"
+    assert policy["binding"] == dict(BINDING)
+    assert policy["offset_seconds"] == 10800
+    assert policy["max_lease_seconds"] == 600
+    assert policy["renew_seconds"] == 300
+    assert policy["max_observation_gap_msc"] == 3000
+    assert _round25_policy_digest(policy) == authority["policy_digest"]
+    assert verify_authorized_policy(journal, authority, policy) == policy
+    # Non-vacuity: a tampered policy fails both equality and verify.
+    tampered = dict(policy, id="policy-2")
+    assert tampered != trailer_policy
+    assert _round25_policy_digest(tampered) != authority["policy_digest"]
+    with pytest.raises(AdoptionError):
+        verify_authorized_policy(journal, authority, tampered)
+
+
+def test_round25_item2_exported_authority_links_match_committed_tip():
+    """Gap (d): the exported authority descriptor's links are
+    decoded and required to name the committed journal tip exactly:
+    sequence, owner generation, record digest, binding and policy
+    digest, and full verification against that tip passes."""
+    journal = _confirmed()
+    policy, authority = export_authorized_policy_with_descriptor(journal)
+    assert authority["authorization_sequence"] == journal.commit_count == 1
+    assert authority["authorization_record_digest"] == journal.record_digest
+    assert (authority["authorization_owner_generation"]
+            == journal.owner_generation)
+    assert authority["binding"] == policy["binding"] == dict(BINDING)
+    assert authority["policy_digest"] == _round25_policy_digest(policy)
+    assert verify_authorized_policy(journal, authority, policy) == policy
+    # Non-vacuity: a descriptor naming another tip refuses as stale.
+    with pytest.raises(AdoptionError):
+        verify_authorized_policy(
+            journal,
+            dict(authority,
+                 authorization_sequence=journal.commit_count + 1), policy)
+    with pytest.raises(AdoptionError):
+        verify_authorized_policy(
+            journal,
+            dict(authority,
+                 authorization_record_digest="e" * 64), policy)

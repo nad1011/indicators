@@ -1449,12 +1449,35 @@ string AZClockIntegrationCases()
    // its authority export. The result file itself is untouched
    // by Confirm (evidence stays candidate-shaped). NOT RUN on
    // this machine (no MT5/MetaEditor): WINDOWS-PENDING like every
-   // native case in this file. Timing: the Loop Steps and the
-   // Confirm run promptly in sequence, so the pair is fresh at
-   // Confirm (3000 ms) and the request is inside its 60 s
-   // expiry; the fixture broker quote (server 1767672000) agrees
-   // with the Section C pair's derived UTC (1767661198 + delta)
-   // within 2000 ms exactly while delta stays under 5000 ms.
+   // native case in this file. ROUND25 Item 1 timeline fix
+   // (fixture only; no guard, production, or assertion change):
+   // the old live pair used HTTP Dates 00:59:56/57 GMT with
+   // broker ticks 1767671995/1996/1996/1998.45, whose pair
+   // normalization anchored at observed UTC 1767661197, while
+   // the Confirm broker quote stayed at server 1767672000
+   // (UTC 1767661200): a 3000 ms lead, so the 2000 ms quote
+   // agreement check refused whenever the pair-to-Confirm
+   // elapsed delta was under 1000 ms. The new pair uses HTTP
+   // Dates 00:59:58/59 GMT with broker ticks 1767671997.9/
+   // 1998.1/1998.9/1999.45. Each HTTP Date second equals the
+   // UTC second of its bracketing ticks (cloudflare between
+   // 1997.9 and 1998.1, google between 1998.9 and 1999.45),
+   // the pair normalization anchors at observed UTC
+   // 1767661199 for any realistic Step 1 to Step 2 gap
+   // (anchor 1767661199000 + half that gap; a degenerate
+   // near-zero gap anchors at 1767661199 and still passes),
+   // the lease observed server 1767671999 maps to that same
+   // UTC second at offset 10800, and the unchanged Confirm
+   // broker quote (server 1767672000, UTC 1767661200) is
+   // simply the next tick after the pair's last tick. At
+   // Confirm, derived UTC is 1767661199 + delta, so quote
+   // agreement is |1000 - delta| ms, inside 2000 ms for
+   // every delta the 3000 ms freshness bound already
+   // allows, and the request stays inside its 60 s expiry.
+   // The timing prints below bound the true pair-to-Confirm
+   // delta (ValidateCandidate runs inside Confirm, between
+   // the before/after monotonic stamps) instead of leaving
+   // it to be guessed from stage booleans.
    // The clock map is written to clockmap.bin and READ BACK
    // before config/policy construction, so the config clock, the
    // policy historical digest and the Loop's loaded map are the
@@ -1509,7 +1532,11 @@ string AZClockIntegrationCases()
    // per stage, printed once before the assertions below; the
    // Loop's per-Step last error is the acquisition/linkage
    // signal, because a terminal linkage refusal clears the
-   // acquisition inside the Step itself.
+   // acquisition inside the Step itself. ROUND25 Item 1
+   // adds two timing lines AFTER the stage lines below;
+   // the stage lines themselves stay booleans + codes
+   // only, and the timing lines carry fixture epochs and
+   // monotonic uptimes only (see their own comment).
    error.code=""; error.message="";
    bool r20_init_ok=r20_dec2_ok && inputs3.Configure(home2,b2,error) && controller2.Init(AZCITimerRoot(),b2,az_controller_build,az_controller_reference,error,GetPointer(broker2),GetPointer(rates2),GetPointer(inputs3),false);
    string r20_diag_init=error.code;
@@ -1524,27 +1551,69 @@ string AZClockIntegrationCases()
    error.code=""; error.message="";
    bool r20_pub_req=r20_pol_staged && controller2.PublishStagedClockCandidateRequest(error); string r20_diag_pub_req=error.code;
    bool r20_pub_req_file=FileIsExist(home2+"clock-candidate-request.bin",FILE_COMMON);
-   CAZR20CILiveSource r20_src; r20_src.fake_symbol=b2.symbol; r20_src.AddQuote(1767671995900); r20_src.AddQuote(1767671996100); r20_src.AddQuote(1767671996900); r20_src.AddQuote(1767671998450);
-   CAZR20CILiveTransport r20_cloud2; r20_cloud2.t_status=200; r20_cloud2.t_headers="Date: Tue, 06 Jan 2026 00:59:56 GMT\r\n"; r20_cloud2.t_body="trace-body";
-   CAZR20CILiveTransport r20_google2; r20_google2.t_status=204; r20_google2.t_headers="Date: Tue, 06 Jan 2026 00:59:57 GMT\r\n"; r20_google2.t_body="";
+   // ROUND25 Item 1: coherent pair ticks and HTTP Dates (see the
+   // block comment above). Cloudflare is bracketed by the first
+   // two ticks, google by the last two; the live source stamps
+   // each tick with the real monotonic uptime at consumption,
+   // and each live transport stamps a zero-duration request at
+   // its own call, so the pair anchor follows from the ticks
+   // and Dates above by construction, not from a scripted
+   // uptime table. The Confirm broker quote is intentionally
+   // NOT changed here: server 1767672000 is the next tick
+   // after the pair's last tick (1999.45) in this timeline.
+   CAZR20CILiveSource r20_src; r20_src.fake_symbol=b2.symbol; r20_src.AddQuote(1767671997900); r20_src.AddQuote(1767671998100); r20_src.AddQuote(1767671998900); r20_src.AddQuote(1767671999450);
+   CAZR20CILiveTransport r20_cloud2; r20_cloud2.t_status=200; r20_cloud2.t_headers="Date: Tue, 06 Jan 2026 00:59:58 GMT\r\n"; r20_cloud2.t_body="trace-body";
+   CAZR20CILiveTransport r20_google2; r20_google2.t_status=204; r20_google2.t_headers="Date: Tue, 06 Jan 2026 00:59:59 GMT\r\n"; r20_google2.t_body="";
    CAZR20CILiveTransport r20_cal2; r20_cal2.t_status=500; r20_cal2.t_headers=""; r20_cal2.t_body="";
    CAZServiceLoop r20_loop2;
+   // ROUND25 Item 1 instrumentation (prints only, no new
+   // assertion): monotonic stamps around the candidate stages,
+   // so the Step-to-Confirm delta is measured, not guessed.
+   // The candidate result file is read back after Step 3 with
+   // its own error value, so the shared error used for the
+   // Confirm capture below is untouched by this read.
    error.code=""; error.message="";
+   long r20_t_before_loop_conf=(long)GetTickCount64();
    bool r20_loop_conf=r20_pub_req && r20_loop2.Configure(AZ_DELIVERY_DISABLED,GetPointer(r20_cloud2),GetPointer(r20_google2),GetPointer(r20_cal2),NULL,NULL,NULL,home2,b2,GetPointer(r20_src),error);
+   long r20_t_after_loop_conf=(long)GetTickCount64();
    string r20_diag_loop_conf=error.code;
    AZServiceSnapshot r20_snap2;
    error.code=""; error.message="";
+   long r20_t_before_l1=(long)GetTickCount64();
    bool r20_l1=r20_loop_conf && r20_loop2.Step((datetime)1767672000,r20_snap2,error);
+   long r20_t_after_l1=(long)GetTickCount64();
    string r20_diag_l1=error.code; string r20_diag_l1_last=r20_loop2.LastError(); bool r20_diag_l1_acq=r20_loop2.CandidateRequestAcquired(); bool r20_diag_l1_pub=r20_loop2.CandidatePublished();
    error.code=""; error.message="";
+   long r20_t_before_l2=(long)GetTickCount64();
    bool r20_l2=r20_l1 && r20_loop2.Step((datetime)1767672001,r20_snap2,error);
+   long r20_t_after_l2=(long)GetTickCount64();
    string r20_diag_l2=error.code; string r20_diag_l2_last=r20_loop2.LastError(); bool r20_diag_l2_acq=r20_loop2.CandidateRequestAcquired(); bool r20_diag_l2_pub=r20_loop2.CandidatePublished();
    error.code=""; error.message="";
+   long r20_t_before_l3=(long)GetTickCount64();
    bool r20_l3=r20_l2 && r20_loop2.Step((datetime)1767672002,r20_snap2,error);
+   long r20_t_after_l3=(long)GetTickCount64();
    string r20_diag_l3=error.code; string r20_diag_l3_last=r20_loop2.LastError(); bool r20_diag_l3_acq=r20_loop2.CandidateRequestAcquired(); bool r20_diag_l3_pub=r20_loop2.CandidatePublished(); bool r20_diag_l3_failed=r20_loop2.CandidateFailed();
    bool r20_published=r20_diag_l3_pub;
+   AZClockCandidateResult r20_pair_result; AZError r20_pair_error; bool r20_pair_ok=AZReadCandidateResultFile(home2,r20_pair_result,r20_pair_error);
+   long r20_pair_uptime=r20_pair_ok ? r20_pair_result.frame.pair_uptime_msc : (long)0;
+   long r20_pair_obs_utc=r20_pair_ok ? r20_pair_result.frame.lease.observed_utc : (long)0;
+   long r20_pair_obs_server=r20_pair_ok ? r20_pair_result.frame.lease.observed_server : (long)0;
+   long r20_pair_offset=r20_pair_ok ? r20_pair_result.frame.lease.offset_seconds : 10800;
+   long r20_quote_server=broker2.account.quote.server_epoch;
+   long r20_quote_utc=r20_quote_server-r20_pair_offset;
    error.code=""; error.message="";
+   long r20_t_before_confirm=(long)GetTickCount64();
    bool r20_confirm=r20_published && controller2.Confirm(error); string r20_diag_confirm=error.code;
+   long r20_t_after_confirm=(long)GetTickCount64();
+   // ValidateCandidate runs inside Confirm, so its monotonic
+   // now lies between the two Confirm stamps: the derived
+   // UTC and quote difference at Confirm are bounded by
+   // these two endpoint values (zero when the pair read
+   // failed, in which case Confirm already cannot pass).
+   long r20_derived_lo=r20_pair_ok ? r20_pair_obs_utc*1000+(r20_t_before_confirm-r20_pair_uptime) : (long)0;
+   long r20_derived_hi=r20_pair_ok ? r20_pair_obs_utc*1000+(r20_t_after_confirm-r20_pair_uptime) : (long)0;
+   long r20_diff_lo=r20_pair_ok ? r20_quote_utc*1000-r20_derived_lo : (long)0; if(r20_diff_lo<0) r20_diff_lo=-r20_diff_lo;
+   long r20_diff_hi=r20_pair_ok ? r20_quote_utc*1000-r20_derived_hi : (long)0; if(r20_diff_hi<0) r20_diff_hi=-r20_diff_hi;
    bool r20_diag_policy_file=FileIsExist(home2+"clock-policy.bin",FILE_COMMON); bool r20_diag_authority_file=FileIsExist(home2+"clock-policy-authority.bin",FILE_COMMON);
    AZClockCandidateResult r20_after; error.code=""; error.message="";
    bool r20_after_ok=AZReadCandidateResultFile(home2,r20_after,error); string r20_diag_after=error.code;
@@ -1559,6 +1628,17 @@ string AZClockIntegrationCases()
    Print("AZ03 item6 stage=step3 ok=",(r20_l3 ? "true" : "false")," code=",r20_diag_l3," loop_last_error=",r20_diag_l3_last," acquired=",(r20_diag_l3_acq ? "true" : "false")," published=",(r20_diag_l3_pub ? "true" : "false")," failed=",(r20_diag_l3_failed ? "true" : "false"));
    Print("AZ03 item6 stage=confirm ok=",(r20_confirm ? "true" : "false")," code=",r20_diag_confirm," policy_file=",(r20_diag_policy_file ? "true" : "false")," authority_file=",(r20_diag_authority_file ? "true" : "false"));
    Print("AZ03 item6 stage=after_read ok=",(r20_after_ok ? "true" : "false")," code=",r20_diag_after);
+   // ROUND25 Item 1 timing lines (nonsecret fixture epochs and
+   // monotonic uptimes only; no binding, digest, path or
+   // message payload). pair_to_confirm_lo/hi bound the true
+   // ValidateCandidate delta; derived/diff lo/hi are the
+   // guard's own arithmetic at those two bounds. Expected
+   // on a prompt Windows rerun: pair_ok=true, lease
+   // observed 1767661199/1767671999, quote 1767672000/
+   // 1767661200, pair_to_confirm in the tens to low
+   // hundreds of ms, and both diffs near 1000 ms or below.
+   Print("AZ03 item6 timing loop_conf_ms=",r20_t_after_loop_conf-r20_t_before_loop_conf," step1_ms=",r20_t_after_l1-r20_t_before_l1," step2_ms=",r20_t_after_l2-r20_t_before_l2," step3_ms=",r20_t_after_l3-r20_t_before_l3," step2_to_confirm_ms=",r20_t_before_confirm-r20_t_after_l2," confirm_ms=",r20_t_after_confirm-r20_t_before_confirm," pair_to_confirm_lo_ms=",r20_pair_ok ? r20_t_before_confirm-r20_pair_uptime : (long)0," pair_to_confirm_hi_ms=",r20_pair_ok ? r20_t_after_confirm-r20_pair_uptime : (long)0);
+   Print("AZ03 item6 timing pair_ok=",(r20_pair_ok ? "true" : "false")," lease_obs_utc=",r20_pair_obs_utc," lease_obs_server=",r20_pair_obs_server," lease_offset=",r20_pair_offset," pair_uptime=",r20_pair_uptime," quote_server=",r20_quote_server," quote_utc=",r20_quote_utc," derived_lo=",r20_derived_lo," derived_hi=",r20_derived_hi," diff_lo=",r20_diff_lo," diff_hi=",r20_diff_hi);
    AZAssert(r20_init_ok && r20_cfg_conf && r20_pol_staged && r20_pub_req && r20_loop_conf && r20_l1 && r20_l2 && r20_l3 && r20_published,"round20_candidate_loop_published");
    AZAssert(r20_confirm && r20_diag_policy_file && r20_diag_authority_file,"round20_candidate_confirm_commits_policy");
    AZAssert(r20_after_ok && r20_after.frame.clock_status=="candidate" && r20_after.frame.sequence==1 && ArraySize(r20_after.frame.coverage.rows)==0,"round20_candidate_result_unchanged_after_confirm");

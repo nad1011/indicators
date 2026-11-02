@@ -71,9 +71,9 @@ def test_p4_selector_wiring_runner_and_validator():
 
 def test_p4_diagnostic_only_leaves_suites_json_unchanged():
     suites = json.loads(SUITES.read_text(encoding="utf-8"))
-    assert suites["controller"]["case_count"] == 338
+    assert suites["controller"]["case_count"] == 344
     assert not any("p4" in name for name in suites)
-    assert sum(spec["case_count"] for spec in suites.values()) == 3720
+    assert sum(spec["case_count"] for spec in suites.values()) == 3726
 
 
 def test_p4_printed_fields_carry_no_secret_or_path():
