@@ -281,10 +281,16 @@ def test_production_pin_stays_empty_and_guards_untouched():
     controller = (ROOT / "mt5/Include/AZ03/Controller.mqh").read_text()
     assert "release_producer_unavailable" in controller
     assert "MQLInfoInteger(MQL_TESTER)" in controller
-    # The dormant reader is not included by the Controller: no
-    # production path can reach it, and it cannot store into
-    # m_activation.
-    assert "Activation.mqh" not in controller
+    # ROUND29 Item 2 SUPERSEDES the old dormant assertion below it:
+    # wiring the reader into the Controller via the production
+    # loader (ReviewProductionActivation) is exactly what Item 2
+    # does, under the re-reviewed design. What is PRESERVED is the
+    # Tester gate: InstallActivationEvidence still refuses outside
+    # Tester, and the production slot is separate from m_activation.
+    assert "Activation.mqh" in controller
+    assert "ReviewProductionActivation" in controller
+    assert "InstallActivationEvidence" in controller
+    assert "m_production_activation" in controller
     activation = (ROOT / "mt5/Include/AZ03/Activation.mqh").read_text()
     # Prose in the header comment may name the guards; code lines must
     # not touch them: no store into m_activation, no EffectiveLive call.
@@ -332,14 +338,20 @@ def test_native_activation_case_count_matches_suites_json():
     # straight-line ROUND25 Item 2 asserts (exported policy,
     # exported authority, stale journal, stale digest, pending
     # journal, pending digest) = 343, + 1 runtime harness
-    # assert (AZ03Harness.mq5) = 344 = the registry value. This replaces
-    # the stale 289 + 40 + 3 = 332 formula, which
-    # predated the executed-count reconciliation; it changes no
-    # production behaviour and no other expectation. The Windows lane
-    # must still confirm 344 as the OBSERVED runtime count (registry
-    # I-4) before any controller pass claim.
-    assert suites["controller"]["case_count"] == 344, (
+    # assert (AZ03Harness.mq5) = 344 = the ROUND28 registry value.
+    # ROUND29 Item 2 adds 57 straight-line asserts in the called
+    # AZProductionActivationCases() (counted by
+    # test_production_activation_native_case_count below), so the
+    # registry value becomes 344 + 57 = 401 controller and
+    # 3726 + 57 = 3783 total. This replaces the stale 289 + 40 + 3
+    # = 332 formula, which predated the executed-count
+    # reconciliation; it changes no production behaviour and no other
+    # expectation. The Windows lane must still confirm 400 as the
+    # OBSERVED runtime count (registry I-4) before any controller
+    # pass claim.
+    assert suites["controller"]["case_count"] == 401, (
         count,
         suites["controller"]["case_count"],
     )
+    assert sum(spec["case_count"] for spec in suites.values()) == 3783
     assert "AZActivationDormantCases()" in text.split("string AZControllerCases()")[1]

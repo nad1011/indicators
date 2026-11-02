@@ -3,6 +3,8 @@
 #include "Strategy.mqh"
 #include "ManualBE.mqh"
 #include "Panel.mqh"
+#include "Activation.mqh"
+#include "Services/ClockProducer.mqh"
 #include "ClockProvisioning.mqh"
 #include "Telemetry.mqh"
 #include "Migration.mqh"
@@ -24,6 +26,20 @@ private:
    // is never restored: an EA restart starts with no authority and a new
    // challenge, and a service restart needs a new marker/pair.
    AZOperatingClockCheckpoint m_operating; bool m_operating_present; CAZClockRuntime m_clock_runtime;
+   // ROUND29 Item 2 — production activation (re-reviewed design,
+   // ACCEPT WITH LIMITATIONS). The production slot is SEPARATE
+   // process-lifetime memory, never shared with the Tester-only
+   // m_activation slot, never persisted, never restored on restart,
+   // never auto-renewed (J3). The revocation latch is a SEPARATE,
+   // activation-scoped latch (design section 5/M-5): it is NOT a
+   // change to latch Q1-Q3/L6-L7. m_production_reason carries the
+   // last specific production refusal code for health/telemetry;
+   // activation_not_confirmed is a HEALTH REASON ONLY (staged but
+   // unconfirmed) and is never raised as a refusal code.
+   CAZNativeClockObservationSource m_clock_observation_source;
+   AZProductionActivationSlot m_production_activation; AZStagedActivation m_staged_activation;
+   AZActivationTrust m_production_trust; bool m_production_trust_present;
+   bool m_production_latched; string m_production_latch_reason,m_production_reason;
    // ROUND16 Section B: persistent bounded operating replay. The
    // cursor and the pending attempt survive across Timer calls; each
    // Timer call advances it by at most one batch (<=256 records,
@@ -183,25 +199,141 @@ private:
          m_observe.SetOperatingCheckpoint(m_operating);
          m_broker_driver.SetOperatingCheckpoint(m_operating);
       }
+      // ROUND29 Item 2 (C8): bind the production observation source
+      // here, AFTER configuration confirmation and binding match
+      // (not in Init, which runs before the confirmed configuration
+      // exists). A binding failure is NOT fatal to startup: the EA
+      // continues in Observe, Drive re-attempts while unbound, and
+      // production install refuses with operating_source_unbound
+      // until ObservationSourceBound() is true.
+      { AZError bind_error; BindClockObservationSource(bind_error); }
       m_executor.SetBEPolicy(c.be_policy); m_runtime_ready=true; return true;
+   }
+   // ROUND29 Item 2 (design section 3.6, R-1): the SINGLE clock
+   // selector, used at EffectiveLive, RefreshReadiness, Reconcile,
+   // and Drive. Operating-branch iff an operating frame OR a
+   // committed checkpoint exists; failure in the selected branch
+   // refuses with that branch's code and there is NO OR-fallback.
+   // MappedNow is deliberately NOT conformed (design R2 scope):
+   // it is unchanged and is not a Live gate.
+   bool ClockAuthorized(AZError &error)
+   {
+      AZLocalConfiguration c=m_state.value.controls.configuration;
+      if(AZClockBranchOperating(m_service,m_operating_present))
+         return m_operating_present && m_account.quote_ready && AZServiceClock(m_service,c,m_operating,m_clock_runtime,m_account.quote,error);
+      return AZServiceClock(m_service,c,m_account.server_epoch,error);
+   }
+   // ROUND29 Item 2 (C8): steps (1)-(4) in order — provider
+   // Configure(envelope binding), marker via
+   // AZReadClockProcessMarker, SetMarker, runtime
+   // ConfigureObservationSource. A harness-only SetBoundQuote quote
+   // can never satisfy this check: only the bound native provider
+   // makes ObservationSourceBound() true.
+   bool BindClockObservationSource(AZError &error)
+   {
+      if(!m_clock_observation_source.Configure(m_state.value.envelope.binding,error)) return false;
+      AZClockProcessMarker marker; if(!AZReadClockProcessMarker(m_owner.Directory(),marker,error)) return false;
+      m_clock_observation_source.SetMarker(marker);
+      return m_clock_runtime.ConfigureObservationSource(GetPointer(m_clock_observation_source),error);
+   }
+   // ROUND29 Item 2 (T4): the once-per-Drive trust re-read, called
+   // from Drive before the first EffectiveLive evaluation of that
+   // Drive. This method NEVER fails Drive: with no slot installed
+   // any trust state is harmless (a pre-activation restore, absence,
+   // or malformation never latches); with a slot installed, a flip
+   // (revocation, verifier change, absence, malformation, or a
+   // single failed re-read) clears the slot AND sets the
+   // process-lifetime latch in the same Drive. Restoring the file
+   // afterwards changes nothing: only a fresh P3 + C1-C3 install
+   // (RUL-L1 clearing path) or a process restart clears the latch.
+   void RefreshProductionTrust()
+   {
+      AZError error; string text; AZActivationTrust trust; bool present=false; string code="";
+      if(AZActivationReadOwnerText(m_owner.Directory(),"activation-trust.txt","activation_trust_missing",text,error) &&
+         AZActivationParseTrust(text,trust,error)) present=true;
+      else code=error.code;
+      string flip=AZProductionTrustFlipCode(m_production_activation.installed,present,code,trust,m_production_activation);
+      if(present) { m_production_trust=trust; m_production_trust_present=true; }
+      else m_production_trust_present=false;
+      if(StringLen(flip)>0)
+      {
+         AZProductionActivationSlot empty_slot; m_production_activation=empty_slot;
+         m_production_latched=true; m_production_latch_reason=flip; m_production_reason=flip;
+      }
    }
    bool EffectiveLive()
    {
       AZLocalConfiguration c=m_state.value.controls.configuration;
-      AZError clock; if(!AZServiceClock(m_service,c,m_account.server_epoch,clock)) return false;
-      // There is no production release producer in Task13. This branch is only
-      // dependency injection under the runner's protected custom-symbol Tester.
-      return MQLInfoInteger(MQL_TESTER) && StringFind(m_root,"AZ03-Test/")==0 && m_activation.verified &&
-         StringLen(m_activation.id)>0 && StringLen(m_activation.evidence_id)>0 && AZBindingSame(m_activation.binding,m_state.value.envelope.binding) &&
-         m_activation.config_id==c.id && m_activation.config_version==c.version && m_activation.build_hash==m_build && m_activation.reference_hash==m_reference &&
-         m_activation.owner_generation==m_owner.Generation() && m_account.server_epoch<m_activation.expires_server &&
-         m_state.value.controls.requested_mode=="Live" && c.confirmed && m_runtime_ready && !m_waiting_account && m_account.connected && !m_poisoned;
+      AZError clock;
+      // Mode is determined FIRST, by MQL_TESTER at evaluation time
+      // — never by a flag, input, file, or stored mode (design 3.5).
+      if(MQLInfoInteger(MQL_TESTER)!=0)
+      {
+         // Tester branch: every Tester gate conjunct below is
+         // preserved verbatim (AZ03-Test/ root, Tester m_activation
+         // slot). The clock element is the corrected ClockAuthorized
+         // selector per design section 3.6, replacing the legacy-only
+         // call at the old line 191: a Tester operating frame no
+         // longer fails on version alone, and a Tester legacy frame
+         // still passes via the legacy branch. Production state
+         // (slot, trust, latch, staged) is ignored in Tester mode.
+         if(!ClockAuthorized(clock)) return false;
+         return StringFind(m_root,"AZ03-Test/")==0 && m_activation.verified &&
+            StringLen(m_activation.id)>0 && StringLen(m_activation.evidence_id)>0 && AZBindingSame(m_activation.binding,m_state.value.envelope.binding) &&
+            m_activation.config_id==c.id && m_activation.config_version==c.version && m_activation.build_hash==m_build && m_activation.reference_hash==m_reference &&
+            m_activation.owner_generation==m_owner.Generation() && m_account.server_epoch<m_activation.expires_server &&
+            m_state.value.controls.requested_mode=="Live" && c.confirmed && m_runtime_ready && !m_waiting_account && m_account.connected && !m_poisoned;
+      }
+      // Production branch (MQL_TESTER == 0): every old conjunct is
+      // kept (adapted to production mode) and the production gates
+      // are added — owner-held production slot, trust-file match,
+      // per-Drive revocation re-checks, the revocation latch,
+      // Panel confirmation (install path only), process-lifetime
+      // install, bound observation source (install gate, C2), and
+      // the 7-day window (install gate, E6). Bootstrap and
+      // ConfigureRuntime are NEVER called from here: only pure
+      // observable state is checked (design 3.5, R-8c).
+      AZProductionLiveInputs live_in;
+      live_in.slot_installed=m_production_activation.installed;
+      live_in.verified=m_production_activation.capability.verified;
+      live_in.id=m_production_activation.capability.id; live_in.evidence_id=m_production_activation.capability.evidence_id;
+      live_in.latched=m_production_latched; live_in.latched_reason=m_production_latch_reason;
+      live_in.binding_same=AZBindingSame(m_production_activation.capability.binding,m_state.value.envelope.binding);
+      live_in.config_same=m_production_activation.capability.config_id==c.id && m_production_activation.capability.config_version==c.version;
+      live_in.build_same=m_production_activation.capability.build_hash==m_build;
+      live_in.reference_same=m_production_activation.capability.reference_hash==m_reference;
+      live_in.generation_same=m_production_activation.capability.owner_generation==m_owner.Generation();
+      live_in.owner_held=m_owner.Held();
+      live_in.server_epoch=m_account.server_epoch; live_in.expires_server=m_production_activation.capability.expires_server;
+      if(m_production_trust_present)
+      {
+         for(int r=0;r<ArraySize(m_production_trust.revoked_key_ids);r++) if(m_production_trust.revoked_key_ids[r]==m_production_activation.review_key_id) live_in.key_revoked=true;
+         for(int r=0;r<ArraySize(m_production_trust.revoked_capability_ids);r++) if(m_production_trust.revoked_capability_ids[r]==m_production_activation.capability.id) live_in.capability_revoked=true;
+      }
+      live_in.trust_present=m_production_trust_present;
+      live_in.trust_verifier=m_production_trust.verifier_source_sha256; live_in.slot_verifier=m_production_activation.verifier_source_sha256;
+      live_in.requested_live=m_state.value.controls.requested_mode=="Live";
+      live_in.config_confirmed=c.confirmed; live_in.poisoned=m_poisoned; live_in.runtime_ready=m_runtime_ready;
+      live_in.waiting_account=m_waiting_account; live_in.account_connected=m_account.connected;
+      live_in.clock_ok=ClockAuthorized(clock); live_in.clock_code=clock.code;
+      live_in.currency_ok=StringLen(m_account.currency)==0 || m_account.currency=="USD";
+      live_in.margin_ok=StringLen(m_account.login)==0 || m_account.hedge;
+      string reason; bool live=AZProductionLiveEvaluate(live_in,reason); m_production_reason=reason; return live;
    }
    bool RefreshReadiness(AZError &error)
    {
       AZReadiness r; r.envelope.binding=m_state.value.envelope.binding; r.observe=!EffectiveLive();
-      AZError clock; bool live_clock=AZServiceClock(m_service,m_state.value.controls.configuration,m_account.server_epoch,clock);
-      if(live_clock) { r.clock=m_state.value.controls.configuration.clock; r.live_clock_id=m_service.clock_proof_id; r.live_clock_expires_server=m_service.clock_expires_server; }
+      // ROUND29 Item 2 (design 3.5, R-8b): live-clock telemetry is
+      // mapped by SELECTED branch through the same fields — never a
+      // separate field, never legacy fields while operating is
+      // selected. Set only on ClockAuthorized success, as before.
+      AZError clock; bool live_clock=ClockAuthorized(clock);
+      if(live_clock)
+      {
+         r.clock=m_state.value.controls.configuration.clock;
+         if(AZClockBranchOperating(m_service,m_operating_present)) { r.live_clock_id=m_service.lease.id; r.live_clock_expires_server=m_service.lease.expires_server; }
+         else { r.live_clock_id=m_service.clock_proof_id; r.live_clock_expires_server=m_service.clock_expires_server; }
+      }
       m_telemetry.SetClockEvidence(r.live_clock_id,r.live_clock_expires_server);
       r.ownership.binding=r.envelope.binding; r.ownership.id=m_owner.Directory(); r.ownership.held=m_owner.Held(); r.ownership.generation=m_owner.Generation();
       int n=ArraySize(m_state.value.feed.m5);
@@ -259,7 +391,7 @@ private:
       // Historical mapping remains usable for read-only broker-event lineage.
       // Missing current proof forces Observe, including automatic TP correction.
       AZReadiness readonly=m_ready; readonly.clock=m_state.value.controls.configuration.clock;
-      AZError clock; if(!AZServiceClock(m_service,m_state.value.controls.configuration,m_account.server_epoch,clock)) readonly.observe=true;
+      AZError clock; if(!ClockAuthorized(clock)) readonly.observe=true;
       m_executor.SetReadiness(readonly,m_state.value.controls.configuration.anchor.from_server);
       AZEvent events[]; bool ok=m_executor.Reconcile((datetime)0,events,error);
       // Events are already durable even if a later readiness/target check fails.
@@ -370,11 +502,15 @@ private:
       { AZState next=m_state.value; next.controller.startup_server=a.server_epoch; if(!Commit(next,error)) return false; m_waiting_account=false; }
       if(!m_state.value.controls.configuration.confirmed) { Status("configuration","entry_and_management","waiting","configuration_missing","review and confirm local evidence in MT5"); return FlushStatus(error); }
       if(!m_runtime_ready && !ConfigureRuntime(error)) return false;
+      // ROUND29 Item 2 (C8/T4): re-attempt the observation-source
+      // binding on each Drive while unbound and no production slot
+      // is installed, then re-read the trust file once, before the
+      // first EffectiveLive evaluation of this Drive.
+      if(!m_clock_runtime.ObservationSourceBound() && !m_production_activation.installed) { AZError bind_error; BindClockObservationSource(bind_error); }
+      RefreshProductionTrust();
       long utc=0; if(!MappedNow(utc,error)) { Status("clock","entry_and_management","blocked",error.code,"supply explicit historical mapping evidence; never infer offset"); return FlushStatus(error); }
-      AZError live_clock; bool clock_ready;
-      if(AZServiceHasOperating(m_service)) clock_ready=m_operating_present && m_account.quote_ready && AZServiceClock(m_service,m_state.value.controls.configuration,m_operating,m_clock_runtime,m_account.quote,live_clock);
-      else clock_ready=AZServiceClock(m_service,m_state.value.controls.configuration,a.server_epoch,live_clock);
-      Status("clock","entry_and_management",clock_ready ? "ready" : "waiting",clock_ready ? (AZServiceHasOperating(m_service) ? m_service.lease.id : m_service.clock_proof_id) : live_clock.code,"refresh independent acquisition against exact confirmed map; never infer offset");
+      AZError live_clock; bool clock_ready=ClockAuthorized(live_clock);
+      Status("clock","entry_and_management",clock_ready ? "ready" : "waiting",clock_ready ? (AZClockBranchOperating(m_service,m_operating_present) ? m_service.lease.id : m_service.clock_proof_id) : live_clock.code,"refresh independent acquisition against exact confirmed map; never infer offset");
       if(m_state.value.controller.startup_server==0) { AZState next=m_state.value; next.controller.startup_server=a.server_epoch; if(!Commit(next,error)) return false; }
       CaptureFeed(error); if(m_poisoned) return false;
       for(int work=0;work<8 && ArraySize(m_state.value.controller.pending_m5)>0;work++) if(!Step(error)) { m_poisoned=true; return false; }
@@ -383,7 +519,17 @@ private:
       AZError readiness; bool ready=RefreshReadiness(readiness);
       Status("calendar","entry_and_relevant_be",StringLen(m_ready.calendar.id)>0 ? "ready" : "waiting",StringLen(m_ready.calendar.id)>0 ? m_ready.calendar.id : "calendar_absent_or_stale","independent native service must publish fresh committed coverage");
       Status("baseline","entry",StringLen(m_ready.daily.id)>0 ? "ready" : "waiting",StringLen(m_ready.daily.id)>0 ? m_ready.daily.id : "daily_baseline_missing_or_expired","confirm same-account/day official evidence against complete ledger");
-      Status("release","entry_and_management",EffectiveLive() ? "ready" : "waiting",EffectiveLive() ? m_activation.id : "observe_release_pending","later reviewed cutover/release producer required; native Live request alone grants no permission");
+      // ROUND29 Item 2 (C3/C5): release health names the specific
+      // production state — live id, staged-but-unconfirmed health
+      // reason (activation_not_confirmed, HEALTH ONLY), the latched
+      // or last specific production refusal code, else the
+      // pre-activation default. Tester mode keeps the old behaviour.
+      bool release_live=EffectiveLive(); string release_reason;
+      if(release_live) release_reason=MQLInfoInteger(MQL_TESTER)!=0 ? m_activation.id : m_production_activation.capability.id;
+      else if(m_staged_activation.present) release_reason="activation_not_confirmed";
+      else if(MQLInfoInteger(MQL_TESTER)==0 && StringLen(m_production_reason)>0) release_reason=m_production_reason;
+      else release_reason="observe_release_pending";
+      Status("release","entry_and_management",release_live ? "ready" : "waiting",release_reason,"later reviewed cutover/release producer required; native Live request alone grants no permission");
       if(phase_receipt && ready && EffectiveLive() && m_feed_ready && ArraySize(m_state.value.controller.pending_m5)==0 &&
          ArraySize(m_state.value.feed.m5)>0 && m_state.value.feed.m5[ArraySize(m_state.value.feed.m5)-1].server_close>m_state.value.controller.startup_server)
       {
@@ -407,7 +553,8 @@ private:
    }
 public:
    CAZController() { m_broker=NULL; m_rates=NULL; m_services=NULL; m_executor=NULL; m_bot=NULL; m_manual=NULL;
-      m_initialized=false; m_busy=false; m_poisoned=false; m_feed_ready=false; m_trade_dirty=true; m_status_changed=false; m_native_configured=false; m_runtime_ready=false; m_waiting_account=false; m_last_drive=0; m_last_service=0; m_processed=0; m_max_callback=0; m_replay_phase=0; m_replay_needs_commit=false; m_replay_reason=""; }
+      m_initialized=false; m_busy=false; m_poisoned=false; m_feed_ready=false; m_trade_dirty=true; m_status_changed=false; m_native_configured=false; m_runtime_ready=false; m_waiting_account=false; m_last_drive=0; m_last_service=0; m_processed=0; m_max_callback=0; m_replay_phase=0; m_replay_needs_commit=false; m_replay_reason="";
+      m_production_trust_present=false; m_production_latched=false; m_production_latch_reason=""; m_production_reason=""; }
    ~CAZController() { Shutdown(); }
    bool Init(const string root,const AZBinding &binding,const string build,const string reference,AZError &error,IAZBroker *broker=NULL,CAZRateSource *rates=NULL,CAZServiceInputs *services=NULL,const bool visible=true)
    {
@@ -543,12 +690,23 @@ public:
       m_account=current;
       if(!m_initialized || m_poisoned || !m_owner.Held() || !request.confirmed || !AZBindingSame(request.binding,m_state.value.envelope.binding) ||
          m_account.server_epoch<request.confirmed_server || m_account.server_epoch>request.expires_server || request.expires_server!=request.confirmed_server+60)
+      {
+         // ROUND29 Item 2 (C7): a failed generic guard drops the
+         // Controller staged half too — the Panel half is already
+         // consumed by Confirm, so leaving the slot would create a
+         // Confirmable half-stage.
+         if(request.action=="activation") { AZStagedActivation empty_staged; m_staged_activation=empty_staged; }
          return AZFail(error,"control_unconfirmed_or_expired","current owned bound native confirmation required");
+      }
       AZState next=m_state.value;
       // Operating clock: policy/recovery branches stage a checkpoint
       // below; it is adopted only after the tail journal commit
       // succeeds, so a rejected proposal leaves durable state exact.
       bool operating_commit=false; AZOperatingClockCheckpoint operating_staged;
+      // ROUND29 Item 2: activation_commit is set only by the
+      // activation branch below, after install; the C6 consume
+      // rename runs only after the tail journal commit succeeds.
+      bool activation_commit=false; string activation_commit_id="";
       // Task 14: migration flags. The generic tail below commits `next`;
       // only after that commit succeeds are checkpoint/receipt files
       // written, so a failed commit never publishes migration proof.
@@ -757,6 +915,87 @@ public:
          return m_manual.AdoptReconciled(c,m_account,error);
       }
       else if(request.action=="release") return m_manual.Release(request.consent_id,error);
+      else if(request.action=="activation")
+      {
+         // ROUND29 Item 2 (C7 Apply branch, AFTER the generic guard
+         // above). Confirm revalidates the STAGED slot against live
+         // state; any failure drops BOTH staging halves (the Panel
+         // half is already consumed by Confirm; the slot is cleared
+         // on every refusal path below). No new Confirm entry point
+         // is invented: this branch is reached via Panel Confirm.
+         if(!m_staged_activation.present || m_staged_activation.slot.capability.id!=request.activation_id)
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"control_unconfirmed_or_expired","staged activation does not match the Panel request"); }
+         // RUL-L1 (re-review section 5): refuse if and ONLY if the
+         // latch state CHANGED since staging. A fresh install staged
+         // WHILE latched is the E7(a) clearing path: it proceeds
+         // below and clears the latch on install. The restrictive
+         // reading (refuse any Confirm while latched) is FORBIDDEN.
+         if(m_production_latched!=m_staged_activation.latched_at_stage)
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"control_unconfirmed_or_expired","revocation latch changed since staging"); }
+         if(m_production_activation.installed)
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"activation_already_active","revoke the active activation before installing another"); }
+         string trust_text; AZActivationTrust trust;
+         if(!AZActivationReadOwnerText(m_owner.Directory(),"activation-trust.txt","activation_trust_missing",trust_text,error))
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return false; }
+         if(!AZActivationParseTrust(trust_text,trust,error))
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return false; }
+         AZLocalConfiguration c=m_state.value.controls.configuration;
+         AZActivationCapability staged_cap=m_staged_activation.slot.capability;
+         bool revoked_cap=false,revoked_key=false;
+         for(int r=0;r<ArraySize(trust.revoked_capability_ids);r++) if(trust.revoked_capability_ids[r]==staged_cap.id) revoked_cap=true;
+         for(int r=0;r<ArraySize(trust.revoked_key_ids);r++) if(trust.revoked_key_ids[r]==m_staged_activation.slot.review_key_id) revoked_key=true;
+         if(revoked_cap) { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"activation_capability_revoked","capability id is revoked"); }
+         if(revoked_key) { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"activation_review_key_revoked","review key id is revoked"); }
+         if(trust.verifier_source_sha256!=m_staged_activation.slot.verifier_source_sha256)
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"activation_verifier_mismatch","trust verifier hash changed since staging"); }
+         if(!AZBindingSame(staged_cap.binding,m_state.value.envelope.binding))
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"activation_binding_mismatch","staged capability binding no longer matches live binding"); }
+         if(staged_cap.config_id!=c.id || staged_cap.config_version!=c.version)
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"activation_config_mismatch","staged capability config no longer matches live config"); }
+         if(staged_cap.build_hash!=m_build)
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"activation_build_mismatch","staged capability build no longer matches live build"); }
+         if(staged_cap.reference_hash!=m_reference)
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"activation_reference_mismatch","staged capability reference no longer matches live reference"); }
+         if(staged_cap.owner_generation!=m_owner.Generation())
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"activation_generation_mismatch","staged capability generation no longer matches live generation"); }
+         if(!AZActivationIsIdValid(staged_cap.id) || !AZActivationIsIdValid(staged_cap.evidence_id))
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"activation_capability_malformed","staged capability id form invalid"); }
+         if(m_account.server_epoch>=staged_cap.expires_server)
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"activation_capability_expired","staged capability expired before Confirm"); }
+         if(!AZActivationWindowOk(staged_cap.expires_server,m_account.server_epoch))
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"activation_validity_window","staged capability window exceeds 7 days at install"); }
+         if(!m_clock_runtime.ObservationSourceBound())
+         { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return AZFail(error,"operating_source_unbound","production observation source must be bound before install"); }
+         // Install into the C4 production slot and CLEAR the latch
+         // (the E7(a) fresh-install clearing path, RUL-L1). The
+         // journal event (C5) records the compared FULL verifier
+         // hash plus the comparison attestation; it is queued into
+         // `next` and committed by the tail below, together with
+         // the generic control event. The C6 consume rename runs
+         // only after that commit succeeds (see post-tail block).
+         m_production_activation=m_staged_activation.slot; m_production_activation.installed=true;
+         m_production_trust=trust; m_production_trust_present=true;
+         m_production_latched=false; m_production_latch_reason=""; m_production_reason="";
+         activation_commit=true; activation_commit_id=staged_cap.id;
+         AZEvent activation_event; Event(activation_event,"activation_confirmed","activation-"+staged_cap.id,"trust_comparison_attested=true verifier="+m_staged_activation.slot.verifier_source_sha256);
+         if(!AZQueueEvent(next,activation_event,error)) return false;
+         AZStagedActivation empty_staged; m_staged_activation=empty_staged;
+      }
+      else if(request.action=="activation_revoke")
+      {
+         // ROUND29 Item 2 (E5/C7): stageable and confirmable WITHOUT
+         // any staged capability pending. Clears the C4 slot
+         // immediately (same Drive), drops any staged capability
+         // (both halves), journals a revoke event, and does NOT set
+         // the latch — and does NOT clear a latched flag either
+         // (E7: the latch is never cleared by Revoke). With no
+         // activation active this is a journaled no-op success.
+         string revoked_id=m_production_activation.installed ? m_production_activation.capability.id : "none";
+         AZProductionActivationSlot empty_slot; m_production_activation=empty_slot;
+         AZStagedActivation empty_staged; m_staged_activation=empty_staged;
+         AZEvent revoke_event; Event(revoke_event,"activation_revoked","activation-"+revoked_id,"operator_revoke");
+         if(!AZQueueEvent(next,revoke_event,error)) return false;
+      }
       else return AZFail(error,"control_action","unsupported local action");
       AZEvent event; Event(event,"blocked","control-"+request.action+"-"+IntegerToString(next.journal.sequence+1),"native confirmed "+request.action+"; release permission remains independent");
       if(!AZQueueEvent(next,event,error) || !Commit(next,error)) return false;
@@ -777,10 +1016,86 @@ public:
       if(migration_import && !AZMigrationWriteCheckpoint(m_owner.Directory(),next.migration,error)) { m_poisoned=true; return false; }
       if(migration_commit && (!AZMigrationWriteCheckpoint(m_owner.Directory(),next.migration,error) ||
          !AZWriteMigrationReceipt(m_owner.Directory(),next,m_build,m_journal.Digest(),error))) { m_poisoned=true; return false; }
+      // ROUND29 Item 2 (C6): consume rename AFTER the commit above
+      // succeeded. Best-effort: authority is the in-memory slot, so
+      // a failed rename never un-installs, but a warning event MUST
+      // be journaled (a second commit; its failure poisons, exactly
+      // like a failed migration publication above). The consumed
+      // file is never re-read as an activation input (C1 reads only
+      // the exact basename).
+      if(activation_commit && !AZActivationConsumeFile(m_owner.Directory(),activation_commit_id))
+      {
+         AZEvent warning; Event(warning,"activation_consume_warning","activation-"+activation_commit_id,"capability consume rename failed; in-memory slot remains authority");
+         AZState warn=m_state.value; if(!AZQueueEvent(warn,warning,error) || !Commit(warn,error)) { m_poisoned=true; return false; }
+      }
       if((request.action=="configuration" || request.action=="clock_extension") && !ConfigureRuntime(error)) { m_poisoned=true; return false; }
       AZError ready; RefreshReadiness(ready); return true;
    }
-   bool Stage(const AZControlRequest &request,AZError &error) { return m_panel.Stage(request,m_account.server_epoch,error); }
+   bool Stage(const AZControlRequest &request,AZError &error)
+   {
+      // ROUND29 Item 2 (C7): activation staging is ONLY via
+      // ReviewProductionActivation (Panel ReviewActivation route):
+      // a direct Stage would create a Panel half without a
+      // Controller staged slot. A new non-revoke stage supersedes
+      // any staged activation: the Controller half is dropped here
+      // (the Panel half is replaced by Stage itself), so no stale
+      // slot stays Confirmable.
+      if(request.action=="activation") return AZFail(error,"panel_request","activation staging requires Panel ReviewActivation");
+      if(request.action!="activation_revoke") { AZStagedActivation empty_staged; m_staged_activation=empty_staged; }
+      return m_panel.Stage(request,m_account.server_epoch,error);
+   }
+   // ROUND29 Item 2 (C1/C2/C3): the ONLY production loader trigger
+   // — the operator Panel ReviewActivation action, in-terminal.
+   // The EA NEVER polls for appearing files and NEVER auto-loads:
+   // a file sitting in the owner directory stages nothing until
+   // this runs, and staging grants nothing until Panel Confirm
+   // (Apply branch). Check order follows design C2: Tester mode,
+   // ownership held, trust presence, trust parse, capability
+   // validation (existing reader, untouched order/codes), revoked
+   // capability, id form, 7-day window, bound source, already
+   // active. Staging WHILE latched is allowed: it is the E7(a)
+   // clearing path, decided at Confirm under RUL-L1. The Panel half
+   // is staged first and the Controller slot second; if Panel
+   // staging fails, no slot is written, and Confirm refuses any
+   // half-stage by id mismatch (Apply branch).
+   bool ReviewProductionActivation(AZError &error)
+   {
+      if(!AZProductionLoaderModeOk(MQLInfoInteger(MQL_TESTER)!=0,error)) return false;
+      if(!m_owner.Held()) return AZFail(error,"owner_not_held","exclusive local ownership required");
+      string trust_text,capability_text;
+      if(!AZActivationReadOwnerText(m_owner.Directory(),"activation-trust.txt","activation_trust_missing",trust_text,error)) return false;
+      AZActivationTrust trust; if(!AZActivationParseTrust(trust_text,trust,error)) return false;
+      if(!AZActivationReadOwnerText(m_owner.Directory(),"activation-capability.txt","activation_capability_missing",capability_text,error)) return false;
+      AZLocalConfiguration c=m_state.value.controls.configuration;
+      AZActivationCapability out; AZActivationEvidence evidence;
+      if(!AZActivationValidateCapability(capability_text,m_state.value.envelope.binding,c.id,c.version,m_build,m_reference,m_owner.Generation(),trust.verifier_source_sha256,trust.revoked_key_ids,m_account.server_epoch,out,evidence,error)) return false;
+      for(int r=0;r<ArraySize(trust.revoked_capability_ids);r++) if(trust.revoked_capability_ids[r]==out.id)
+         return AZFail(error,"activation_capability_revoked","capability id is revoked");
+      if(!AZActivationIsIdValid(out.id) || !AZActivationIsIdValid(out.evidence_id))
+         return AZFail(error,"activation_capability_malformed","id/evidence_id must match [A-Za-z0-9_-]+ length 1-128");
+      if(!AZActivationWindowOk(out.expires_server,m_account.server_epoch))
+         return AZFail(error,"activation_validity_window","capability window exceeds 7 days at install");
+      if(!m_clock_runtime.ObservationSourceBound())
+         return AZFail(error,"operating_source_unbound","production observation source must be bound before install");
+      if(m_production_activation.installed)
+         return AZFail(error,"activation_already_active","revoke the active activation before installing another");
+      AZProductionActivationSlot slot; slot.capability=out; slot.verifier_source_sha256=evidence.verifier_source_sha256; slot.review_key_id=evidence.review_key_id; slot.installed=false;
+      AZStagedActivation staged; staged.slot=slot; staged.trust=trust; staged.latched_at_stage=m_production_latched; staged.staged_server=m_account.server_epoch; staged.present=true;
+      AZControlRequest request; request.binding=m_state.value.envelope.binding; request.action="activation"; request.activation_id=out.id;
+      request.activation_preview=AZProductionActivationPreview(slot,trust,m_account.server_epoch);
+      if(!m_panel.Stage(request,m_account.server_epoch,error)) return false;
+      m_staged_activation=staged; return true;
+   }
+   // ROUND29 Item 2 (E5/C7): stage an explicit Revoke. Reachable
+   // WITHOUT any staged capability pending; the preview names the
+   // currently active id (or "none active"). Confirm clears the
+   // slot immediately and does NOT set the latch (Apply branch).
+   bool StageProductionRevoke(AZError &error)
+   {
+      AZControlRequest request; request.binding=m_state.value.envelope.binding; request.action="activation_revoke";
+      request.activation_preview="Revoke activation id="+(m_production_activation.installed ? m_production_activation.capability.id : "none active")+"; clears the production slot immediately on Confirm; does not set the revocation latch; UNCONFIRMED until Confirm";
+      return m_panel.Stage(request,m_account.server_epoch,error);
+   }
    // ROUND18 Item 2 (a): THE production Panel route for clock
    // actions. Bare Stage() stages in memory only and is the legacy
    // Panel-direct path; the EA program must call this method for a
@@ -1165,6 +1480,15 @@ public:
       AZControlRequest request; bool confirmed=false;
       if(!m_panel.ChartEvent(id,object,m_account.server_epoch,request,confirmed,error)) return false;
       if(confirmed) return Apply(request,error);
+      // ROUND29 Item 2 (N-2): the distinct activation routes. The
+      // Panel stages nothing for these itself — ReviewActivation
+      // runs the C1 loader (owner-directory exact basename only,
+      // never ReviewFile's inputs/ wrapper path) and RevokeActivation
+      // stages the revoke request; Cancel drops the Controller
+      // staged half as well as the Panel half.
+      if(request.activation_review) return ReviewProductionActivation(error);
+      if(request.activation_revoke_review) return StageProductionRevoke(error);
+      if(object=="AZ03.Cancel") { AZStagedActivation empty_staged; m_staged_activation=empty_staged; return true; }
       // ROUND18 Item 2 (a): the EA-program end of the production
       // candidate route. Clock actions reach the Panel only through
       // ReviewFile (the Review button with a local input filename);
@@ -1224,6 +1548,12 @@ public:
             AZError broker_driver_shutdown; m_broker_driver.Finalize(m_service,current,broker_driver_shutdown);
          }
       }
+      // ROUND29 Item 2 (J3): process-lifetime production state is
+      // explicitly cleared at shutdown; a restart always returns
+      // the EA to Observe until a fresh P3 + C1-C3 install.
+      { AZProductionActivationSlot empty_slot; m_production_activation=empty_slot; }
+      { AZStagedActivation empty_staged; m_staged_activation=empty_staged; }
+      m_production_latched=false; m_production_latch_reason=""; m_production_reason=""; m_production_trust_present=false;
       m_panel.Shutdown();
       if(CheckPointer(m_manual)==POINTER_DYNAMIC) delete m_manual; m_manual=NULL;
       if(CheckPointer(m_bot)==POINTER_DYNAMIC) delete m_bot; m_bot=NULL;

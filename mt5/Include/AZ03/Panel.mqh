@@ -6,12 +6,25 @@ struct AZControlRequest
 {
    AZBinding binding; string action,consent_id; AZLocalConfiguration configuration;
    AZDailyEvidence baseline; AZManualConsent consent; long confirmed_server,expires_server; bool confirmed;
+   // ROUND29 Item 2 — production activation carrier (design C7).
+   // activation_id is a LOOKUP KEY ONLY: the capability payload never
+   // travels in the Panel request struct; the full validated
+   // capability lives in the Controller-side staged slot and Apply
+   // looks it up BY this id. activation_preview is the Stage-time
+   // preview text built by the Controller from that staged slot
+   // (never from the file). activation_review /
+   // activation_revoke_review are ChartEvent route markers: the
+   // Panel never stages an activation itself — ReviewActivation
+   // defers to the Controller's ReviewProductionActivation loader
+   // and RevokeActivation defers to the Controller's revoke staging
+   // — so no half-stage can exist in the Panel alone.
+   string activation_id,activation_preview; bool activation_review,activation_revoke_review;
    // Operating-clock proposals (Panel Review/Confirm only; a file can
    // never confirm them). clock_lease_policy stages an authorization for
    // one current offset and finite limits; clock_recovery stages an I3
    // recovery candidate. Same-offset refresh never uses these actions.
    AZClockLeasePolicy lease_policy; AZClockRecoveryProposal recovery_proposal;
-   AZControlRequest() { confirmed_server=0; expires_server=0; confirmed=false; }
+   AZControlRequest() { confirmed_server=0; expires_server=0; confirmed=false; activation_review=false; activation_revoke_review=false; }
 };
 // Review then confirm is local to this EA instance. Files can propose evidence;
 // they cannot confirm an action, grant release readiness or trigger a send.
@@ -60,6 +73,12 @@ public:
       // actions. Import alone never commits; commit alone never imports.
       Button("ImportMigration","Import migration",10,135,185); Button("CommitMigration","Commit migration",200,135,200);
       Button("Review","Review local evidence",10,105,185); Button("Confirm","Confirm reviewed action",200,105,200); Button("Cancel","Cancel",405,105,70);
+      // ROUND29 Item 2: production activation has its OWN buttons
+      // and its OWN ChartEvent route. ReviewActivation is NOT the
+      // ReviewFile route: ReviewFile reads inputs/<leaf> under an
+      // az03-control-v1 wrapper, which is the wrong source for an
+      // activation (owner-directory activation-capability.txt, C1).
+      Button("ReviewActivation","Review activation",10,165,185); Button("RevokeActivation","Revoke activation",200,165,200);
       ObjectCreate(0,"AZ03.File",OBJ_EDIT,0,0,0); ObjectSetInteger(0,"AZ03.File",OBJPROP_XDISTANCE,10);
       ObjectSetInteger(0,"AZ03.File",OBJPROP_YDISTANCE,75); ObjectSetInteger(0,"AZ03.File",OBJPROP_XSIZE,465);
       ObjectSetInteger(0,"AZ03.File",OBJPROP_YSIZE,24); ObjectSetString(0,"AZ03.File",OBJPROP_TEXT,"");
@@ -70,7 +89,8 @@ public:
          (request.action!="Observe" && request.action!="Live" && request.action!="Pause" && request.action!="Resume" &&
           request.action!="configuration" && request.action!="clock_extension" && request.action!="baseline" && request.action!="adopt" && request.action!="release" &&
           request.action!="import_migration" && request.action!="commit_migration" &&
-          request.action!="clock_lease_policy" && request.action!="clock_recovery"))
+          request.action!="clock_lease_policy" && request.action!="clock_recovery" &&
+          request.action!="activation" && request.action!="activation_revoke"))
          return AZFail(error,"panel_request","bound supported local action required");
       m_staged=request; m_staged.confirmed=false; m_staged.confirmed_server=server; m_staged.expires_server=server+60;
       m_pending=true; m_candidate_published=false; m_candidate_digest=""; m_candidate_publish_failed=false;
@@ -85,8 +105,17 @@ public:
       if(request.action=="commit_migration") m_preview+=" imported_observe only; journal commit then migration.commit.json; no Live";
       if(request.action=="clock_lease_policy") m_preview+=" policy="+request.lease_policy.id+" config="+request.lease_policy.config_id+"/"+request.lease_policy.config_version+" generation="+IntegerToString(request.lease_policy.generation)+" offset="+IntegerToString(request.lease_policy.offset_seconds)+" lease600/renew300; Observe/flat required; UNCONFIRMED until Confirm";
       if(request.action=="clock_recovery") m_preview+=" recovery generation="+IntegerToString(request.recovery_proposal.policy.generation)+" offset="+IntegerToString(request.recovery_proposal.policy.offset_seconds)+" map="+request.recovery_proposal.policy.historical_digest+" candidate lease expires="+IntegerToString(request.recovery_proposal.candidate_lease.expires_utc)+"; Observe/flat required; UNCONFIRMED until Confirm rechecks fresh lease";
+      // ROUND29 Item 2: the activation preview is built by the
+      // Controller from the staged slot (never from the file) and
+      // carried in activation_preview, including the FULL 64-hex
+      // verifier hash. The Panel never truncates it and never
+      // builds it from file bytes. A revoke preview names the
+      // currently active id (or "none active"), supplied the same way.
+      if(request.action=="activation" || request.action=="activation_revoke")
+         m_preview=StringLen(request.activation_preview)>0 ? request.activation_preview : request.action+" id="+request.activation_id+"; UNCONFIRMED until Confirm";
       return true;
    }
+   string Preview() { return m_preview; }
    bool Confirm(const long server,AZControlRequest &request,AZError &error)
    {
       if(!m_pending || server<m_staged.confirmed_server || server>m_staged.expires_server)
@@ -186,6 +215,16 @@ public:
       if(action=="Cancel") { Cancel(); return true; }
       if(action=="Confirm") { confirmed=Confirm(server,request,error); return confirmed; }
       if(action=="Review") return ReviewFile(ObjectGetString(0,"AZ03.File",OBJPROP_TEXT),server,error);
+      // ROUND29 Item 2 (re-review N-2): the activation Review route
+      // is DISTINCT from ReviewFile. The Panel stages nothing here:
+      // it marks the request and the Controller's ChartEvent handler
+      // runs the C1 loader (owner-directory exact basename, Panel
+      // Review action only, never polling) and stages BOTH halves
+      // together. Routing activation through ReviewFile would read
+      // inputs/<leaf> under an az03-control-v1 wrapper and is
+      // FORBIDDEN for activation.
+      if(action=="ReviewActivation") { request.binding=m_binding; request.action="activation"; request.activation_review=true; return true; }
+      if(action=="RevokeActivation") { request.binding=m_binding; request.action="activation_revoke"; request.activation_revoke_review=true; return true; }
       AZControlRequest staged; staged.binding=m_binding;
       if(action=="ImportMigration") staged.action="import_migration";
       else if(action=="CommitMigration") staged.action="commit_migration";

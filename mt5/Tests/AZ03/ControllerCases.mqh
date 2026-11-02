@@ -1198,6 +1198,140 @@ void AZActivationDormantCases()
    AZAssert(!AZActivationFixtureValidateExpected(t,binding,"replay-config",az_controller_build,7,"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",empty_revoked,error,out,evidence) && error.code=="activation_config_mismatch","activation_replay_config_refused");
    AZAssert(!AZActivationFixtureValidateExpected(t,binding,"native-fixture-config",az_controller_build,8,"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",empty_revoked,error,out,evidence) && error.code=="activation_generation_mismatch","activation_replay_generation_refused");
 }
+// ROUND29 Item 2 — production activation cases. These test the NEW
+// production layer only (trust parser, id form, 7-day window,
+// corrected selector, latch flip classification, the pure
+// production predicate, Panel activation wiring, and the Tester
+// mode gate). The dormant reader cases above are UNCHANGED.
+// Honest scope: the Tester harness runs with MQL_TESTER != 0, so
+// the production EffectiveLive branch and the file-backed
+// ReviewProductionActivation path can never execute here (or on
+// Windows under the harness); what executes here is the pure seam
+// (AZProductionLiveEvaluate, AZProductionTrustFlipCode, the trust
+// parser, the selector, the Panel) that the Controller's
+// production branch delegates to, plus the Tester-mode refusal of
+// the production loader. The Python mirror tests carry the
+// end-to-end production state machine on Linux. Native cases are
+// UNCOMPILED on Linux and are never claimed as native PASS.
+void AZProductionActivationCases()
+{
+   AZError error; AZActivationTrust trust;
+   string verifier="cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+   string trust_text="az03-activation-trust-v1\nverifier_source_sha256="+verifier+"\n";
+   AZAssert(AZActivationParseTrust(trust_text,trust,error) && trust.verifier_source_sha256==verifier && ArraySize(trust.revoked_key_ids)==0 && ArraySize(trust.revoked_capability_ids)==0,"production_trust_valid_passes");
+   string crlf="az03-activation-trust-v1\r\nverifier_source_sha256="+verifier+"\r\n";
+   AZAssert(AZActivationParseTrust(crlf,trust,error) && trust.verifier_source_sha256==verifier,"production_trust_crlf_accepted");
+   string dup="az03-activation-trust-v1\nverifier_source_sha256="+verifier+"\nrevoked_key_id=k1\nrevoked_key_id=k1\nrevoked_capability_id=c1\nrevoked_capability_id=c1\n";
+   AZAssert(AZActivationParseTrust(dup,trust,error) && ArraySize(trust.revoked_key_ids)==1 && ArraySize(trust.revoked_capability_ids)==1,"production_trust_duplicate_ids_are_set_semantics");
+   string before="az03-activation-trust-v1\nrevoked_key_id=k1\nverifier_source_sha256="+verifier+"\n";
+   AZAssert(!AZActivationParseTrust(before,trust,error) && error.code=="activation_trust_malformed","production_trust_revoked_before_verifier_refused");
+   string second="az03-activation-trust-v1\nverifier_source_sha256="+verifier+"\nverifier_source_sha256="+verifier+"\n";
+   AZAssert(!AZActivationParseTrust(second,trust,error) && error.code=="activation_trust_malformed","production_trust_second_verifier_refused");
+   string unknown="az03-activation-trust-v1\nverifier_source_sha256="+verifier+"\nsurprise=yes\n";
+   AZAssert(!AZActivationParseTrust(unknown,trust,error) && error.code=="activation_trust_malformed","production_trust_unknown_field_refused");
+   string nonhex="az03-activation-trust-v1\nverifier_source_sha256=not-hex\n";
+   AZAssert(!AZActivationParseTrust(nonhex,trust,error) && error.code=="activation_trust_malformed","production_trust_nonhex_verifier_refused");
+   string empty_revoked="az03-activation-trust-v1\nverifier_source_sha256="+verifier+"\nrevoked_key_id=\n";
+   AZAssert(!AZActivationParseTrust(empty_revoked,trust,error) && error.code=="activation_trust_malformed","production_trust_empty_revoked_refused");
+   string wrong_first="az03-activation-trust-v2\nverifier_source_sha256="+verifier+"\n";
+   AZAssert(!AZActivationParseTrust(wrong_first,trust,error) && error.code=="activation_trust_malformed","production_trust_wrong_first_line_refused");
+   string blank_middle="az03-activation-trust-v1\nverifier_source_sha256="+verifier+"\n\nrevoked_key_id=k1\n";
+   AZAssert(!AZActivationParseTrust(blank_middle,trust,error) && error.code=="activation_trust_malformed","production_trust_blank_middle_line_refused");
+   string missing_verifier="az03-activation-trust-v1\nrevoked_key_id=k1\n";
+   AZAssert(!AZActivationParseTrust(missing_verifier,trust,error) && error.code=="activation_trust_malformed","production_trust_missing_verifier_refused");
+   string both="az03-activation-trust-v1\nverifier_source_sha256="+verifier+"\nrevoked_capability_id=c1\nrevoked_key_id=k1\n";
+   AZAssert(AZActivationParseTrust(both,trust,error) && ArraySize(trust.revoked_key_ids)==1 && ArraySize(trust.revoked_capability_ids)==1,"production_trust_both_revoked_kinds_pass");
+   AZAssert(AZActivationIsIdValid("abc-DEF_123"),"production_id_valid_form_passes");
+   AZAssert(!AZActivationIsIdValid("bad/id"),"production_id_separator_refused");
+   AZAssert(!AZActivationIsIdValid(""),"production_id_empty_refused");
+   string id128=""; for(int i=0;i<128;i++) id128+="a";
+   AZAssert(AZActivationIsIdValid(id128),"production_id_128_passes");
+   string id129=id128+"a";
+   AZAssert(!AZActivationIsIdValid(id129),"production_id_129_refused");
+   AZAssert(!AZActivationIsIdValid("a b"),"production_id_space_refused");
+   AZAssert(AZActivationWindowOk(1700000000+604800,1700000000),"production_window_exactly_7_days_passes");
+   AZAssert(!AZActivationWindowOk(1700000000+604801,1700000000),"production_window_7_days_plus_1_refused");
+   AZAssert(!AZActivationWindowOk(1700000000,1700000000),"production_window_expired_refused");
+   AZServiceSnapshot svc;
+   AZAssert(!AZClockBranchOperating(svc,false),"production_selector_pure_legacy_selects_legacy");
+   svc.service_instance="svc-1";
+   AZAssert(AZClockBranchOperating(svc,false),"production_selector_frame_only_selects_operating");
+   AZServiceSnapshot svc2;
+   AZAssert(AZClockBranchOperating(svc2,true),"production_selector_checkpoint_only_selects_operating");
+   svc2.service_instance="svc-1";
+   AZAssert(AZClockBranchOperating(svc2,true),"production_selector_frame_and_checkpoint_selects_operating");
+   AZProductionActivationSlot slot; slot.capability.id="fixture-capability-1"; slot.review_key_id="fixture-key-1"; slot.verifier_source_sha256=verifier; slot.installed=true;
+   AZActivationTrust clean; AZActivationParseTrust(trust_text,clean,error);
+   AZAssert(AZProductionTrustFlipCode(true,true,"",clean,slot)=="","production_flip_clean_trust_no_flip");
+   AZActivationTrust key_revoked; AZActivationParseTrust("az03-activation-trust-v1\nverifier_source_sha256="+verifier+"\nrevoked_key_id=fixture-key-1\n",key_revoked,error);
+   AZAssert(AZProductionTrustFlipCode(true,true,"",key_revoked,slot)=="activation_review_key_revoked","production_flip_revoked_key");
+   AZActivationTrust cap_revoked; AZActivationParseTrust("az03-activation-trust-v1\nverifier_source_sha256="+verifier+"\nrevoked_capability_id=fixture-capability-1\n",cap_revoked,error);
+   AZAssert(AZProductionTrustFlipCode(true,true,"",cap_revoked,slot)=="activation_capability_revoked","production_flip_revoked_capability");
+   AZActivationTrust changed; AZActivationParseTrust("az03-activation-trust-v1\nverifier_source_sha256=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\n",changed,error);
+   AZAssert(AZProductionTrustFlipCode(true,true,"",changed,slot)=="activation_verifier_mismatch","production_flip_verifier_change");
+   AZAssert(AZProductionTrustFlipCode(true,false,"activation_trust_missing",clean,slot)=="activation_trust_missing","production_flip_absent_trust_latches_with_missing_code");
+   AZAssert(AZProductionTrustFlipCode(true,false,"activation_trust_malformed",clean,slot)=="activation_trust_malformed","production_flip_malformed_trust_latches_with_malformed_code");
+   AZAssert(AZProductionTrustFlipCode(false,true,"",key_revoked,slot)=="","production_flip_without_slot_never_latches");
+   AZProductionLiveInputs live_in;
+   live_in.slot_installed=true; live_in.verified=true; live_in.id="fixture-capability-1"; live_in.evidence_id="fixture-evidence-1";
+   live_in.latched=false; live_in.binding_same=true; live_in.config_same=true; live_in.build_same=true; live_in.reference_same=true;
+   live_in.generation_same=true; live_in.owner_held=true; live_in.server_epoch=1700000000; live_in.expires_server=1700003600;
+   live_in.key_revoked=false; live_in.capability_revoked=false; live_in.trust_present=true; live_in.trust_verifier=verifier; live_in.slot_verifier=verifier;
+   live_in.requested_live=true; live_in.config_confirmed=true; live_in.poisoned=false; live_in.runtime_ready=true; live_in.waiting_account=false;
+   live_in.account_connected=true; live_in.clock_ok=true; live_in.clock_code=""; live_in.currency_ok=true; live_in.margin_ok=true;
+   string reason;
+   AZAssert(AZProductionLiveEvaluate(live_in,reason) && reason=="","production_live_valid_passes");
+   live_in.latched=true; live_in.latched_reason="activation_review_key_revoked";
+   AZAssert(!AZProductionLiveEvaluate(live_in,reason) && reason=="activation_review_key_revoked","production_live_latched_refuses_with_flip_code");
+   live_in.slot_installed=false;
+   AZAssert(!AZProductionLiveEvaluate(live_in,reason) && reason=="activation_review_key_revoked","production_live_latched_without_slot_keeps_flip_code");
+   live_in.slot_installed=true; live_in.latched=false; live_in.server_epoch=1700003600;
+   AZAssert(!AZProductionLiveEvaluate(live_in,reason) && reason=="activation_capability_expired","production_live_expired_refuses");
+   live_in.server_epoch=1700000000; live_in.key_revoked=true;
+   AZAssert(!AZProductionLiveEvaluate(live_in,reason) && reason=="activation_review_key_revoked","production_live_revoked_key_refuses");
+   live_in.key_revoked=false; live_in.capability_revoked=true;
+   AZAssert(!AZProductionLiveEvaluate(live_in,reason) && reason=="activation_capability_revoked","production_live_revoked_capability_refuses");
+   live_in.capability_revoked=false; live_in.trust_verifier="dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+   AZAssert(!AZProductionLiveEvaluate(live_in,reason) && reason=="activation_verifier_mismatch","production_live_verifier_mismatch_refuses");
+   live_in.trust_verifier=verifier; live_in.clock_ok=false; live_in.clock_code="operating_service_source";
+   AZAssert(!AZProductionLiveEvaluate(live_in,reason) && reason=="operating_service_source","production_live_operating_clock_failure_refuses_with_operating_code");
+   live_in.clock_code="clock_live_expired";
+   AZAssert(!AZProductionLiveEvaluate(live_in,reason) && reason=="clock_live_expired","production_live_legacy_clock_failure_refuses_with_legacy_code");
+   live_in.clock_ok=true; live_in.slot_installed=false;
+   AZAssert(!AZProductionLiveEvaluate(live_in,reason) && reason=="observe_release_pending","production_live_no_slot_is_observe_default");
+   live_in.slot_installed=true; live_in.id="bad/id";
+   AZAssert(!AZProductionLiveEvaluate(live_in,reason) && reason=="activation_capability_malformed","production_live_malformed_id_refuses");
+   live_in.id="fixture-capability-1"; live_in.requested_live=false;
+   AZAssert(!AZProductionLiveEvaluate(live_in,reason) && reason=="observe_release_pending","production_live_observe_request_is_observe_default");
+   live_in.requested_live=true; live_in.binding_same=false;
+   AZAssert(!AZProductionLiveEvaluate(live_in,reason) && reason=="activation_binding_mismatch","production_live_binding_mismatch_refuses");
+   live_in.binding_same=true; live_in.config_confirmed=false;
+   AZAssert(!AZProductionLiveEvaluate(live_in,reason) && reason=="configuration_missing","production_live_unconfirmed_config_refuses");
+   live_in.config_confirmed=true; live_in.expires_server=1700000000+8*86400;
+   AZAssert(AZProductionLiveEvaluate(live_in,reason) && reason=="","production_live_window_is_install_only_not_evaluation_gate");
+   AZBinding b; b.server="fixture-server"; b.login="123456"; b.symbol="NAS100"; b.magic="9713";
+   CAZPanel panel; panel.Configure(b,AZStateRoot(),false);
+   AZControlRequest req; req.binding=b; req.action="activation"; req.activation_id="fixture-capability-1";
+   req.activation_preview="activation id=fixture-capability-1 verifier_source_sha256="+verifier+" COMPARE the full verifier hash character-for-character against the independently obtained C5 record before Confirm; Confirm attests to that comparison.";
+   AZAssert(panel.Stage(req,100,error) && StringFind(panel.Preview(),verifier)>=0,"production_panel_activation_stage_carries_full_hash_preview");
+   AZControlRequest revoke_req; revoke_req.binding=b; revoke_req.action="activation_revoke"; revoke_req.activation_preview="Revoke activation id=none active; UNCONFIRMED until Confirm";
+   AZAssert(panel.Stage(revoke_req,100,error) && StringFind(panel.Preview(),"none active")>=0,"production_panel_revoke_stageable_without_staged_capability");
+   AZControlRequest staged_req; staged_req.binding=b; staged_req.action="activation"; staged_req.activation_id="fixture-capability-1"; staged_req.activation_preview="activation id=fixture-capability-1";
+   AZControlRequest confirmed_req;
+   AZAssert(panel.Stage(staged_req,100,error) && panel.Confirm(160,confirmed_req,error) && confirmed_req.confirmed && confirmed_req.action=="activation" && confirmed_req.activation_id=="fixture-capability-1","production_panel_activation_confirm_within_60s");
+   AZAssert(panel.Stage(staged_req,200,error),"production_panel_stage_before_cancel");
+   panel.Cancel();
+   AZAssert(!panel.Confirm(210,confirmed_req,error),"production_panel_cancel_drops_staged_activation");
+   AZAssert(!AZProductionLoaderModeOk(true,error) && error.code=="activation_mode_mismatch","production_loader_refuses_tester_mode");
+   AZAssert(AZProductionLoaderModeOk(false,error),"production_loader_mode_ok_outside_tester");
+   CAZControllerBootstrapBroker broker; CAZMutableState unused; AZSetup setup; AZReadiness ready;
+   AZControllerFixture(broker,unused,setup,ready,"9729"); AZBinding cb=unused.value.envelope.binding; CAZController controller;
+   AZAssert(controller.Init(AZStateRoot(),cb,az_controller_build,az_controller_reference,error,GetPointer(broker),NULL,NULL,false),"production_controller_fixture_init");
+   AZControlRequest direct; direct.binding=cb; direct.action="activation";
+   AZAssert(!controller.Stage(direct,error) && error.code=="panel_request","production_controller_direct_stage_activation_refused");
+   AZAssert(!controller.ReviewProductionActivation(error) && error.code=="activation_mode_mismatch","production_controller_review_refuses_in_tester");
+   controller.Shutdown();
+}
 string AZControllerCases()
 {
 #ifdef AZ03_P4_DIAG_STANDALONE
@@ -1205,7 +1339,7 @@ string AZControllerCases()
    return "\"p4_standalone\":{\"local_input_only\":true}";
 #endif
    int before=az_failures; AZControllerConfigurationFixCases(); AZControllerIdleFixCases(); AZControllerReceiptStageFixCases(); AZControllerManagementFixCases(); AZControllerPublicationCases(); AZControllerHistoryOnlyCases(); AZControllerManualConfirmationCases(); AZControllerNoClockCases();
-   bool outbox=az_failures==before; AZControllerBaselineCases(); AZControllerReceiptCases(); AZControllerDeadlineCases(); AZControllerBootstrapCases(); AZControllerLocalInputCases(); AZControllerClockCases(); AZControllerLifecycleCases(); AZControllerClockExtensionCases(); AZControllerClockRecoveryCases(); AZActivationDormantCases();
+   bool outbox=az_failures==before; AZControllerBaselineCases(); AZControllerReceiptCases(); AZControllerDeadlineCases(); AZControllerBootstrapCases(); AZControllerLocalInputCases(); AZControllerClockCases(); AZControllerLifecycleCases(); AZControllerClockExtensionCases(); AZControllerClockRecoveryCases(); AZActivationDormantCases(); AZProductionActivationCases();
    return StringFormat("\"startup_schedule\":{\"tick_calls\":%d,\"timer_calls\":%d,\"max_feed_work\":%d,\"max_publication_work\":%d,\"max_timer_ms\":%.6f},",az_controller_startup_ticks,az_controller_startup_timers,az_controller_max_feed_work,az_controller_max_publication,az_controller_timer_ms)+StringFormat("\"startup_backfill\":{\"send_count\":%d},\"new_close\":{\"processed\":%d},\"daily_baseline_missing\":{\"entry_allowed\":%s,\"eligible_be_allowed\":%s},\"service_absent\":{\"ea_http_calls\":0,\"tick_service_loads\":%d},\"empty_rates\":{\"recovered\":%s},\"transactional_outbox\":{\"passed\":%s},\"processing_latency\":{\"max_callback_ms\":%.6f,\"restart_load_ms\":%.6f},\"controller_guards\":{\"passed\":%s}",az_controller_startup_sends,az_controller_fresh,az_controller_entry ? "true" : "false",az_controller_be ? "true" : "false",az_controller_service_tick_loads,az_controller_recovered ? "true" : "false",outbox ? "true" : "false",az_controller_latency,az_controller_restart_ms,az_failures==before ? "true" : "false");
 }
 #endif
