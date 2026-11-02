@@ -8,6 +8,20 @@
 
 **Tech Stack:** MQL5, Python, PowerShell, MT5 build phù hợp provenance, native Strategy Tester, browser monitor.
 
+**Checkpoint ROUND28 / ưu tiên mới của người dùng (2026-11-02):** Source
+`3c916020a794dec55496530791fc8ed3b47bd499` đã compile EA/service/harness0/0,
+full native22suites/3726cases không lỗi ngoài expected RED, proof24/24,
+full Windows Python3014passed/22skipped. Đây là kiểm chứng phần mềm, chưa phải
+production Live: `Controller::EffectiveLive()` vẫn bắt buộc Tester và
+`InstallActivationEvidence()` từ chối production. Người dùng ưu tiên chạy Live
+kèm monitoring khi chức năng cơ bản hoạt động; chuyển việc triển khai tiếp theo
+sang đường activation production có chủ đích và monitor. Diagnostic callback
+scratch bị lỗi compile ở E-1, để sau; không coi đó là điều kiện bắt buộc trước
+khi làm activation. Không đánh dấu Observe/C1–C8/chứng nhận đã hoàn tất nếu chưa
+thực hiện; chính sách acceptance cần được đối chiếu rõ với ưu tiên mới này.
+Máy Windows giữ phạm vi review/test, máy kia sửa/implement. Bắt đầu từ
+`docs/handoffs/2026-10-28-az03-native/CONTINUE-HERE-ROUND29.md`.
+
 **Checkpoint ROUND14 (2026-10-30):** Xem
 `docs/handoffs/2026-10-28-az03-native/CONTINUE-HERE-ROUND14.md` và
 `docs/superpowers/plans/2026-10-30-az03-round14-cross-device-completion.md`.
