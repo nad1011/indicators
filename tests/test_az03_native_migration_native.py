@@ -140,6 +140,36 @@ def test_guard_stages_exact_bytes_and_marker_last(book, tmp_path):
         assert "halt" not in marker
 
 
+def test_apply_uses_explicit_native_common_home(book, tmp_path):
+    home, _, _ = book
+    artifact = strict_build(book, tmp_path)
+    root = tmp_path / "user-common-files" / "AZ03-Native" / EXPECTED_BINDING_HASH
+    handoff = m.apply_observe(
+        home, artifact, strict_envelope(), now=NOW,
+        observe_startup=startup(), native_root=root,
+    )
+    assert handoff["native_root"] == str(root)
+    assert (root / "migration.projection.bin").read_bytes() == base64.b64decode(
+        artifact["projection_bytes_b64"]
+    )
+    assert json.loads((home / "config.json").read_text())["execution_owner"] == "handoff_pending"
+
+
+def test_apply_refuses_foreign_native_root_before_fencing(book, tmp_path):
+    home, _, _ = book
+    artifact = strict_build(book, tmp_path)
+    original = (home / "config.json").read_bytes()
+    other = tmp_path / "AZ03-Native" / ("0" * 64)
+    with pytest.raises(ValueError, match="bound AZ03-Native"):
+        m.apply_observe(
+            home, artifact, strict_envelope(), now=NOW,
+            observe_startup=startup(), native_root=other,
+        )
+    assert (home / "config.json").read_bytes() == original
+    assert not (home / "migration-handoff.json").exists()
+    assert not other.exists()
+
+
 def test_guard_refuses_different_artifact_and_halt_root(book, tmp_path):
     home, _, _ = book
     artifact = strict_build(book, tmp_path)
@@ -334,10 +364,11 @@ def test_mql_source_consistency_for_task14():
     # harness bootstrap assertion (actual_native_version, run in OnInit
     # before any suite function and counted in az_assertions, which the
     # summary writes as case_count). Registry/summary total is therefore
-    # 28 = 27 + 1 bootstrap. Both numbers are asserted distinctly: the
-    # native count stays 27 and the registry total is 28.
+    # 28 = 27 + 1 bootstrap, plus five preexisting regional-lock cases
+    # and 13 ROUND32 operator migration readiness cases: total46.
     assert listed == 27
-    assert suites["migration"]["case_count"] == 33
+    assert cases.count('"operator_migration_') == 13
+    assert suites["migration"]["case_count"] == 46
     assert suites["migration"]["expected_failures"] == 0
 
 

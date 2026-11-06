@@ -930,6 +930,7 @@ class BoundedAdoption:
         self._phase = 0
         self._frame = None
         self._marker_before = None
+        self._accepted_verified_head = None
 
     def _accepted(self):
         checkpoint = self._state["checkpoint"]
@@ -943,68 +944,64 @@ class BoundedAdoption:
     def timer_step(self, frame: dict, *, store, lineages, runtime,
                    marker_before, marker_now, quote, clock_now: int) -> dict:
         from az03_native.clock_producer import ReplayCursor, ReplayStatus
-        if self._phase != 0 and self._frame is not None:
-            old = self._frame
-            if (frame.get("sequence") != old.get("sequence")
-                    or frame.get("head", {}).get("last_digest")
-                    != old.get("head", {}).get("last_digest")
-                    or frame.get("head", {}).get("last_sequence")
-                    != old.get("head", {}).get("last_sequence")):
-                self._phase = 0
-                self._frame = None
-                self._marker_before = None
-        if self._phase == 0:
-            if not isinstance(frame, dict) \
-                    or frame.get("clock_status") == "candidate":
-                return self._blocked("operating_candidate_never_ready")
-            if not _marker_equal(marker_before, marker_now):
-                return self._blocked("operating_runtime_marker")
-            marker = marker_now
-            if marker.get("service_instance") != frame.get("service_instance"):
-                return self._blocked("operating_runtime_marker")
-            # ROUND16 Section C (M6, partial): the caller-supplied
-            # attempt-start marker must ALSO name this frame's
-            # service instance and binding. Residual DI limitation,
-            # stated honestly: the mirror receives both markers from
-            # its caller, so it proves marker consistency, not the
-            # fresh-disk-read freshness native Timer gets from
-            # AZReadClockProcessMarker; a caller fabricating two
-            # equal markers is outside what this mirror can prove.
-            if marker_before.get("service_instance") \
-                    != frame.get("service_instance") \
-                    or (frame.get("binding") is not None
-                        and marker_before.get("binding")
-                        != frame.get("binding")):
-                return self._blocked("operating_runtime_marker")
-            if store is None or lineages is None:
-                return self._blocked("operating_proof_store_required")
-            head = frame.get("head")
-            proposed = frame.get("coverage")
-            if not isinstance(head, dict) or not isinstance(proposed, dict):
-                return self._blocked("operating_frame_incomplete")
-            if proposed.get("digest") != coverage_digest(proposed):
-                return self._blocked("operating_coverage_digest")
-            runtime_frame = {key: frame[key] for key in (
-                "service_instance", "consumer_instance", "challenge_nonce",
-                "produced_uptime_msc", "pair_uptime_msc", "proof_head")
-                if key in frame}
-            runtime_frame["proof_head"] = head
-            if frame.get("lease") is not None:
-                runtime_frame["lease"] = frame["lease"]
+        if self._phase != 0 and not _marker_equal(self._marker_before, marker_now):
+            self._cursor = None
+            self._phase = 0
+            return self._blocked("operating_runtime_marker")
+        if not isinstance(frame, dict) \
+                or frame.get("clock_status") == "candidate":
+            return self._blocked("operating_candidate_never_ready")
+        if not _marker_equal(marker_before, marker_now):
+            return self._blocked("operating_runtime_marker")
+        marker = marker_now
+        if marker.get("service_instance") != frame.get("service_instance"):
+            return self._blocked("operating_runtime_marker")
+        # ROUND16 Section C (M6, partial): the caller-supplied
+        # attempt-start marker must ALSO name this frame's
+        # service instance and binding. Residual DI limitation,
+        # stated honestly: the mirror receives both markers from
+        # its caller, so it proves marker consistency, not the
+        # fresh-disk-read freshness native Timer gets from
+        # AZReadClockProcessMarker; a caller fabricating two
+        # equal markers is outside what this mirror can prove.
+        if marker_before.get("service_instance") \
+                != frame.get("service_instance") \
+                or (frame.get("binding") is not None
+                    and marker_before.get("binding")
+                    != frame.get("binding")):
+            return self._blocked("operating_runtime_marker")
+        if store is None or lineages is None:
+            return self._blocked("operating_proof_store_required")
+        head = frame.get("head")
+        proposed = frame.get("coverage")
+        if not isinstance(head, dict) or not isinstance(proposed, dict):
+            return self._blocked("operating_frame_incomplete")
+        if proposed.get("digest") != coverage_digest(proposed):
+            return self._blocked("operating_coverage_digest")
+        runtime_frame = {key: frame[key] for key in (
+            "service_instance", "consumer_instance", "challenge_nonce",
+            "produced_uptime_msc", "pair_uptime_msc", "proof_head")
+            if key in frame}
+        runtime_frame["proof_head"] = head
+        if frame.get("lease") is not None:
+            runtime_frame["lease"] = frame["lease"]
+        try:
+            runtime.accept(runtime_frame, marker)
+        except ValueError as exc:
+            return self._blocked(str(exc) or "operating_runtime_error")
+        lease = frame.get("lease")
+        if lease is not None and quote is not None:
             try:
-                runtime.accept(runtime_frame, marker)
+                runtime.now(lease, quote, marker)
             except ValueError as exc:
                 return self._blocked(str(exc) or "operating_runtime_error")
-            lease = frame.get("lease")
-            if lease is not None and quote is not None:
-                try:
-                    runtime.now(lease, quote, marker)
-                except ValueError as exc:
-                    return self._blocked(str(exc) or "operating_runtime_error")
+        if self._phase == 0:
             self._frame = copy.deepcopy(frame)
             self._marker_before = copy.deepcopy(marker_before)
             accepted_head, _ = self._accepted()
-            self._phase = 1 if accepted_head is not None else 2
+            accepted_known = (self._cursor is not None
+                              and self._accepted_verified_head == accepted_head)
+            self._phase = 1 if accepted_head is not None and not accepted_known else 2
         accepted_head, accepted_coverage = self._accepted()
         head = self._frame["head"]
         proposed = self._frame["coverage"]
@@ -1037,6 +1034,8 @@ class BoundedAdoption:
                 self._marker_before = None
                 return self._blocked("operating_accepted_state_mismatch",
                                      decoded_delta)
+            self._accepted_verified_head = copy.deepcopy(accepted_head)
+            self._frame = copy.deepcopy(frame)
             self._phase = 2
             return {"status": "pending", "phase": self._phase,
                     "decoded_delta": decoded_delta, "code": "",
@@ -1061,6 +1060,16 @@ class BoundedAdoption:
                 self._marker_before = None
                 return self._blocked("operating_coverage_advance_unproven",
                                      decoded_delta)
+        # A completed old target remains proof evidence only. Catch up to
+        # the latest exact frame before staging any capability or journal.
+        if _digest_any(frame) != _digest_any(self._frame):
+            if frame["sequence"] <= self._frame["sequence"]:
+                self._cursor = None
+                self._phase = 0
+                return self._blocked("service_binding_sequence_or_time", decoded_delta)
+            self._frame = copy.deepcopy(frame)
+            return {"status": "pending", "phase": self._phase,
+                    "decoded_delta": decoded_delta, "code": "", "state": None}
         # Commit-time freshness recheck, BEFORE any journal mutation:
         # the marker must still equal the attempt-start marker, and
         # Now must still pass on the quote supplied with this step.
@@ -1158,6 +1167,7 @@ class BoundedAdoption:
                     "decoded_delta": decoded_delta,
                     "code": "operating_mark_accepted_failed",
                     "state": new_state}
+        self._accepted_verified_head = copy.deepcopy(head)
         new_state["feed_watermark"] = self._frame.get(
             "produced_server",
             proposed["rows"][-1]["server_until"] if proposed["rows"] else 0)

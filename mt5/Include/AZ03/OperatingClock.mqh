@@ -1415,13 +1415,20 @@ private:
       m_walk_frontier_name=""; m_walk_frontier_sha="";
       ArrayResize(m_pending_records,0); ArrayResize(m_pending_batch_starts,0);
    }
-   bool BuildCoverage(AZClockCoverage &coverage,AZError &error)
+   bool BuildCoverage(AZClockCoverage &coverage,AZError &error,const bool include_empty=false)
    {
       AZClockCoverage out; coverage=out;
       out.binding=m_binding; out.previous_digest="";
-      int n=ArraySize(m_view_rows); out.sequence=n;
+      // Old native senders retained exact subsecond steps with an empty
+      // observed-second span. Keep those preimages for legacy coalesce
+      // digest verification, but never expose them as usable coverage.
+      int n=0; for(int i=0;i<ArraySize(m_view_rows);i++)
+         if(include_empty || m_view_rows[i].server_from<m_view_rows[i].server_until) n++;
+      out.sequence=n;
       ArrayResize(out.rows,n); ArrayResize(out.row_proof_records,n); ArrayResize(out.proof_chain_digests,n);
-      for(int i=0;i<n;i++) { out.rows[i]=m_view_rows[i]; out.row_proof_records[i]=m_view_proofs[i]; out.proof_chain_digests[i]=m_view_digests[i]; }
+      int k=0; for(int i=0;i<ArraySize(m_view_rows);i++)
+         if(include_empty || m_view_rows[i].server_from<m_view_rows[i].server_until)
+         { out.rows[k]=m_view_rows[i]; out.row_proof_records[k]=m_view_proofs[i]; out.proof_chain_digests[k]=m_view_digests[i]; k++; }
       // Historical digest/generation track the active lineage (set on
       // lease install and on transition); coverage digest encoding
       // excludes the digest field itself.
@@ -1448,6 +1455,18 @@ private:
       if(ArraySize(lineages)==0) return m_active_learned ? (lineage==m_active_id ? "active" : "unknown") : "learn";
       if(m_active_index<ArraySize(lineages) && lineage==lineages[m_active_index].id) return "active";
       for(int i=0;i<m_active_index && i<ArraySize(lineages);i++) if(lineage==lineages[i].id) return "frozen";
+      // The initial pair was recorded before manual policy confirmation.
+      // Its full policy preimage differs ONLY in confirmed=false. Keep its
+      // immutable records as candidate evidence; never install their lease
+      // or permit steps/coalesces. After the first active lease this alias
+      // closes, and foreign policy/build/history/generation bytes refuse.
+      if(m_active_index==0 && !m_has_active_lease && ArraySize(lineages)>0 && lineages[0].policy.confirmed)
+      {
+         AZClockLeasePolicy candidate=lineages[0].policy; candidate.confirmed=false;
+         string active_id,candidate_id; AZError candidate_error;
+         if(AZClockLineageId(lineages[0].policy,active_id,candidate_error) && active_id==lineages[0].id &&
+            AZClockLineageId(candidate,candidate_id,candidate_error) && lineage==candidate_id) return "candidate";
+      }
       return "unknown";
    }
    bool FoldStepRow(const AZClockStepProof &sp,const AZClockQuoteProof &fq,const AZClockQuoteProof &tq,const AZClockLeaseProof &lproof,const string lineage,AZError &error)
@@ -1463,7 +1482,12 @@ private:
       {
          if(sp.row.server_from!=from_second || sp.row.server_until!=to_second) return AZFail(error,"operating_step_proof","legacy step row must span its quotes exactly");
       }
-      if(!AZClockRowValid(sp.row,error)) return false;
+      // Compatibility is confined to exact old observed-second steps.
+      // Quote advancement, lineage, lease references and timing are still
+      // checked by FoldOne/FoldStepRow; general row validation stays strict.
+      bool empty=is_v1 && from_second==to_second && fq.server_msc<tq.server_msc &&
+         sp.row.server_from==sp.row.server_until && sp.row.utc_from==sp.row.utc_until;
+      if(!empty && !AZClockRowValid(sp.row,error)) return false;
       if(sp.row.offset_seconds!=lease.offset_seconds || sp.row.utc_from!=sp.row.server_from-lease.offset_seconds || sp.row.utc_until!=sp.row.server_until-lease.offset_seconds)
          return AZFail(error,"operating_step_proof","step row must map server to UTC at the lease offset");
       // Renewal split exception: the to-quote may be recorded under a
@@ -1543,6 +1567,8 @@ private:
             return AZFail(error,"operating_lease_proof","lease proof must carry lease-v1 evidence and a 600 s span");
          if(role=="active" || role=="candidate")
          {
+            if(role=="candidate" && StringSubstr(record.lineage_id,0,10)!="candidate-" &&
+               !AZClockLeaseStructural(lease,lineages[0].policy,error)) return false;
             // Pair recomputation runs for active AND candidate leases
             // (candidate evidence is validated, never installed).
             // Only the active branch additionally binds the retained
@@ -1642,7 +1668,14 @@ private:
             cp.row.utc_from!=m_group_rows[0].utc_from || cp.row.utc_until!=m_group_rows[rn-1].utc_until || cp.row.offset_seconds!=m_group_rows[0].offset_seconds)
             return AZFail(error,"operating_coalesce_proof","coalesce row must equal the union of its steps");
          AZClockCoverage pre; if(!BuildCoverage(pre,error)) return false;
-         if(pre.digest!=cp.prior_coverage_digest) return AZFail(error,"operating_coalesce_proof","coalesce prior coverage digest mismatch");
+         if(pre.digest!=cp.prior_coverage_digest)
+         {
+            // An old coalesce hashed its complete view, including the
+            // verified empty evidence rows. Reconstruct that exact digest
+            // only; neither alternate digest grants any empty coverage.
+            AZClockCoverage legacy_pre; if(!BuildCoverage(legacy_pre,error,true)) return false;
+            if(legacy_pre.digest!=cp.prior_coverage_digest) return AZFail(error,"operating_coalesce_proof","coalesce prior coverage digest mismatch");
+         }
          // Remove existing view rows wholly covered by the
          // reconstructed exact span (including the prior coalesced
          // prefix of this same group) only after proving their
@@ -1820,10 +1853,10 @@ public:
       if(!m_has_verified) return AZFail(error,"operating_candidate_proof","candidate replay produced no verified coverage");
       AZClockCoverage out; coverage=out;
       out.binding=m_binding; out.previous_digest=""; out.historical_digest=historical_digest; out.policy_generation=generation;
-      int n=0; for(int i=0;i<ArraySize(m_view_rows);i++) if(m_view_lineages[i]==lineage_id) n++;
+      int n=0; for(int i=0;i<ArraySize(m_view_rows);i++) if(m_view_lineages[i]==lineage_id && m_view_rows[i].server_from<m_view_rows[i].server_until) n++;
       out.sequence=n;
       ArrayResize(out.rows,n); ArrayResize(out.row_proof_records,n); ArrayResize(out.proof_chain_digests,n);
-      int k=0; for(int i=0;i<ArraySize(m_view_rows);i++) if(m_view_lineages[i]==lineage_id) { out.rows[k]=m_view_rows[i]; out.row_proof_records[k]=m_view_proofs[i]; out.proof_chain_digests[k]=m_view_digests[i]; k++; }
+      int k=0; for(int i=0;i<ArraySize(m_view_rows);i++) if(m_view_lineages[i]==lineage_id && m_view_rows[i].server_from<m_view_rows[i].server_until) { out.rows[k]=m_view_rows[i]; out.row_proof_records[k]=m_view_proofs[i]; out.proof_chain_digests[k]=m_view_digests[i]; k++; }
       string digest; if(!AZOperatingCoverageDigest(out,digest,error)) return false;
       out.digest=digest; coverage=out; return true;
    }

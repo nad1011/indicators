@@ -30,6 +30,24 @@
 #include "Wire.mqh"
 #include "Services/Json.mqh"
 
+// Explicit native cutover is mandatory for operator-approved production Live.
+bool AZMigrationHash(const string value)
+{
+   if(StringLen(value)!=64) return false;
+   for(int i=0;i<64;i++) { int c=StringGetCharacter(value,i); if(!((c>='0' && c<='9') || (c>='a' && c<='f'))) return false; }
+   return true;
+}
+bool AZMigrationLiveReady(const AZState &state,const string reference,AZError &error)
+{
+   AZMigrationCheckpoint m=state.migration;
+   if(m.version!="az03-migration-checkpoint-v1" || m.phase!="committed_native" || m.commit_sequence<=0 || m.commit_generation<=0 ||
+      m.commit_sequence>=9007199254740992 || m.commit_generation>=9007199254740992 ||
+      !AZMigrationHash(m.artifact_hash) || !AZMigrationHash(m.projection_sha256) || !AZMigrationHash(m.source_archive_sha256) ||
+      m.reference_sha256!=reference || StringLen(m.source_home)==0)
+      return AZFail(error,"operator_migration_required","complete the native Import / Commit handoff first");
+   return true;
+}
+
 string AZMigrationDirectory(const string directory)
 {
    if(StringLen(directory)==0) return "";

@@ -123,7 +123,11 @@ bool AZPublishServiceSnapshotV2(const string home,const AZServiceSnapshot &snaps
    AZServiceSnapshot copy=snapshot; CAZBinaryIO io; uchar payload[];
    if(!AZServiceCodeV2(io,copy) || !io.Bytes(payload)) return AZFail(error,"service_publish_encode","service-v2 snapshot encoding failed");
    string digest; if(!AZBinaryDigest(payload,digest)) return AZFail(error,"service_publish_encode","service-v2 snapshot digest failed");
-   string hex=""; for(int i=0;i<ArraySize(payload);i++) hex+=StringFormat("%02x",payload[i]);
+   // The full coverage view can contain 512 rows. Repeated StringFormat
+   // concatenation took >3 seconds at that size, ageing a fresh observation
+   // past its runtime limit before publication. Emit identical lowercase hex
+   // through the existing preallocated byte buffer instead.
+   string hex=""; if(!AZOperatingBytesToHex(payload,hex)) return AZFail(error,"service_publish_encode","service-v2 hex encoding failed");
    CAZBinaryIO wrap; string format="az03-service-v2"; int n=ArraySize(payload); string marker="COMMITTED";
    if(!wrap.Text(format) || !wrap.Int(n) || !wrap.Text(hex) || !wrap.Text(digest) || !wrap.Text(marker)) return AZFail(error,"service_publish_encode","service-v2 snapshot wrapper failed");
    uchar bytes[]; if(!wrap.Bytes(bytes)) return AZFail(error,"service_publish_encode","service-v2 snapshot wrapper failed");

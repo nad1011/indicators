@@ -3,8 +3,8 @@
 These Python checks read the committed MQL bytes and assert exact
 Vietnamese code points / UTF-8 hex, producer timestamp wiring and
 outbox fail-closed behaviour. They are NOT native proof: the real
-evidence is the Windows MetaEditor services suite (372 assertions:
-145 base, 175 runtime and 52 optional-delivery assertions; see
+evidence is the Windows MetaEditor services suite (420 assertions:
+145 base, 209 runtime, 52 optional-delivery and 14 candidate usability; see
 mt5/Tests/AZ03/suites.json). These checks do not run native MQL5.
 """
 
@@ -145,15 +145,20 @@ def test_services_suite_count_reflects_new_native_assertions():
     delivery = read_mqh("mt5/Tests/AZ03/ServiceDeliveryCases.mqh")
     runtime = read_mqh("mt5/Tests/AZ03/ServiceRuntimeCases.mqh")
     optional = read_mqh("mt5/Tests/AZ03/ServiceOptionalDeliveryCases.mqh")
+    usability = read_mqh("mt5/Tests/AZ03/CandidateUsabilityCases.mqh")
     # Harness assertion + source sites + extra loop executions: malformed
     # credentials (4-1), hosts (8-1), matrix 3*(10-1), confirmations (5-1),
     # strict JSON (6-1). Branch-only matrix assertions execute once each.
     base_count = 1 + cases.count("AZAssert(") + delivery.count("AZAssert(")
     base_count += 3 + 7 + 27 + 4 + 5
     assert base_count == 145
-    assert base_count + runtime.count("AZAssert(") == 320
+    assert base_count + runtime.count("AZAssert(") == 354
     assert optional.count("AZAssert(") == 52
-    assert suites["services"]["case_count"] == 320 + optional.count("AZAssert(")
+    assert usability.count("AZAssert(") == 14
+    assert "AZCandidateUsabilityCases();" in runtime
+    assert suites["services"]["case_count"] == (
+        354 + optional.count("AZAssert(") + usability.count("AZAssert(")
+    )
     assert suites["services"]["expected_failures"] == 0
     # Execution counts belong to its own regression tests; O1 later added 17
     # assertions there without changing the S2 service contract.

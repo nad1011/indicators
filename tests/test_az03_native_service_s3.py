@@ -296,13 +296,19 @@ def test_native_s3_runtime_sources_and_suite_arithmetic():
         assert forbidden not in network, forbidden
     assert "TimeCurrent" in network and "IsStopped" in network
     runtime = read_mqh("mt5/Tests/AZ03/ServiceRuntimeCases.mqh")
-    assert runtime.count("AZAssert(") == 175
+    assert runtime.count("AZAssert(") == 209
     suites = json.loads((ROOT / "mt5/Tests/AZ03/suites.json").read_text())
-    # 145 base + 175 runtime (131 legacy + 5 operating service + 15 operating loop
-    # + 9 ROUND18 Items 2+3 + 11 ROUND20 Item 1 + 4 ROUND20 Item 2 fix).
+    # 145 base + 209 runtime (178 prior + 25 restart + 6 large-frame assertions; prior:
+    # ROUND18/20 operating and candidate regressions).
     optional = read_mqh("mt5/Tests/AZ03/ServiceOptionalDeliveryCases.mqh")
+    usability = read_mqh("mt5/Tests/AZ03/CandidateUsabilityCases.mqh")
+    assert usability.count("AZAssert(") == 14
+    assert "AZCandidateUsabilityCases();" in runtime
     assert suites["services"]["case_count"] == (
-        145 + runtime.count("AZAssert(") + optional.count("AZAssert(")
+        145
+        + runtime.count("AZAssert(")
+        + optional.count("AZAssert(")
+        + usability.count("AZAssert(")
     )
     assert suites["services"]["expected_failures"] == 0
     # Fix-round native behaviours must be present in the loop/calendar

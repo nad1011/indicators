@@ -1,0 +1,86 @@
+{
+  "generated_utc": "2026-11-02T12:02:26.071978+00:00",
+  "source_commit": "f72564a4717c8213162c1e58efa2d3350e97bbc5",
+  "native_runtime_build": 6230,
+  "real_terminal": true,
+  "tester_fixture": false,
+  "account_binding_verified": true,
+  "telemetry_valid": true,
+  "telemetry_stale": false,
+  "publication_sequence_before": 431,
+  "publication_sequence_after": 434,
+  "heartbeat_advances": true,
+  "requested_mode": "Observe",
+  "effective_mode": "Observe",
+  "activation": {
+    "available": true,
+    "activation_state": "absent",
+    "alert": null,
+    "seconds_to_expiry": null,
+    "warn_before_seconds": 300,
+    "effective_mode": "Observe",
+    "reason": "observe_release_pending"
+  },
+  "operator_review_refusal": "activation_trust_missing",
+  "refusal_owner_generation_unchanged": true,
+  "journal_invariance_claimed": false,
+  "journal_note": "Background account:broker_snapshot_changed waiting/recovered health events were retained; no journal immutability claim across the operator waiting interval.",
+  "activation_trust_installed": false,
+  "activation_capability_installed": false,
+  "account_counts": {
+    "positions": 0,
+    "pending_orders": 0
+  },
+  "components": [
+    {
+      "name": "account",
+      "status": "ready",
+      "reason": "native_inventory"
+    },
+    {
+      "name": "configuration",
+      "status": "waiting",
+      "reason": "configuration_missing"
+    },
+    {
+      "name": "service",
+      "status": "waiting",
+      "reason": "local_input_absent"
+    },
+    {
+      "name": "observe_collection",
+      "status": "waiting",
+      "reason": "observe_configuration"
+    },
+    {
+      "name": "broker_sessions",
+      "status": "waiting",
+      "reason": "broker_driver_configuration"
+    },
+    {
+      "name": "telemetry",
+      "status": "ready",
+      "reason": "local_committed_prefix"
+    }
+  ],
+  "production_trading_enabled": false,
+  "migration_import_commit_performed": false,
+  "telegram_enabled": false,
+  "installation": {
+    "files_verified": 55,
+    "backup_preserved": true,
+    "ea_binary_sha256": "5a24f563605db380db4d6c2cf1e85f6c0d2f075df86868c9ab08642975f313f0",
+    "service_binary_sha256": "7606c8d76ad8bdb41f9219cfdbc3c7d7310f85c467dd7bf1a83ebc6cde08895d"
+  },
+  "browser": {
+    "actual_native_api_rendered": true,
+    "activation_text": "absent",
+    "page_errors": []
+  },
+  "remaining": [
+    "Fresh bound configuration and historical clock coverage",
+    "Native clock/calendar service configuration and startup, Telegram disabled",
+    "User MT5 configuration Review/Confirm and migration Import/Commit",
+    "Trust/capability provisioning and positive production activation lifecycle checks before any Live decision"
+  ]
+}

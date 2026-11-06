@@ -90,7 +90,7 @@ def native_suites(workspace=None):
 
 def native_sources(workspace):
     root = Path(workspace)
-    return {"mt5/Experts/AZ03Harness.mq5", "mt5/Experts/AZ03.mq5",
+    return {"mt5/Experts/AZ03Harness.mq5", "mt5/Experts/AZ03.mq5", "mt5/Experts/AZ03Simple.mq5",
             "mt5/Services/AZ03Network.mq5", "mt5/Tests/AZ03/suites.json",
             "scripts/test_az03_mql5.ps1", "scripts/StateLockHelper.ps1"} | {
         p.relative_to(root).as_posix() for directory in ("mt5/Include/AZ03", "mt5/Tests/AZ03")
@@ -140,6 +140,71 @@ def validate_ea_compile(evidence, sources):
     return _compile_closure(log, ea_inputs, {"ea-build-header", "ea-include/Controller.mqh",
                                            "ea-include/Broker.mqh", "ea-include/Execution.mqh"})
 
+def validate_simple_compile(evidence, sources):
+    """Require the actual Simple EA and its concrete production include closure."""
+    artifacts, inputs = evidence["artifacts"], evidence["compiled_inputs"]
+    if not {"simple_compile_log", "simple_binary"} <= artifacts.keys():
+        return False
+    source = "mt5/Experts/AZ03Simple.mq5"
+    if inputs[source]["sha256"] != evidence["source_hashes"][source]:
+        return False
+    includes = {name: item for name, item in inputs.items() if name.startswith("simple-include/")}
+    for name in sources:
+        if name.startswith("mt5/Include/AZ03/"):
+            key = "simple-include/" + name.removeprefix("mt5/Include/AZ03/")
+            if key not in includes or includes[key]["sha256"] != evidence["source_hashes"][name]:
+                return False
+    raw = Path(artifacts["simple_compile_log"]["path"]).read_bytes()
+    log = raw.decode("utf-16") if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else raw.decode()
+    compiled = {
+        str(Path(path.strip()).resolve()).casefold()
+        for path in re.findall(r"information: compiling (.+)", log)
+    }
+    if compiled != {str(Path(inputs[source]["path"]).resolve()).casefold()}:
+        return False
+    needed = {
+        "simple-include/Simple/" + name + ".mqh"
+        for name in (
+            "Controller",
+            "Panel",
+            "Store",
+            "Market",
+            "ClockCalendar",
+            "Trading",
+            "Broker",
+            "Model",
+        )
+    }
+    return "Result: 0 errors, 0 warnings" in log and _compile_closure(log, includes, needed)
+
+
+def validate_simple_interop(pack, header, cases):
+    """Bind native decode/byte assertions to the exact Python-emitted input bytes."""
+    if not pack or set(pack) != {"manifest.json", "simple-profile.bin", "simple-state.bin"}:
+        return False
+    for item in pack.values():
+        if hashlib.sha256(Path(item["path"]).read_bytes()).hexdigest() != item["sha256"]:
+            return False
+    manifest = json.loads(Path(pack["manifest.json"]["path"]).read_text(encoding="utf-8-sig"))
+    if (
+        manifest.get("version") != "az03-simple-interop-v1"
+        or manifest.get("schema") != 1
+        or manifest.get("binding")
+        != {"server": "AZ03-Simple-Fixture", "login": "10001", "symbol": "NAS100", "magic": "93401"}
+        or set(manifest["files"]) != {"simple-profile.bin", "simple-state.bin"}
+    ):
+        return False
+    for name, item in manifest["files"].items():
+        if (
+            item["sha256"] != pack[name]["sha256"]
+            or item["size"] != Path(pack[name]["path"]).stat().st_size
+        ):
+            return False
+    expected = '#define AZ03_SIMPLE_PACK_HASH "' + pack["manifest.json"]["sha256"] + '"'
+    return expected in header.splitlines() and cases.get("simple") == {
+        "assertions": 290,
+        "passed": True,
+    }
 
 def validate_service_compile(evidence):
     """Actual standalone service build, independently bound from the harness."""
@@ -293,6 +358,9 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
             permitted |= {"ea-build-header"} | {
                 "ea-include/" + name.removeprefix("mt5/Include/AZ03/") for name in sources
                 if name.startswith("mt5/Include/AZ03/")}
+        if suite == "simple":
+            permitted |= {"simple-include/" + name.removeprefix("mt5/Include/AZ03/")
+                          for name in sources if name.startswith("mt5/Include/AZ03/")}
         if set(evidence["compiled_inputs"]) != permitted:
             return {"accepted": False}
         for name in native_inputs:
@@ -326,6 +394,8 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
         if ("#define AZ03_MANAGEMENT_SUITE" in header.splitlines()) != (suite == "management"):
             return {"accepted": False}
         if ("#define AZ03_CONTROLLER_SUITE" in header.splitlines()) != (suite == "controller"):
+            return {"accepted": False}
+        if ("#define AZ03_SIMPLE_SUITE" in header.splitlines()) != (suite == "simple"):
             return {"accepted": False}
         # ROUND18 Item 4: the standalone diagnostic run executes only
         # AZControllerLocalInputCases (13 literal asserts + 1 harness
@@ -403,6 +473,11 @@ def validate_native_evidence(evidence, workspace, *, suite, invocation_nonce, no
                 return {"accepted": False}
         if suite == "controller":
             if not validate_ea_compile(evidence, sources):
+                return {"accepted": False}
+        if suite == "simple":
+            if (not validate_simple_compile(evidence, sources)
+                    or not validate_simple_interop(
+                        evidence.get("input_pack"), header, summary["cases"])):
                 return {"accepted": False}
         if suite == "observe":
             if (not validate_observe_artifacts(evidence)

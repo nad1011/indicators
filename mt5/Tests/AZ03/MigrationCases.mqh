@@ -605,6 +605,37 @@ string AZMigrationCases()
       mig27=valid && suffix && last_seq==3;
    }
    AZAssert(mig27,"migration_27_committed_payload_ends_with_checkpoint_bytes");
+   // Operator authority must not skip the handoff previously required by
+   // the certified Observe pipeline. Use the real import/commit/restart chain.
+   AZState denied=AZMigrationFresh(chain_next.envelope.binding);
+   string reference=AZMigration64("2");
+   AZAssert(!AZMigrationLiveReady(denied,reference,error),"operator_migration_empty_phase_refused");
+   denied=chain_next; denied.migration.phase="imported_observe";
+   AZAssert(!AZMigrationLiveReady(denied,reference,error),"operator_migration_import_alone_refused");
+   denied=chain_next; denied.migration.commit_sequence=0;
+   AZAssert(!AZMigrationLiveReady(denied,reference,error),"operator_migration_zero_commit_sequence_refused");
+   denied=chain_next; denied.migration.commit_generation=0;
+   AZAssert(!AZMigrationLiveReady(denied,reference,error),"operator_migration_zero_commit_generation_refused");
+   denied=chain_next; denied.migration.commit_sequence=9007199254740992;
+   AZAssert(!AZMigrationLiveReady(denied,reference,error),"operator_migration_unsafe_commit_sequence_refused");
+   denied=chain_next; denied.migration.commit_generation=9007199254740992;
+   AZAssert(!AZMigrationLiveReady(denied,reference,error),"operator_migration_unsafe_commit_generation_refused");
+   denied=chain_next; denied.migration.artifact_hash="";
+   AZAssert(!AZMigrationLiveReady(denied,reference,error),"operator_migration_missing_artifact_refused");
+   denied=chain_next; denied.migration.projection_sha256="bad";
+   AZAssert(!AZMigrationLiveReady(denied,reference,error),"operator_migration_bad_projection_refused");
+   denied=chain_next; denied.migration.source_archive_sha256="bad";
+   AZAssert(!AZMigrationLiveReady(denied,reference,error),"operator_migration_bad_archive_refused");
+   AZAssert(!AZMigrationLiveReady(chain_next,AZMigration64("9"),error),"operator_migration_other_reference_refused");
+   denied=chain_next; denied.migration.source_home="";
+   AZAssert(!AZMigrationLiveReady(denied,reference,error),"operator_migration_missing_source_home_refused");
+   denied=chain_next; denied.migration.version="unsupported";
+   AZAssert(!AZMigrationLiveReady(denied,reference,error),"operator_migration_unknown_checkpoint_version_refused");
+   CAZBinaryIO before_io,after_io; uchar before_guard[],after_guard[];
+   bool before_encoded=AZStateCodeAZState(before_io,chain_next) && before_io.Bytes(before_guard);
+   bool allowed=AZMigrationLiveReady(chain_next,reference,error);
+   bool after_encoded=AZStateCodeAZState(after_io,chain_next) && after_io.Bytes(after_guard);
+   AZAssert(allowed && before_encoded && after_encoded && AZMigrationBytesEqual(before_guard,after_guard) && ArraySize(chain_next.consumed_regions)==1 && ArraySize(chain_next.attempts)==1,"operator_migration_real_committed_chain_ready_without_mutating_history");
    return "\"migration\":{\"native\":27,\"python_only_mig28\":true}";
 }
 #endif

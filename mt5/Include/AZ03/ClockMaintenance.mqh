@@ -44,4 +44,16 @@ bool AZConfigurationClockAppend(const AZLocalConfiguration &original,const AZLoc
       return AZFail(error,"clock_extension_configuration","only clock intervals may change; configuration and collection identity remain fixed");
    return AZClockAppend(original.clock,proposed.clock,error);
 }
+// Explicit build adoption is not a clock/economics refresh. Normalize ONLY
+// the build and confirmation bits, then compare every remaining native byte.
+bool AZConfigurationBuildOnly(const AZLocalConfiguration &original,const AZLocalConfiguration &proposed)
+{
+   if(!original.confirmed || !AZOperatingIsHex64(proposed.build_hash) || original.build_hash==proposed.build_hash ||
+      original.reference_hash!=proposed.reference_hash) return false;
+   AZLocalConfiguration one=original,two=proposed;
+   one.confirmed=false; two.confirmed=false; two.build_hash=one.build_hash;
+   CAZBinaryIO left,right; uchar a[],b[]; string x,y;
+   return AZStateCodeAZLocalConfiguration(left,one) && AZStateCodeAZLocalConfiguration(right,two) &&
+      left.Bytes(a) && right.Bytes(b) && AZBinaryDigest(a,x) && AZBinaryDigest(b,y) && x==y;
+}
 #endif

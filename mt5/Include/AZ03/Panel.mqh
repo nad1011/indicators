@@ -95,6 +95,7 @@ public:
       m_staged=request; m_staged.confirmed=false; m_staged.confirmed_server=server; m_staged.expires_server=server+60;
       m_pending=true; m_candidate_published=false; m_candidate_digest=""; m_candidate_publish_failed=false;
       m_preview=request.action;
+      if(request.action=="Live" && StringLen(request.activation_preview)>0) m_preview=request.activation_preview;
       if(request.action=="configuration" || request.action=="clock_extension") m_preview+=" id="+request.configuration.id+" version="+request.configuration.version+" source="+request.configuration.source_id+
          " clock="+request.configuration.clock.id+"/"+request.configuration.clock.map_version+" reserve="+(request.configuration.be_policy.reserve_per_lot.present ? DoubleToString(request.configuration.be_policy.reserve_per_lot.value,4) : "MISSING");
       if(request.action=="clock_extension") m_preview+=" FORWARD APPEND ONLY; Observe/flat required; broker rows="+IntegerToString(ArraySize(request.configuration.clock.rows))+" until="+IntegerToString(request.configuration.clock.server_until);

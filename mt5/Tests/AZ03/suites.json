@@ -52,7 +52,7 @@
   "expected_failures": 0
  },
  "controller": {
-  "case_count": 406,
+  "case_count": 429,
   "expected_failures": 0
  },
  "management": {
@@ -60,11 +60,11 @@
   "expected_failures": 0
  },
  "services": {
-  "case_count": 372,
+    "case_count": 420,
   "expected_failures": 0
  },
  "migration": {
-  "case_count": 33,
+  "case_count": 46,
   "expected_failures": 0
  },
  "observe": {
@@ -80,11 +80,15 @@
   "expected_failures": 0
  },
  "clock_producer": {
-  "case_count": 85,
+  "case_count": 108,
   "expected_failures": 0
  },
  "clock_integration": {
-  "case_count": 97,
+    "case_count": 112,
+  "expected_failures": 0
+ },
+ "simple": {
+  "case_count": 291,
   "expected_failures": 0
  }
 }

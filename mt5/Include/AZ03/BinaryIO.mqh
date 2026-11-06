@@ -19,7 +19,7 @@ private:
       }
       else
       {
-         if(ArrayResize(m_bytes,m_at+n)!=m_at+n) { m_good=false; return false; }
+         if(ArrayResize(m_bytes,m_at+n,65536)!=m_at+n) { m_good=false; return false; }
          if(n>0) ArrayCopy(m_bytes,bytes,m_at,0,n);
       }
       m_at+=n; return true;

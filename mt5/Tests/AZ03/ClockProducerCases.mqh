@@ -151,6 +151,92 @@ bool AZCPCommitOne(CAZClockProofWriter &writer,const string kind,const string li
 }
 bool AZCPEncodeQuote(const AZClockQuoteProof &q,uchar &payload[],AZError &error)
 { AZClockQuoteProof copy=q; CAZBinaryIO io; if(!AZOperatingCodeAZClockQuoteProof(io,copy) || !io.Bytes(payload)) return AZFail(error,"operating_encode","quote proof encoding failed"); return true; }
+void AZInitialCandidateHandoffCases()
+{
+   AZError error; AZBinding b; AZCPBinding(b);
+   string home=AZCPHome("initial-handoff"); AZCPMakeDirs(home);
+   AZClockMap map; AZCPMap(map,1700010806);
+   AZClockLeasePolicy candidate; AZCPPolicy(candidate); candidate.confirmed=false;
+   AZClockMapDigest(map,candidate.historical_digest,error);
+   AZClockLineage before[]; AZCPLineages(before,candidate,map);
+   CAZFileProofStore store; CAZClockProofWriter writer;
+   bool setup=store.Configure(home,error) && writer.Configure(store,home,b,error) && writer.Begin(before,error);
+   CAZCPFakeSource source;
+   source.AddQuote(1700010799900,9950); source.AddQuote(1700010800100,10150);
+   source.AddQuote(1700010800900,10950); source.AddQuote(1700010802450,12500);
+   CAZCPFakeTransport cf,go;
+   cf.AddReply(200,"Date: Tue, 14 Nov 2023 22:13:20 GMT\r\n","trace",10000,10100,false);
+   go.AddReply(204,"Date: Tue, 14 Nov 2023 22:13:21 GMT\r\n","",11000,11100,false);
+   AZClockChallenge challenge; AZCPChallenge(challenge); CAZClockProducer producer; int stage=0;
+   setup=setup && producer.Configure(b,candidate,map,"candidate",challenge,writer,GetPointer(source),GetPointer(cf),GetPointer(go),error) &&
+      producer.PairStep(false,stage,error) && producer.PairStep(false,stage,error);
+   AZClockProofHead retained; setup=setup && producer.Head(retained);
+   AZClockLeasePolicy confirmed=candidate; confirmed.confirmed=true;
+   AZClockLineage active[]; AZCPLineages(active,confirmed,map);
+   CAZClockReplayCursor cursor; int status=setup ? cursor.ResetAndVerify(retained,store,active,error) : AZ_CLOCK_REPLAY_ERROR;
+   AZClockCoverage verified; bool verified_ok=status==AZ_CLOCK_REPLAY_READY && cursor.VerifiedCoverage(verified,error);
+   AZAssert(verified_ok && retained.last_sequence==7 && ArraySize(verified.rows)==0 && verified.policy_generation==0,
+      "handoff_candidate_pair_replays_as_evidence_without_active_lease");
+   AZClockLeasePolicy foreign=confirmed; foreign.build_hash="dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+   AZClockLineage other[]; AZCPLineages(other,foreign,map); CAZClockReplayCursor rejected;
+   int rejected_status=rejected.ResetAndVerify(retained,store,other,error);
+   AZAssert(rejected_status==AZ_CLOCK_REPLAY_ERROR && error.code=="operating_replay_lineage",
+      "handoff_candidate_cannot_alias_foreign_build");
+   CAZClockProofWriter fresh_writer; bool began=fresh_writer.Configure(store,home,b,error) && fresh_writer.Begin(active,error);
+   CAZCPFakeSource fresh_source;
+   fresh_source.AddQuote(1700010819900,29950); fresh_source.AddQuote(1700010820100,30150);
+   fresh_source.AddQuote(1700010820900,30950); fresh_source.AddQuote(1700010822450,32500);
+   fresh_source.AddQuote(1700010824000,33500); fresh_source.AddQuote(1700010825000,34500);
+   CAZCPFakeTransport fresh_cf,fresh_go;
+   fresh_cf.AddReply(200,"Date: Tue, 14 Nov 2023 22:13:40 GMT\r\n","fresh",30000,30100,false);
+   fresh_go.AddReply(204,"Date: Tue, 14 Nov 2023 22:13:41 GMT\r\n","",31000,31100,false);
+   CAZClockProducer fresh; challenge.nonce="fresh-after-confirm";
+   bool restored=began && fresh.Configure(b,confirmed,map,"operating",challenge,fresh_writer,GetPointer(fresh_source),GetPointer(fresh_cf),GetPointer(fresh_go),error) &&
+      fresh.RestoreViewFromCursor(cursor,retained,error);
+   AZClockLease lease; AZClockCoverage coverage; bool cov_ok=fresh.Coverage(coverage,error);
+   AZAssert(restored && !fresh.HasLease() && cov_ok && ArraySize(coverage.rows)==0 && fresh_writer.NextSequence()==8,
+      "handoff_verified_empty_view_preserves_head_and_restores_no_lease");
+   bool paired=restored && fresh.PairStep(false,stage,error) && fresh.PairStep(false,stage,error);
+   bool stepped=true; bool seeded=paired && fresh.PollFromSource(stepped,error);
+   bool seed_cov=seeded && !stepped && fresh.Coverage(coverage,error);
+   AZAssert(seed_cov && fresh.Lease(lease) && ArraySize(coverage.rows)==0 && lease.observed_server>map.server_until,
+      "handoff_fresh_pair_seeds_after_bootstrap_expiry_without_backfill");
+   bool advanced=seeded && fresh.PollFromSource(stepped,error) && stepped && fresh.Coverage(coverage,error);
+   AZClockProofHead final_head; bool final_ok=fresh.Head(final_head);
+   AZAssert(advanced && final_ok && ArraySize(coverage.rows)==1 && coverage.rows[0].server_from>=1700010824 && final_head.last_sequence>retained.last_sequence,
+      "handoff_only_fresh_advancing_quotes_create_operating_coverage");
+   CAZClockReplayCursor final_cursor;
+   int final_status=final_ok ? final_cursor.ResetAndVerify(final_head,store,active,error) : AZ_CLOCK_REPLAY_ERROR;
+   AZClockCoverage final_cov; bool final_cov_ok=final_status==AZ_CLOCK_REPLAY_READY && final_cursor.VerifiedCoverage(final_cov,error);
+   AZAssert(final_cov_ok && AZClockCoverageEqual(final_cov,coverage),
+      "handoff_candidate_and_operating_suffix_replay_together");
+   // A candidate prefix inserted AFTER an active lease cannot be accepted.
+   AZClockQuoteProof injected; injected.symbol="NAS100"; injected.server_msc=1700010826000; injected.observed_uptime_msc=35500; injected.bid=999; injected.ask=1000;
+   uchar payload[]; bool injected_ok=AZCPEncodeQuote(injected,payload,error) && AZCPCommitOne(fresh_writer,"quote",before[0].id,payload,error);
+   AZClockProofHead injected_head; injected_ok=injected_ok && fresh_writer.Head(injected_head);
+   CAZClockReplayCursor late_cursor;
+   int late_status=injected_ok ? late_cursor.ResetAndVerify(injected_head,store,active,error) : AZ_CLOCK_REPLAY_READY;
+   AZAssert(injected_ok && late_status==AZ_CLOCK_REPLAY_ERROR && error.code=="operating_replay_lineage",
+      "handoff_candidate_alias_closes_after_first_active_lease");
+   // A separate adversarial stream avoids a stale writer or pointer reset.
+   // Sender-side candidate mode is not the consumer's coverage gate.
+   string bad_home=AZCPHome("initial-handoff-coverage"); AZCPMakeDirs(bad_home);
+   CAZFileProofStore bad_store; CAZClockProofWriter bad_writer; CAZClockProducer bad_producer;
+   CAZCPFakeSource bad_source;
+   bad_source.AddQuote(1700010799900,9950); bad_source.AddQuote(1700010800100,10150);
+   bad_source.AddQuote(1700010800900,10950); bad_source.AddQuote(1700010802450,12500);
+   bad_source.AddQuote(1700010804000,13500); bad_source.AddQuote(1700010805000,14500);
+   bool candidate_step=bad_store.Configure(bad_home,error) && bad_writer.Configure(bad_store,bad_home,b,error) && bad_writer.Begin(before,error) &&
+      bad_producer.Configure(b,candidate,map,"candidate",challenge,bad_writer,GetPointer(bad_source),GetPointer(cf),GetPointer(go),error) &&
+      bad_producer.PairStep(false,stage,error) && bad_producer.PairStep(false,stage,error) &&
+      bad_producer.PollFromSource(stepped,error) && bad_producer.PollFromSource(stepped,error) && stepped;
+   AZClockProofHead bad_head; candidate_step=candidate_step && bad_producer.Head(bad_head);
+   CAZClockReplayCursor bad_cursor;
+   int bad_status=candidate_step ? bad_cursor.ResetAndVerify(bad_head,bad_store,active,error) : AZ_CLOCK_REPLAY_READY;
+   AZAssert(candidate_step && bad_status==AZ_CLOCK_REPLAY_ERROR && error.code=="operating_candidate_coverage",
+      "handoff_candidate_steps_are_refused_even_with_valid_hashes");
+}
+#include "ClockEmptySecondCases.mqh"
 string AZClockProducerCases()
 {
    AZError error; AZBinding binding; AZCPBinding(binding);
@@ -764,6 +850,8 @@ string AZClockProducerCases()
    // ROUND20 Item 7: final-summary boundary. If this print appears in
    // the journal but no native_summary.json follows, the stall is in
    // the harness summary write / tester shutdown, not in these cases.
+   AZInitialCandidateHandoffCases();
+   AZClockEmptySecondCases();
    Print("AZ03 item7 stage=producer_cases_complete elapsed_ms=",(long)GetTickCount64()-item7_t0);
    string result="\"clock_producer\":{\"passed\":"+IntegerToString(az_assertions-az_failures)+",\"failed\":"+IntegerToString(az_failures)+"}";
    return result;

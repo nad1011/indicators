@@ -199,15 +199,23 @@ def test_clock_evidence_requires_its_exact_compile_selector(tmp_path, suite, wro
 
 
 @pytest.mark.parametrize(
-    ("suite", "source"),
-    [("clock_provisioning", "ClockProvisioningCases.mqh"),
-     ("clock_producer", "ClockProducerCases.mqh"),
-     ("clock_integration", "ClockIntegrationCases.mqh")],
+    ("suite", "sources"),
+    [("clock_provisioning", ("ClockProvisioningCases.mqh",)),
+     ("clock_producer", ("ClockProducerCases.mqh", "ClockEmptySecondCases.mqh")),
+     ("clock_integration", ("ClockIntegrationCases.mqh", "ClockCatchupCases.mqh"))],
 )
-def test_clock_registry_includes_common_runtime_assertion(suite, source):
+def test_clock_registry_includes_common_runtime_assertion(suite, sources):
     from az03_native.fixtures import native_suites
 
-    body = (ROOT / "mt5/Tests/AZ03" / source).read_text()
+    bodies = [(ROOT / "mt5/Tests/AZ03" / source).read_text() for source in sources]
+    if len(sources) > 1:
+        assert f'#include "{sources[1]}"' in bodies[0]
+    if suite == "clock_producer":
+        assert "AZClockEmptySecondCases();" in bodies[0]
+        assert "AZClockEmptySecondRenewalCases();" in bodies[1]
+    if suite == "clock_integration":
+        assert "AZClockCatchupCases();" in bodies[0]
+    body = "\n".join(bodies)
     harness = (ROOT / "mt5/Experts/AZ03Harness.mq5").read_text()
     assert harness.count('"actual_native_version"') == 1
     assert native_suites(ROOT)[suite]["case_count"] == body.count("AZAssert(") + 1
@@ -466,3 +474,429 @@ def test_broker_session_suite_macro_is_exact(tmp_path, suite):
     else:
         header.write_text(header.read_text() + "#define AZ03_BROKER_SESSIONS_SUITE\n")
     assert not accepted()
+def test_simple_runner_accepts_guard_before_tools():
+    result = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-File",
+            str(RUNNER),
+            "-Suite",
+            "simple",
+            "-RunRoot",
+            str(ROOT / ".tmp/simple-runner-guard"),
+            "-Terminal",
+            str(ROOT / ".tmp/missing-terminal.exe"),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "Native MetaEditor and Terminal prerequisites are missing" in result.stderr
+
+
+def test_simple_compile_requires_actual_source_and_full_include_closure(tmp_path):
+    from az03_native.fixtures import native_sources, validate_simple_compile
+
+    evidence, workspace, _ = _native_evidence_fixture(tmp_path, "smoke")
+
+    def artifact(path):
+        return {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+    inputs = evidence["compiled_inputs"]
+    for name in native_sources(workspace):
+        if name.startswith("mt5/Include/AZ03/"):
+            inputs["simple-include/" + name.removeprefix("mt5/Include/AZ03/")] = artifact(
+                workspace / name
+            )
+    log = tmp_path / "simple-compile.log"
+    # Unit-test validator bytes only; never represent these as native compile evidence.
+    included = [name for name in inputs if name.startswith("simple-include/")]
+    log.write_text(
+        "information: compiling "
+        + inputs["mt5/Experts/AZ03Simple.mq5"]["path"]
+        + "\nResult: 0 errors, 0 warnings\n"
+        + "\n".join("information: including " + inputs[name]["path"] for name in included)
+    )
+    binary = tmp_path / "AZ03Simple.ex5"
+    binary.write_bytes(b"synthetic validator fixture, not native evidence")
+    evidence["artifacts"].update(simple_compile_log=artifact(log), simple_binary=artifact(binary))
+    assert validate_simple_compile(evidence, native_sources(workspace)) is True
+    original_log = log.read_text()
+    log.write_text(original_log.replace("information: compiling ", "information: unrelated "))
+    evidence["artifacts"]["simple_compile_log"] = artifact(log)
+    assert validate_simple_compile(evidence, native_sources(workspace)) is False
+    log.write_text(original_log)
+    evidence["artifacts"]["simple_compile_log"] = artifact(log)
+    source = "mt5/Experts/AZ03Simple.mq5"
+    inputs[source]["sha256"] = "0" * 64
+    assert validate_simple_compile(evidence, native_sources(workspace)) is False
+    inputs[source] = artifact(workspace / source)
+    log.write_text("Result: 0 errors, 0 warnings\n")
+    evidence["artifacts"]["simple_compile_log"] = artifact(log)
+    assert validate_simple_compile(evidence, native_sources(workspace)) is False
+
+
+def test_simple_installer_rejects_unscoped_stage_before_writing(tmp_path):
+    script = ROOT / "scripts/install_az03_simple.ps1"
+    result = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-File",
+            str(script),
+            "-StageOnly",
+            "-TerminalDataPath",
+            str(tmp_path / "terminal"),
+            "-SourceHome",
+            str(tmp_path / "legacy"),
+            "-BindingPath",
+            str(tmp_path / "private.json"),
+            "-ProvenancePath",
+            str(tmp_path / "proof.json"),
+            "-StagePath",
+            str(tmp_path / "stage"),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "StagePath must be inside workspace .tmp" in result.stderr
+    assert not (tmp_path / "stage").exists()
+
+
+def test_simple_installer_missing_proof_never_touches_destination(tmp_path):
+    script = ROOT / "scripts/install_az03_simple.ps1"
+    stage = ROOT / ".tmp" / ("simple-install-test-" + tmp_path.name)
+    result = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-File",
+            str(script),
+            "-StageOnly",
+            "-TerminalDataPath",
+            str(tmp_path / "terminal"),
+            "-SourceHome",
+            str(tmp_path / "legacy"),
+            "-BindingPath",
+            str(tmp_path / "private.json"),
+            "-ProvenancePath",
+            str(tmp_path / "proof.json"),
+            "-StagePath",
+            str(stage),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "Installer input is missing" in result.stderr
+    assert not stage.exists()
+
+
+def test_simple_interop_binds_python_pack_manifest_and_observed_assertions(tmp_path):
+    from az03_native.fixtures import validate_simple_interop
+
+    profile, state = tmp_path / "simple-profile.bin", tmp_path / "simple-state.bin"
+    profile.write_bytes(b"unit validator profile bytes")
+    state.write_bytes(b"unit validator state bytes")
+
+    def artifact(path):
+        return {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "version": "az03-simple-interop-v1",
+                "schema": 1,
+                "binding": {
+                    "server": "AZ03-Simple-Fixture",
+                    "login": "10001",
+                    "symbol": "NAS100",
+                    "magic": "93401",
+                },
+                "files": {
+                    p.name: {"sha256": artifact(p)["sha256"], "size": p.stat().st_size}
+                    for p in (profile, state)
+                },
+            }
+        )
+    )
+    pack = {p.name: artifact(p) for p in (profile, state, manifest)}
+    header = '#define AZ03_SIMPLE_PACK_HASH "' + artifact(manifest)["sha256"] + '"\n'
+    # Observed build6230 count: 268 existing plus 22 session recovery checks.
+    cases = {"simple": {"assertions": 290, "passed": True}}
+    assert validate_simple_interop(pack, header, cases) is True
+    assert (
+        validate_simple_interop(pack, header, {"simple": {"assertions": 289, "passed": True}})
+        is False
+    )
+    assert (
+        validate_simple_interop(pack, header, {"simple": {"assertions": 268, "passed": True}})
+        is False
+    )
+    assert (
+        validate_simple_interop(pack, header, {"simple": {"assertions": 290, "passed": False}})
+        is False
+    )
+    assert (
+        validate_simple_interop(pack, header.replace(artifact(manifest)["sha256"], "0" * 64), cases)
+        is False
+    )
+    state.write_bytes(b"changed")
+    assert validate_simple_interop(pack, header, cases) is False
+
+
+def test_simple_file_transaction_rolls_back_all_replacements_on_failure(tmp_path):
+    script = ROOT / "scripts/install_az03_simple.ps1"
+    original = tmp_path / "a-existing.bin"
+    original.write_bytes(b"newer lifecycle to retain")
+    replacement = tmp_path / "replacement.bin"
+    replacement.write_bytes(b"validated replacement")
+    # Load only the transaction function through the PowerShell AST. No installer,
+    # terminal, exporter, account/profile directory or runtime is invoked.
+    probe = tmp_path / "probe.ps1"
+    probe.write_text("""param($Installer,$Scratch)
+$ErrorActionPreference='Stop'
+$tokens=$null;$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($Installer,[ref]$tokens,[ref]$errors)
+$fn=$ast.Find({param($n)
+ $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+ $n.Name -eq 'Invoke-SimpleFileTransaction'
+},$true)
+if($null -eq $fn) { throw 'Transaction function missing' }
+Invoke-Expression $fn.Extent.Text
+$targets=@{}
+$targets[(Join-Path $Scratch 'a-existing.bin')]=(Join-Path $Scratch 'replacement.bin')
+$targets[(Join-Path $Scratch 'b-new.bin')]=(Join-Path $Scratch 'replacement.bin')
+$targets[(Join-Path $Scratch 'z-fail.bin')]=(Join-Path $Scratch 'missing.bin')
+try {
+ Invoke-SimpleFileTransaction $targets (Join-Path $Scratch 'rollback')
+ throw 'unexpected success'
+}
+catch {
+ if($_.Exception.Message -eq 'unexpected success') { throw }
+ Write-Output 'rollback exercised'
+}
+""")
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-File", str(probe), str(script), str(tmp_path)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "rollback exercised" in result.stdout
+    assert original.read_bytes() == b"newer lifecycle to retain"
+    assert not (tmp_path / "b-new.bin").exists()
+    assert not (tmp_path / "z-fail.bin").exists()
+
+
+@pytest.mark.parametrize("prior", ["missing", "complete", "partial"])
+def test_simple_staging_matches_exporter_existing_directory_contract(tmp_path, prior):
+    legacy = tmp_path / "prior-simple"
+    if prior != "missing":
+        legacy.mkdir()
+        (legacy / "profile.bin").write_bytes(b"profile")
+        if prior == "complete":
+            (legacy / "state.bin").write_bytes(b"newer state")
+    stage = tmp_path / "stage-simple"
+    probe = tmp_path / "stage-probe.ps1"
+    probe.write_text("""param($Installer,$Prior,$Stage)
+$ErrorActionPreference='Stop'
+$tokens=$null;$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($Installer,[ref]$tokens,[ref]$errors)
+$fn=$ast.Find({param($n)
+ $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+ $n.Name -eq 'Stage-SimplePrior'
+},$true)
+if($null -eq $fn) { throw 'Staging function missing' }
+Invoke-Expression $fn.Extent.Text
+Stage-SimplePrior $Prior $Stage
+""")
+    result = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-File",
+            str(probe),
+            str(ROOT / "scripts/install_az03_simple.ps1"),
+            str(legacy),
+            str(stage),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if prior == "partial":
+        assert (
+            result.returncode != 0
+            and "Existing Simple profile/state pair is incomplete" in result.stderr
+        )
+        assert not stage.exists()
+    elif prior == "complete":
+        assert result.returncode == 0, result.stderr
+        assert (stage / "profile.bin").read_bytes() == b"profile"
+        assert (stage / "state.bin").read_bytes() == b"newer state"
+    else:
+        assert result.returncode == 0, result.stderr
+        assert not stage.exists()  # Exporter creates this directory atomically.
+
+
+@pytest.mark.parametrize("repeat", [False, True])
+def test_installer_stage_calls_real_exporter_and_preserves_newer_lifecycle(tmp_path, repeat):
+    import importlib.util
+    import sys
+
+    from az03_native import simple_profile as sp
+
+    spec = importlib.util.spec_from_file_location(
+        "simple_transfer_fixtures", ROOT / "tests/test_az03_simple_profile.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    home, _ = module.source.__wrapped__(tmp_path)
+    prior, staged = home / "simple", tmp_path / "install-stage/simple"
+    expected = None
+    if repeat:
+        sp.export_simple_profile(home, prior, module.BINDING, now_utc=module.NOW)
+        state = sp.decode_state((prior / "state.bin").read_bytes(), module.BINDING)
+        state["generation"] = 19
+        expected = sp.encode_state(state)
+        (prior / "state.bin").write_bytes(expected)
+    originals = {p.relative_to(home): p.read_bytes() for p in home.rglob("*") if p.is_file()}
+    binding = tmp_path / "binding.json"
+    binding.write_text(json.dumps(module.BINDING))
+    probe = tmp_path / "export-probe.ps1"
+    probe.write_text("""param($Installer,$Prior,$Stage,$Legacy,$Private,$Python,$Now)
+$ErrorActionPreference='Stop'
+$tokens=$null;$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($Installer,[ref]$tokens,[ref]$errors)
+foreach($name in @('Stage-SimplePrior','Stage-SimpleExport')) {
+ $fn=$ast.Find({param($n)
+  $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name
+ },$true)
+ if($null -eq $fn) { throw 'Export staging function missing' }
+ Invoke-Expression $fn.Extent.Text
+}
+Stage-SimpleExport $Prior $Stage $Legacy $Private $Python ([long]$Now)
+""")
+    env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+    result = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-File",
+            str(probe),
+            str(ROOT / "scripts/install_az03_simple.ps1"),
+            str(prior),
+            str(staged),
+            str(home),
+            str(binding),
+            sys.executable,
+            str(module.NOW),
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    state_bytes = (staged / "state.bin").read_bytes()
+    assert sp.decode_state(state_bytes, module.BINDING)["profile_id"] == "fixture-profile"
+    if repeat:
+        assert state_bytes == expected
+    assert {
+        p.relative_to(home): p.read_bytes() for p in home.rglob("*") if p.is_file()
+    } == originals
+def test_installer_refuses_bound_archive_outside_actual_common_home(tmp_path):
+    from az03_native.migration import binding_directory_hash
+
+    binding = {
+        "server": "AZ03-Simple-Fixture",
+        "login": "10001",
+        "symbol": "NAS100",
+        "magic": "93401",
+    }
+    archive = tmp_path / "archive" / binding_directory_hash(binding)
+    archive.mkdir(parents=True)
+    (archive / "owner.bin").write_bytes(b"retained archive marker")
+    private = tmp_path / "binding.json"
+    private.write_text(json.dumps(binding))
+    proof = tmp_path / "proof.json"
+    proof.write_text("{}")
+    terminal = tmp_path / "terminal"
+    (terminal / "MQL5").mkdir(parents=True)
+    stage = ROOT / ".tmp" / ("refuse-archive-" + tmp_path.name)
+    result = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-File",
+            str(ROOT / "scripts/install_az03_simple.ps1"),
+            "-TerminalDataPath",
+            str(terminal),
+            "-SourceHome",
+            str(archive),
+            "-BindingPath",
+            str(private),
+            "-ProvenancePath",
+            str(proof),
+            "-StagePath",
+            str(stage),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "SourceHome must match the canonical MT5 Common Files binding home" in result.stderr
+    assert not stage.exists()
+    assert not (archive / "simple").exists()
+    assert list((terminal / "MQL5").iterdir()) == []
+    assert (archive / "owner.bin").read_bytes() == b"retained archive marker"
+
+
+@pytest.mark.parametrize("server", ["AZ03-Simple-Fixture", "AZ03-Fixture-Vi\u1ec7t"])
+def test_installer_runtime_home_uses_actual_user_and_existing_binding_hash(tmp_path, server):
+    import sys
+
+    from az03_native.migration import binding_directory_hash
+
+    binding = {"server": server, "login": "10001", "symbol": "NAS100", "magic": "93401"}
+    private = tmp_path / "binding.json"
+    private.write_text(json.dumps(binding), encoding="utf-8")
+    expected = (
+        Path(os.environ["APPDATA"])
+        / "MetaQuotes/Terminal/Common/Files/AZ03-Native"
+        / binding_directory_hash(binding)
+    )
+    probe = tmp_path / "runtime-home-probe.ps1"
+    probe.write_text("""param($Installer,$Legacy,$Private,$Python)
+$ErrorActionPreference='Stop'
+$tokens=$null;$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($Installer,[ref]$tokens,[ref]$errors)
+$fn=$ast.Find({param($n)
+ $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+ $n.Name -eq 'Assert-SimpleRuntimeHome'
+},$true)
+if($null -eq $fn) { throw 'Runtime home guard missing' }
+Invoke-Expression $fn.Extent.Text
+Assert-SimpleRuntimeHome $Legacy $Private $Python
+""")
+    args = [
+        "powershell",
+        "-NoProfile",
+        "-File",
+        str(probe),
+        str(ROOT / "scripts/install_az03_simple.ps1"),
+        str(expected),
+        str(private),
+        sys.executable,
+    ]
+    env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+    accepted = subprocess.run(args, capture_output=True, text=True, env=env)
+    assert accepted.returncode == 0, accepted.stderr
+    binding["magic"] = "93402"
+    private.write_text(json.dumps(binding), encoding="utf-8")
+    refused = subprocess.run(args, capture_output=True, text=True, env=env)
+    assert refused.returncode != 0
+    assert "SourceHome must match the canonical MT5 Common Files binding home" in refused.stderr
+    assert not expected.exists()  # This fixed nonprivate test binding has no runtime deployment.

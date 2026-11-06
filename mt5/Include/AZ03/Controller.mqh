@@ -40,6 +40,7 @@ private:
    AZProductionActivationSlot m_production_activation; AZStagedActivation m_staged_activation;
    AZActivationTrust m_production_trust; bool m_production_trust_present;
    bool m_production_latched; string m_production_latch_reason,m_production_reason;
+   CAZOperatorLiveApproval m_operator_approval;
    // ROUND16 Section B: persistent bounded operating replay. The
    // cursor and the pending attempt survive across Timer calls; each
    // Timer call advances it by at most one batch (<=256 records,
@@ -51,7 +52,7 @@ private:
    // full re-replay; it is Reset only on ERROR (a failed fold may
    // have partially applied one batch and is never resumed).
    CAZClockReplayCursor m_replay_cursor; int m_replay_phase;
-   AZServiceSnapshot m_replay_staged; AZClockProcessMarker m_replay_marker;
+   AZServiceSnapshot m_replay_staged,m_replay_latest; AZClockProcessMarker m_replay_marker;
    AZClockCoverage m_replay_verified; AZOperatingClockCheckpoint m_replay_adopted;
    bool m_replay_needs_commit; string m_replay_reason;
    AZEvent m_status_events[]; string m_root,m_build,m_reference; long m_last_drive,m_last_service;
@@ -174,6 +175,12 @@ private:
       feed.Checkpoint(candidate);
       return strategy.Save(candidate,error) && feed.Restore(candidate,error) && strategy.Restore(candidate,error);
    }
+   bool ConfigurationBuildPending()
+   {
+      AZLocalConfiguration c=m_state.value.controls.configuration;
+      return c.confirmed && AZBindingSame(c.binding,m_state.value.envelope.binding) &&
+         c.reference_hash==m_reference && AZOperatingIsHex64(c.build_hash) && c.build_hash!=m_build;
+   }
    bool ConfigureRuntime(AZError &error)
    {
       AZLocalConfiguration c=m_state.value.controls.configuration;
@@ -224,8 +231,8 @@ private:
       return AZServiceClock(m_service,c,m_account.server_epoch,error);
    }
    // ROUND29 Item 2 (C8): steps (1)-(4) in order — provider
-   // Configure(envelope binding), marker via
-   // AZReadClockProcessMarker, SetMarker, runtime
+   // Configure(envelope binding), file-backed marker from the owner
+   // directory (reread for each runtime check), runtime
    // ConfigureObservationSource. A harness-only SetBoundQuote quote
    // can never satisfy this check: only the bound native provider
    // makes ObservationSourceBound() true.
@@ -237,8 +244,7 @@ private:
       if(MQLInfoInteger(MQL_TESTER)!=0)
          return AZFail(error,"operating_source_tester","native account observation is production-only");
       if(!m_clock_observation_source.Configure(m_state.value.envelope.binding,error)) return false;
-      AZClockProcessMarker marker; if(!AZReadClockProcessMarker(m_owner.Directory(),marker,error)) return false;
-      m_clock_observation_source.SetMarker(marker);
+      if(!m_clock_observation_source.BindMarkerDirectory(m_owner.Directory(),error)) return false;
       return m_clock_runtime.ConfigureObservationSource(GetPointer(m_clock_observation_source),error);
    }
    // ROUND29 Item 2 (T4): the once-per-Drive trust re-read, called
@@ -299,6 +305,24 @@ private:
       // ConfigureRuntime are NEVER called from here: only pure
       // observable state is checked (design 3.5, R-8c).
       AZProductionLiveInputs live_in;
+      // Explicit operator-approved authority is separate from release evidence.
+      // It is created only by the chart Request Live / Confirm route below.
+      if(m_operator_approval.Active())
+      {
+         AZError migration;
+         if(!AZMigrationLiveReady(m_state.value,m_reference,migration))
+         { m_operator_approval.Revoke(); m_production_reason=migration.code; return false; }
+         if(!m_operator_approval.Permitted(m_state.value.envelope.binding,c,m_build,m_reference,m_owner.Generation(),m_account.server_epoch))
+         { m_operator_approval.Revoke(); m_production_reason="operator_approval_expired_or_changed"; return false; }
+         if(!m_owner.Held() || m_production_latched)
+         { m_production_reason=m_production_latched ? m_production_latch_reason : "owner_not_held"; return false; }
+         live_in.requested_live=m_state.value.controls.requested_mode=="Live"; live_in.config_confirmed=c.confirmed;
+         live_in.poisoned=m_poisoned; live_in.runtime_ready=m_runtime_ready; live_in.waiting_account=m_waiting_account;
+         live_in.account_connected=m_account.connected; live_in.clock_ok=ClockAuthorized(clock); live_in.clock_code=clock.code;
+         live_in.currency_ok=m_account.currency=="USD"; live_in.margin_ok=m_account.hedge;
+         string reason; bool live=AZLiveOperationalEvaluate(live_in,reason);
+         m_production_reason=live ? "operator-approved; release uncertified; clears on restart" : reason; return live;
+      }
       live_in.slot_installed=m_production_activation.installed;
       live_in.verified=m_production_activation.capability.verified;
       live_in.id=m_production_activation.capability.id; live_in.evidence_id=m_production_activation.capability.evidence_id;
@@ -506,7 +530,13 @@ private:
       if(m_waiting_account || m_state.value.controller.startup_server==0)
       { AZState next=m_state.value; next.controller.startup_server=a.server_epoch; if(!Commit(next,error)) return false; m_waiting_account=false; }
       if(!m_state.value.controls.configuration.confirmed) { Status("configuration","entry_and_management","waiting","configuration_missing","review and confirm local evidence in MT5"); return FlushStatus(error); }
-      if(!m_runtime_ready && !ConfigureRuntime(error)) return false;
+      if(!m_runtime_ready && !ConfigureRuntime(error))
+      {
+         if(!ConfigurationBuildPending()) return false;
+         m_health.ready=false; m_health.effective_mode="Observe";
+         Status("configuration","entry_and_management","waiting","configuration_build_review_required","review and confirm identity-only configuration for this new build; Live remains disabled");
+         return FlushStatus(error);
+      }
       // ROUND29 Item 2 (C8/T4): re-attempt the observation-source
       // binding on each Drive while unbound and no production slot
       // is installed, then re-read the trust file once, before the
@@ -530,7 +560,7 @@ private:
       // or last specific production refusal code, else the
       // pre-activation default. Tester mode keeps the old behaviour.
       bool release_live=EffectiveLive(); string release_reason;
-      if(release_live) release_reason=MQLInfoInteger(MQL_TESTER)!=0 ? m_activation.id : m_production_activation.capability.id;
+      if(release_live) release_reason=MQLInfoInteger(MQL_TESTER)!=0 ? m_activation.id : (m_operator_approval.Active() ? "operator-approved; release uncertified" : m_production_activation.capability.id);
       else if(m_staged_activation.present) release_reason="activation_not_confirmed";
       else if(MQLInfoInteger(MQL_TESTER)==0 && StringLen(m_production_reason)>0) release_reason=m_production_reason;
       else release_reason="observe_release_pending";
@@ -608,7 +638,18 @@ public:
          (!AZMigrationWriteCheckpoint(m_owner.Directory(),next.migration,error) ||
           !AZWriteMigrationReceipt(m_owner.Directory(),next,m_build,m_journal.Digest(),error)))
       { m_health.reason=error.code; m_poisoned=true; return false; }
-      if(next.controls.configuration.confirmed && !m_waiting_account && !ConfigureRuntime(error)) { m_health.reason=error.code; m_poisoned=true; return false; }
+      if(next.controls.configuration.confirmed && !m_waiting_account && !ConfigureRuntime(error))
+      {
+         // A different reference/account still fails startup. An older build
+         // may expose the panel for manual adoption, never a configured runtime.
+         if(error.code=="configuration_build_or_binding" && ConfigurationBuildPending())
+         {
+            m_health.ready=false; m_health.effective_mode="Observe"; m_health.reason="configuration_build_review_required";
+            Status("configuration","entry_and_management","waiting",m_health.reason,"review and confirm identity-only configuration for this new build; Live remains disabled");
+            error.code=""; error.message=""; return true;
+         }
+         m_health.reason=error.code; m_poisoned=true; return false;
+      }
       m_health.effective_mode="Observe"; m_health.reason="observe_release_pending"; error.code=""; error.message=""; return true;
    }
    bool InstallActivationEvidence(const AZActivationCapability &capability,AZError &error)
@@ -711,7 +752,7 @@ public:
       // ROUND29 Item 2: activation_commit is set only by the
       // activation branch below, after install; the C6 consume
       // rename runs only after the tail journal commit succeeds.
-      bool activation_commit=false; string activation_commit_id="";
+      bool activation_commit=false,operator_commit=false; string activation_commit_id="";
       // Task 14: migration flags. The generic tail below commits `next`;
       // only after that commit succeeds are checkpoint/receipt files
       // written, so a failed commit never publishes migration proof.
@@ -729,7 +770,23 @@ public:
          next.migration.commit_generation=m_owner.Generation();
          migration_commit=true;
       }
-      else if(request.action=="Live" || request.action=="Observe") next.controls.requested_mode=request.action;
+      else if(request.action=="Live" || request.action=="Observe")
+      {
+         if(request.action=="Observe") m_operator_approval.Revoke();
+         if(request.action=="Live" && MQLInfoInteger(MQL_TESTER)==0 && m_operator_approval.Pending())
+         {
+            if(!AZMigrationLiveReady(next,m_reference,error)) { m_operator_approval.Cancel(); return false; }
+            AZError clock;
+            if(!m_runtime_ready || m_waiting_account || !m_account.connected || m_account.currency!="USD" || !m_account.hedge ||
+               !m_clock_runtime.ObservationSourceBound() || m_production_latched || !ClockAuthorized(clock))
+            { m_operator_approval.Cancel(); return AZFail(error,"operator_live_not_ready",StringLen(clock.code)>0 ? clock.code : "current bound clock/account/runtime required"); }
+            if(!m_operator_approval.Confirm(m_state.value.envelope.binding,next.controls.configuration,m_build,m_reference,m_owner.Generation(),(long)GetTickCount64(),m_account.server_epoch,error)) return false;
+            operator_commit=true;
+            AZEvent approval_event; Event(approval_event,"operator_live_approved","operator-live-"+IntegerToString(next.journal.sequence+1),"operator-approved; release uncertified; no reviewer certificate; USD1000 price risk; clears on restart; maximum7days");
+            if(!AZQueueEvent(next,approval_event,error)) { m_operator_approval.Revoke(); return false; }
+         }
+         next.controls.requested_mode=request.action;
+      }
       else if(request.action=="Pause" || request.action=="Resume") next.controls.pause_entries=request.action=="Pause";
       else if(request.action=="clock_lease_policy")
       {
@@ -859,9 +916,18 @@ public:
          if(request.action=="clock_extension" && m_operating_present)
             return AZFail(error,"clock_recovery_required","operating history requires explicit clock_recovery, not clock_extension");
          AZLocalConfiguration c=request.configuration; datetime mapped=0; string digest;
+         bool build_adoption=request.action=="configuration" && ConfigurationBuildPending();
+         if(build_adoption)
+         {
+            if(!AZConfigurationBuildOnly(next.controls.configuration,c))
+               return AZFail(error,"configuration_build_review_only","new-build adoption may change only build identity; all other configuration bytes must remain exact");
+            if(next.controls.requested_mode!="Observe" || !AZSnapshotValid(m_account,error) ||
+               ArraySize(m_account.positions)>0 || ArraySize(m_account.orders)>0 || ArraySize(next.positions)>0)
+               return AZFail(error,"configuration_build_observe_flat","new-build adoption requires Observe, flat account and resolved execution");
+         }
          if(!AZBindingSame(c.binding,request.binding) || StringLen(c.id)==0 || StringLen(c.version)==0 || StringLen(c.source_id)==0 ||
             c.build_hash!=m_build || c.reference_hash!=m_reference || !AZBindingSame(c.clock.envelope.binding,request.binding) ||
-            !AZMapTime(m_account.server_epoch,c.clock,mapped,error) || ArraySize(c.economics)==0 ||
+            (!build_adoption && !AZMapTime(m_account.server_epoch,c.clock,mapped,error)) || ArraySize(c.economics)==0 ||
             !AZBindingSame(c.anchor.envelope.binding,request.binding) || !c.anchor.complete || !c.anchor.synchronized || !c.anchor.flat_at_start ||
             !AZHistoryDigest(c.anchor,digest) || digest!=c.anchor.ledger_digest || StringLen(c.anchor.coverage_id)==0)
             return AZFail(error,"configuration_evidence","bound versioned build/clock/economics/complete ledger evidence required");
@@ -892,7 +958,9 @@ public:
             next.controller.service_config_id=c.id; next.controller.service_config_version=c.version;
          }
          c.confirmed=true; next.controls.configuration=c;
-         if(!PreflightConfiguration(next,error,extending)) return false;
+         // Exact identity adoption preserves original expired clock/cost bytes;
+         // runtime trading still independently requires fresh operating evidence.
+         if(!PreflightConfiguration(next,error,extending || build_adoption)) return false;
       }
       else if(request.action=="baseline")
       {
@@ -988,6 +1056,7 @@ public:
       }
       else if(request.action=="activation_revoke")
       {
+         m_operator_approval.Revoke();
          // ROUND29 Item 2 (E5/C7): stageable and confirmable WITHOUT
          // any staged capability pending. Clears the C4 slot
          // immediately (same Drive), drops any staged capability
@@ -1003,7 +1072,8 @@ public:
       }
       else return AZFail(error,"control_action","unsupported local action");
       AZEvent event; Event(event,"blocked","control-"+request.action+"-"+IntegerToString(next.journal.sequence+1),"native confirmed "+request.action+"; release permission remains independent");
-      if(!AZQueueEvent(next,event,error) || !Commit(next,error)) return false;
+      if(!AZQueueEvent(next,event,error) || !Commit(next,error))
+      { if(operator_commit) m_operator_approval.Revoke(); return false; }
       if(operating_commit) { m_operating=operating_staged; m_operating_present=true;
          m_observe.SetOperatingLineages(m_operating.lineages,error); m_broker_driver.SetOperatingLineages(m_operating.lineages,error);
          m_observe.SetOperatingCheckpoint(m_operating); m_broker_driver.SetOperatingCheckpoint(m_operating); }
@@ -1038,6 +1108,8 @@ public:
    }
    bool Stage(const AZControlRequest &request,AZError &error)
    {
+      // Dependency injection / file proposals never create chart approval.
+      m_operator_approval.Cancel();
       // ROUND29 Item 2 (C7): activation staging is ONLY via
       // ReviewProductionActivation (Panel ReviewActivation route):
       // a direct Stage would create a Panel half without a
@@ -1196,22 +1268,25 @@ public:
    int TimerOperatingReplay(const AZServiceSnapshot &staged,AZError &error)
    {
       m_replay_needs_commit=false;
-      if(m_replay_phase!=0 && (staged.sequence!=m_replay_staged.sequence || staged.proof_head.last_digest!=m_replay_staged.proof_head.last_digest || staged.proof_head.last_sequence!=m_replay_staged.proof_head.last_sequence))
-         m_replay_phase=0;
+      AZError op_error; AZClockProcessMarker marker;
+      if(!m_operating_present) { m_replay_reason="operating_checkpoint_absent"; return -1; }
+      if(!AZReadClockProcessMarker(m_owner.Directory(),marker,op_error)) { m_replay_reason=op_error.code; return -1; }
+      if(m_replay_phase!=0 && (!AZBindingSame(marker.binding,m_replay_marker.binding) || marker.service_instance!=m_replay_marker.service_instance || marker.started_uptime_msc!=m_replay_marker.started_uptime_msc))
+      { m_replay_reason="operating_runtime_marker"; m_replay_phase=0; m_replay_cursor.Reset(); return -1; }
+      // Refresh the runtime from the latest scoped frame on every slice.
+      // Proof work below is pinned independently and grants no authority.
+      if(!m_clock_runtime.Accept(staged,marker,op_error)) { m_replay_reason=op_error.code; return -1; }
+      if(!m_account.quote_ready) { m_replay_reason="operating_service_runtime"; return -1; }
+      long pre_utc=0;
+      if(!m_clock_runtime.Now(staged.lease,m_account.quote,pre_utc,op_error)) { m_replay_reason=op_error.code; return -1; }
       if(m_replay_phase==0)
       {
-         AZError op_error;
-         if(!m_operating_present) { m_replay_reason="operating_checkpoint_absent"; return -1; }
-         AZClockProcessMarker marker;
-         if(!AZReadClockProcessMarker(m_owner.Directory(),marker,op_error)) { m_replay_reason=op_error.code; return -1; }
-         if(!m_clock_runtime.Accept(staged,marker,op_error)) { m_replay_reason=op_error.code; return -1; }
-         if(!m_account.quote_ready) { m_replay_reason="operating_service_runtime"; return -1; }
-         long pre_utc=0;
-         if(!m_clock_runtime.Now(staged.lease,m_account.quote,pre_utc,op_error)) { m_replay_reason=op_error.code; return -1; }
          m_replay_staged=staged; m_replay_marker=marker;
-         m_replay_phase=(m_operating.proof_head.last_sequence==0) ? 2 : 1;
+         AZClockProofHead accepted_head;
+         bool accepted_known=m_replay_cursor.AcceptedHead(accepted_head) && accepted_head.last_sequence==m_operating.proof_head.last_sequence && accepted_head.manifest_digest==m_operating.proof_head.manifest_digest;
+         m_replay_phase=(m_operating.proof_head.last_sequence==0 || accepted_known) ? 2 : 1;
       }
-      CAZFileProofStore proof_store; AZError op_error;
+      CAZFileProofStore proof_store;
       if(!proof_store.Configure(m_owner.Directory(),op_error)) { m_replay_reason=op_error.code; m_replay_phase=0; m_replay_cursor.Reset(); return -1; }
       AZClockProofHead step_head; if(m_replay_phase==1) step_head=m_operating.proof_head; else step_head=m_replay_staged.proof_head;
       // ROUND20 Item 2 FIX (I1 diagnostic, bounded and nonsecret):
@@ -1242,7 +1317,7 @@ public:
             m_replay_reason=StringLen(op_error.code)>0 ? op_error.code : "operating_accepted_state_mismatch";
             m_replay_phase=0; m_replay_cursor.Reset(); return -1;
          }
-         m_replay_phase=2; return 0;
+         m_replay_staged=staged; m_replay_phase=2; return 0;
       }
       AZClockCoverage verified; bool verified_ok=m_replay_cursor.VerifiedCoverage(verified,op_error);
       bool coverage_match=verified_ok && AZClockCoverageEqual(verified,m_replay_staged.coverage);
@@ -1256,6 +1331,17 @@ public:
       {
          m_replay_reason=StringLen(op_error.code)>0 ? op_error.code : "operating_coverage_advance_unproven";
          m_replay_phase=0; m_replay_cursor.Reset(); return -1;
+      }
+      // Keep the verified prefix as evidence if publication advanced during
+      // replay. Catch up to the latest exact frame before any journal stage.
+      string target_digest="",latest_digest="";
+      if(!AZServiceDigestV2(m_replay_staged,target_digest) || !AZServiceDigestV2(staged,latest_digest))
+      { m_replay_reason="service_publish_encode"; m_replay_phase=0; m_replay_cursor.Reset(); return -1; }
+      if(target_digest!=latest_digest)
+      {
+         if(staged.sequence<=m_replay_staged.sequence)
+         { m_replay_reason="service_binding_sequence_or_time"; m_replay_phase=0; m_replay_cursor.Reset(); return -1; }
+         m_replay_staged=staged; return 0;
       }
       m_replay_verified=verified;
       AZOperatingClockCheckpoint adopted=m_operating;
@@ -1305,10 +1391,8 @@ public:
       // ROUND16 Section B: the service refresh runs on its 1000 ms
       // throttle, but a pending bounded replay ALSO steps on every
       // Timer call (without refreshing m_last_service, so the refresh
-      // cadence is unchanged). A pending step uses the retained
-      // staged frame; scope checks ran when the attempt started and
-      // freshness is rechecked at commit, so no fresh load is needed
-      // to advance one batch.
+      // cadence is unchanged). Pending proof work retains its target while
+      // each slice validates the newest scoped frame and current quote.
       bool service_due=(now-m_last_service>=1000);
       if(service_due || m_replay_phase!=0)
       {
@@ -1319,7 +1403,7 @@ public:
             if(m_services.LoadOperating(staged,service)) { have_staged=true; fresh=true; }
             else Status("service","calendar","waiting",service.code,"start independent native service; Tick never loads it");
          }
-         else { staged=m_replay_staged; have_staged=true; }
+         else { staged=m_replay_latest; have_staged=true; }
          if(have_staged)
          {
             AZControllerCheckpoint accepted=m_state.value.controller; AZLocalConfiguration config=m_state.value.controls.configuration;
@@ -1361,6 +1445,7 @@ public:
                // reports waiting, not blocked.
                if(AZServiceHasOperating(staged))
                {
+                  m_replay_latest=staged;
                   AZError replay_error;
                   int replay_result=TimerOperatingReplay(staged,replay_error);
                   if(replay_result<0) { AZServiceSnapshot empty; m_service=empty; Status("service","calendar","blocked",m_replay_reason,"repair bound committed service evidence"); }
@@ -1482,9 +1567,10 @@ public:
       AZControlRequest pending_activation; AZError preview_error;
       bool staged=!tester && m_staged_activation.present && m_panel.StagedRequest(pending_activation,preview_error) &&
          pending_activation.action=="activation" && pending_activation.activation_id==m_staged_activation.slot.capability.id;
-      bool installed=tester ? m_activation.verified : m_production_activation.installed;
-      long expires=installed ? (tester ? m_activation.expires_server : m_production_activation.capability.expires_server) : 0;
-      string activation_reason=staged ? "activation_not_confirmed" : (!tester && StringLen(m_production_reason)>0 ? m_production_reason : "");
+      staged=staged || (!tester && m_operator_approval.Pending() && m_panel.StagedRequest(pending_activation,preview_error) && pending_activation.action=="Live");
+      bool installed=tester ? m_activation.verified : (m_production_activation.installed || m_operator_approval.Active());
+      long expires=installed ? (tester ? m_activation.expires_server : (m_operator_approval.Active() ? m_operator_approval.ExpiresServer() : m_production_activation.capability.expires_server)) : 0;
+      string activation_reason=staged ? "activation_not_confirmed" : (!tester && m_operator_approval.Active() ? "operator-approved; release uncertified; clears on restart" : (!tester && StringLen(m_production_reason)>0 ? m_production_reason : ""));
       if(!installed && !staged && StringLen(activation_reason)==0) activation_reason="observe_release_pending";
       m_telemetry.SetActivationEvidence(installed,!tester && m_production_latched,staged,expires,activation_reason);
       if(!FlushStatus(error) || !m_telemetry.Publish(m_state.value,m_health,error)) return false;
@@ -1494,8 +1580,18 @@ public:
    bool ChartEvent(const int id,const string object,AZError &error)
    {
       AZControlRequest request; bool confirmed=false;
-      if(!m_panel.ChartEvent(id,object,m_account.server_epoch,request,confirmed,error)) return false;
+      if(id==CHARTEVENT_OBJECT_CLICK && object!="AZ03.Confirm") m_operator_approval.Cancel();
+      if(!m_panel.ChartEvent(id,object,m_account.server_epoch,request,confirmed,error)) { m_operator_approval.Cancel(); return false; }
       if(confirmed) return Apply(request,error);
+      if(id==CHARTEVENT_OBJECT_CLICK && object=="AZ03.Live" && MQLInfoInteger(MQL_TESTER)==0)
+      {
+         if(!m_operator_approval.Stage(m_state.value.envelope.binding,m_state.value.controls.configuration,m_build,m_reference,m_owner.Generation(),(long)GetTickCount64(),error)) { m_panel.Cancel(); return false; }
+         AZControlRequest staged;
+         if(!m_panel.StagedRequest(staged,error)) { m_operator_approval.Cancel(); return false; }
+         staged.activation_preview="Request Live: operator-approved, NOT release certified; USD1000 price risk, costs additional; TP2.25R; all trading guards retained; expires on restart or7days. Confirm within60seconds.";
+         if(!m_panel.Stage(staged,m_account.server_epoch,error)) { m_operator_approval.Cancel(); return false; }
+         AZStagedActivation empty_staged; m_staged_activation=empty_staged; return true;
+      }
       // ROUND29 Item 2 (N-2): the distinct activation routes. The
       // Panel stages nothing for these itself — ReviewActivation
       // runs the C1 loader (owner-directory exact basename only,
@@ -1536,6 +1632,7 @@ public:
    long OwnerGeneration() { return m_owner.Generation(); }
    void Shutdown()
    {
+      m_operator_approval.Revoke();
       // No stop timestamp from cached state or machine time. If the fresh
       // bound broker/clock evidence is absent, leave an unclosed session for
       // restart-gap handling. A stop never manufactures the missing interval.

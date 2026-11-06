@@ -4,10 +4,13 @@ import json
 import os
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from test_az03_native_migration_strict import REFERENCE
+from test_az03_native_migration_strict import REFERENCE, build, envelope, startup
 from test_az03_native_migration_strict import book as migration_book
+
+from az03_native import migration as m
 
 book = migration_book
 
@@ -70,3 +73,40 @@ def test_finalize_cannot_create_or_authorize_commit_receipt(book, tmp_path):
     assert result.returncode != 0
     assert "journal-bound receipt" in result.stdout
     assert {p.name: p.read_bytes() for p in home.iterdir()} == before
+
+
+def test_cli_apply_stages_in_explicit_observed_native_root(book, tmp_path):
+    home, _, _ = book
+    artifact = build(book, tmp_path)
+    artifact_path = tmp_path / "prepared.json"
+    artifact_path.write_bytes(m._canonical(artifact))
+    now = datetime.now(UTC) - timedelta(seconds=1)
+    broker = envelope()
+    broker["observed_utc"] = now.isoformat()
+    broker["clock"].update(
+        utc=now.isoformat(), server_epoch=int(now.timestamp()) + broker["clock"]["offset"]
+    )
+    day = datetime.fromtimestamp(broker["clock"]["server_epoch"], UTC).date().isoformat()
+    broker["server_day"] = day
+    broker["daily"].update(
+        server_day=day, captured_utc=now.isoformat(),
+        expires_utc=(now + timedelta(hours=1)).isoformat(),
+    )
+    attestation = startup()
+    attestation["confirmed_utc"] = now.isoformat()
+    broker_path, startup_path = tmp_path / "broker.json", tmp_path / "startup.json"
+    broker_path.write_text(json.dumps(broker))
+    startup_path.write_text(json.dumps(attestation))
+    root = tmp_path / "actual-common-files" / "AZ03-Native" / m.binding_directory_hash(
+        artifact["binding"]
+    )
+    result = cli(
+        tmp_path, "apply-observe", "--home", str(home), "--artifact", str(artifact_path),
+        "--broker", str(broker_path), "--observe-startup", str(startup_path),
+        "--native-root", str(root),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    handoff = json.loads((home / "migration-handoff.json").read_text())
+    assert handoff["native_root"] == str(root)
+    assert (root / "migration.staged.json").is_file()
+    assert not (root / "migration.commit.json").exists()

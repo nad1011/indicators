@@ -282,8 +282,9 @@ public:
 class CAZR18PairTransport : public IAZHttp
 {
 public:
+   string replace_home; AZClockChallenge replacement;
    int r_status[64]; string r_headers[64]; string r_body[64]; long r_start[64]; long r_end[64]; int r_count; int r_index; int requests;
-   CAZR18PairTransport() { r_count=0; r_index=0; requests=0; }
+   CAZR18PairTransport() { r_count=0; r_index=0; requests=0; replace_home=""; }
    void AddReply(const int status,const string headers,const string body,const long start,const long end)
    {
       r_status[r_count]=status; r_headers[r_count]=headers; r_body[r_count]=body; r_start[r_count]=start; r_end[r_count]=end; r_count++;
@@ -297,6 +298,11 @@ public:
       reply.start_msc=r_start[i]; reply.end_msc=r_end[i]; reply.status=r_status[i]; reply.headers=r_headers[i]; reply.body=r_body[i];
       uchar bytes[]; int n=StringToCharArray(r_body[i],bytes,0,WHOLE_ARRAY,CP_UTF8)-1; if(n<0) n=0; ArrayResize(reply.raw_body,n);
       for(int k=0;k<n;k++) reply.raw_body[k]=(uchar)bytes[k];
+      if(StringLen(replace_home)>0)
+      {
+         string target=replace_home; replace_home="";
+         if(!AZPublishClockChallenge(target,replacement,error)) return false;
+      }
       return true;
    }
 };
@@ -320,10 +326,10 @@ public:
 // map are decoded back from the provision files (never rebuilt by
 // hand), so the restart loop's policy reload sees the provision
 // policy byte-for-byte and the lineage id matches.
-bool AZRound18RestartHome(string &home,AZBinding &binding,long &rows,AZError &error)
+bool AZRound18RestartHome(string &home,AZBinding &binding,long &rows,AZError &error,const string magic="9819")
 {
    CAZServiceProducer producer2;
-   if(!AZOperatingLoopProvision(producer2,"9819",error)) return false;
+   if(!AZOperatingLoopProvision(producer2,magic,error)) return false;
    uchar map_payload[]; AZClockMap clockmap; string map_digest="";
    if(!AZReadCommittedBinary(producer2.home+"clockmap.bin","az03-clockmap-v1",map_payload,error)) return false;
    CAZBinaryIO mio; mio.Decode(map_payload);
@@ -411,6 +417,187 @@ void AZOperatingLoopCases()
    loop.SetBoundQuote(AZOperatingLoopQuote(producer.binding,t0+1)); requests=fake.requests;
    AZAssert(loop.Step((datetime)(t0+1),snap,error) && fake.requests==requests+1 && loop.LastAction()=="clock" && snap.service_instance==loop.ServiceInstance() && snap.lease.id=="az03-clock-lease-"+IntegerToString(utc0)+"-policy-1" && ArraySize(snap.coverage.rows)==1 && snap.proof_head.last_sequence==6 && loop.OperatingLeaseValid(),"operating_loop_pair_publishes_frame");
    AZAssert(FileIsExist(producer.home+"clock-proof/"+snap.proof_head.last_batch_name,FILE_COMMON) && FileIsExist(producer.home+"clock-proof-head.bin",FILE_COMMON),"operating_loop_proof_flushed_before_publication");
+   // Real observation-source path: a restored producer must publish its
+   // newly acquired lease under the same frozen challenge, then publish
+   // advancing coverage. Merely writing proof batches is insufficient.
+   string r35_home=""; AZBinding r35_binding; long r35_rows=0;
+   bool r35_ready=AZRound18RestartHome(r35_home,r35_binding,r35_rows,error,"9840") && FileDelete(r35_home+"journal.bin",FILE_COMMON);
+   CAZR18PairSource r35_source; CAZR18PairTransport r35_cf,r35_go;
+   r35_source.AddQuote(1767672095900,19950); r35_source.AddQuote(1767672096100,20150);
+   r35_source.AddQuote(1767672096900,20950); r35_source.AddQuote(1767672098450,22500);
+   r35_source.AddQuote(1767672099000,23500); r35_source.AddQuote(1767672099005,23550); r35_source.AddQuote(1767672100000,24500);
+   r35_cf.AddReply(200,"Date: Tue, 06 Jan 2026 01:01:36 GMT\r\n","trace-body",20000,20100);
+   r35_go.AddReply(204,"Date: Tue, 06 Jan 2026 01:01:37 GMT\r\n","",21000,21100);
+   CAZServiceLoop r35_loop; AZServiceSnapshot r35_snap;
+   r35_ready=r35_ready && r35_loop.Configure(AZ_DELIVERY_DISABLED,GetPointer(r35_cf),GetPointer(r35_go),GetPointer(fake),NULL,NULL,NULL,r35_home,r35_binding,GetPointer(r35_source),error);
+   bool r35_first=r35_ready && r35_loop.Step((datetime)(t0+96),r35_snap,error);
+   AZAssert(r35_first && r35_loop.ProducerConfigured() && !r35_loop.ProducerHasLease() && StringLen(r35_snap.service_instance)==0,"producer_loop_first_request_grants_no_frame");
+   bool r35_second=r35_first && r35_loop.Step((datetime)(t0+98),r35_snap,error);
+   AZAssert(r35_second && r35_loop.ProducerHasLease() && r35_loop.OperatingLeaseValid() && r35_snap.service_instance==r35_loop.ServiceInstance() && r35_snap.consumer_instance=="ea-test" && r35_snap.challenge_nonce=="nonce-test" && r35_snap.lease.consumer_instance==r35_snap.consumer_instance && r35_snap.lease.challenge_nonce==r35_snap.challenge_nonce && r35_snap.clock_status=="ready","producer_loop_pair_publishes_frozen_challenge_frame");
+   bool r35_seed=r35_second && r35_loop.Step((datetime)(t0+99),r35_snap,error);
+   long r37_pair_time=r35_snap.pair_uptime_msc;
+   long r37_seed_head=r35_snap.proof_head.last_sequence;
+   bool r37_same_second=r35_seed && r35_loop.Step((datetime)(t0+99),r35_snap,error);
+   AZAssert(r37_same_second && r35_snap.produced_uptime_msc==23550 && r35_snap.pair_uptime_msc==r37_pair_time && r35_snap.proof_head.last_sequence==r37_seed_head+1 && ArraySize(r35_snap.coverage.rows)==1,"restart_quote_only_poll_publishes_fresh_proof_without_coverage");
+   bool r35_advance=r35_seed && r35_loop.Step((datetime)(t0+100),r35_snap,error);
+   CAZServiceInputs r35_inputs; AZServiceSnapshot r35_loaded;
+   bool r35_load=r35_advance && r35_inputs.Configure(r35_home,r35_binding,error) && r35_inputs.LoadOperating(r35_loaded,error);
+   AZAssert(r35_load && r35_loaded.service_instance==r35_loop.ServiceInstance() && r35_loaded.consumer_instance=="ea-test" && r35_loaded.challenge_nonce=="nonce-test" && ArraySize(r35_loaded.coverage.rows)==2 && r35_loaded.proof_head.last_sequence>10,"producer_loop_advancing_coverage_reaches_service_bin");
+   // EA restart while the service stays running: no old lease may be
+   // relabelled. Restore the retained prefix, pair under the new challenge,
+   // then seed after the outage without manufacturing coverage across it.
+   AZClockChallenge r37_challenge; ZeroMemory(r37_challenge);
+   r37_challenge.binding=r35_binding; r37_challenge.owner_generation=2;
+   r37_challenge.consumer_instance="ea-restarted"; r37_challenge.nonce="nonce-restarted"; r37_challenge.issued_uptime_msc=25000;
+   bool r37_published=AZPublishClockChallenge(r35_home,r37_challenge,error);
+   AZAssert(r37_published,"restart_new_ea_challenge_committed");
+   long r37_old_head=r35_loaded.proof_head.last_sequence;
+   string r37_instance=r35_loop.ServiceInstance();
+   int r37_cf_before=r35_cf.requests, r37_go_before=r35_go.requests;
+   r35_source.AddQuote(1767672195900,119950); r35_source.AddQuote(1767672196100,120150);
+   r35_source.AddQuote(1767672196900,120950); r35_source.AddQuote(1767672198450,122500);
+   r35_source.AddQuote(1767672199000,123500); r35_source.AddQuote(1767672200000,124500);
+   r35_cf.AddReply(200,"Date: Tue, 06 Jan 2026 01:03:16 GMT\r\n","trace-body",120000,120100);
+   r35_go.AddReply(204,"Date: Tue, 06 Jan 2026 01:03:17 GMT\r\n","",121000,121100);
+   bool r37_first=r37_published && r35_loop.Step((datetime)(t0+196),r35_snap,error);
+   AZAssert(r37_first && r35_cf.requests==r37_cf_before+1 && r35_go.requests==r37_go_before && !r35_loop.OperatingLeaseValid() && !r35_loop.ProducerHasLease() && StringLen(r35_snap.service_instance)==0,"restart_new_challenge_first_request_revokes_old_frame");
+   AZClockCoverage r37_restored; ZeroMemory(r37_restored);
+   bool r37_restored_ok=r35_loop.ProducerCoverage(r37_restored,error);
+   AZAssert(r37_restored_ok && ArraySize(r37_restored.rows)==2,"restart_new_challenge_retains_verified_rows");
+   bool r37_second=r37_first && r35_loop.Step((datetime)(t0+198),r35_snap,error);
+   AZAssert(r37_second && r35_go.requests==r37_go_before+1 && r35_loop.OperatingLeaseValid() && r35_snap.service_instance==r37_instance && r35_snap.consumer_instance==r37_challenge.consumer_instance && r35_snap.challenge_nonce==r37_challenge.nonce && r35_snap.lease.challenge_nonce==r37_challenge.nonce && r35_snap.pair_uptime_msc==122500 && r35_snap.proof_head.last_sequence==r37_old_head+7,"restart_new_challenge_requires_new_pair_and_keeps_service_identity");
+   bool r37_seed=r37_second && r35_loop.Step((datetime)(t0+199),r35_snap,error);
+   AZAssert(r37_seed && ArraySize(r35_snap.coverage.rows)==2 && r35_snap.produced_uptime_msc==123500,"restart_new_challenge_seed_does_not_cover_outage");
+   bool r37_advanced=r37_seed && r35_loop.Step((datetime)(t0+200),r35_snap,error);
+   AZAssert(r37_advanced && ArraySize(r35_snap.coverage.rows)==3 && r35_snap.coverage.rows[2].server_from==t0+200 && r35_snap.coverage.rows[2].server_until==t0+201,"restart_new_challenge_continues_after_outage_only");
+   // Challenge loss/corruption/foreign binding must stop polling immediately,
+   // even on a non-clock Step before the ordinary 300-second reload.
+   long r37_guard_head=r35_snap.proof_head.last_sequence;
+   int r37_quote_before=r35_source.q_index;
+   bool r37_removed=FileDelete(r35_home+"clock-challenge.bin",FILE_COMMON);
+   bool r37_missing=r37_removed && r35_loop.Step((datetime)(t0+201),r35_snap,error);
+   AZAssert(r37_missing && !r35_loop.OperatingLeaseValid() && !r35_loop.ProducerConfigured() && StringLen(r35_snap.service_instance)==0 && r35_source.q_index==r37_quote_before,"restart_missing_challenge_blocks_old_producer_poll");
+   AZClockChallenge r37_foreign=r37_challenge; r37_foreign.binding.login="foreign";
+   bool r37_foreign_step=AZPublishClockChallenge(r35_home,r37_foreign,error) && r35_loop.Step((datetime)(t0+202),r35_snap,error);
+   AZAssert(r37_foreign_step && !r35_loop.OperatingLeaseValid() && !r35_loop.ProducerConfigured() && r35_loop.LastError()=="operating_challenge_binding" && r35_source.q_index==r37_quote_before,"restart_foreign_challenge_blocks_old_producer_poll");
+   bool r37_corrupt_step=AZServiceWrite(r35_home+"clock-challenge.bin","incomplete") && r35_loop.Step((datetime)(t0+203),r35_snap,error);
+   AZAssert(r37_corrupt_step && !r35_loop.OperatingLeaseValid() && !r35_loop.ProducerConfigured() && r35_source.q_index==r37_quote_before,"restart_corrupt_challenge_blocks_old_producer_poll");
+   CAZFileProofStore r37_store; AZClockProofHead r37_head; ZeroMemory(r37_head);
+   uchar r37_head_bytes[];
+   bool r37_head_ok=r37_store.Configure(r35_home,error) && r37_store.LatestHead(r37_head,r37_head_bytes,error);
+   AZAssert(r37_head_ok && r37_head.last_sequence==r37_guard_head,"restart_invalid_challenges_preserve_committed_proof_head");
+   CAZNativeClockObservationSource r37_native;
+   AZClockProcessMarker r37_a; ZeroMemory(r37_a); r37_a.binding=r35_binding; r37_a.service_instance="marker-a"; r37_a.started_uptime_msc=1000;
+   AZClockProcessMarker r37_b=r37_a; r37_b.service_instance="marker-b"; r37_b.started_uptime_msc=2000;
+   AZClockProcessMarker r37_read; ZeroMemory(r37_read);
+   bool r37_marker_ready=r37_native.Configure(r35_binding,error) && AZPublishClockProcessMarker(r35_home,r37_a,error) && r37_native.BindMarkerDirectory(r35_home,error);
+   AZAssert(r37_marker_ready && r37_native.ProcessMarker(r37_read,error) && r37_read.service_instance=="marker-a","restart_native_marker_reads_bound_committed_file");
+   bool r37_marker_changed=AZPublishClockProcessMarker(r35_home,r37_b,error);
+   AZAssert(r37_marker_changed && r37_native.ProcessMarker(r37_read,error) && r37_read.service_instance=="marker-b" && r37_read.started_uptime_msc==2000,"restart_native_marker_follows_service_restart_without_rebind");
+   bool r37_marker_deleted=FileDelete(r35_home+"clock-process.bin",FILE_COMMON);
+   AZAssert(r37_marker_deleted && !r37_native.ProcessMarker(r37_read,error),"restart_native_missing_marker_never_falls_back_to_cache");
+   bool r37_marker_corrupt=AZServiceWrite(r35_home+"clock-process.bin","incomplete");
+   AZAssert(r37_marker_corrupt && !r37_native.ProcessMarker(r37_read,error),"restart_native_corrupt_marker_never_falls_back_to_cache");
+   AZClockProcessMarker r37_other=r37_b; r37_other.binding.login="foreign";
+   bool r37_marker_foreign=AZPublishClockProcessMarker(r35_home,r37_other,error);
+   AZAssert(r37_marker_foreign && !r37_native.ProcessMarker(r37_read,error) && error.code=="operating_source_marker","restart_native_foreign_marker_refused");
+   bool r37_marker_restored=AZPublishClockProcessMarker(r35_home,r37_b,error);
+   AZAssert(r37_marker_restored && r37_native.ProcessMarker(r37_read,error) && r37_read.service_instance=="marker-b","restart_native_valid_marker_recovers_without_reconfigure");
+   r37_native.SetMarker(r37_a);
+   AZAssert(r37_native.ProcessMarker(r37_read,error) && r37_read.service_instance=="marker-a","restart_service_owned_static_marker_remains_static");
+   bool r37_rebound=r37_native.BindMarkerDirectory(r35_home,error);
+   AZAssert(r37_rebound && r37_native.ProcessMarker(r37_read,error) && r37_read.service_instance=="marker-b","restart_ea_marker_file_mode_overrides_static_marker");
+   // Also replace the full challenge between staged requests, and once
+   // inside the blocking second HTTP call. Old committed proof survives;
+   // it must not produce an old-challenge authority frame after return.
+   string r37_pair_home=""; AZBinding r37_pair_binding; ZeroMemory(r37_pair_binding); long r37_pair_rows=0;
+   bool r37_pair_ready=AZRound18RestartHome(r37_pair_home,r37_pair_binding,r37_pair_rows,error,"9871") && FileDelete(r37_pair_home+"journal.bin",FILE_COMMON);
+   CAZR18PairSource r37_pair_source; CAZR18PairTransport r37_cf,r37_go;
+   r37_pair_source.AddQuote(1767672095900,19950); r37_pair_source.AddQuote(1767672096100,20150);
+   r37_pair_source.AddQuote(1767672096900,20950); r37_pair_source.AddQuote(1767672097100,21150);
+   r37_pair_source.AddQuote(1767672097900,21950); r37_pair_source.AddQuote(1767672099450,23500);
+   r37_pair_source.AddQuote(1767672195900,119950); r37_pair_source.AddQuote(1767672196100,120150);
+   r37_pair_source.AddQuote(1767672196900,120950); r37_pair_source.AddQuote(1767672198450,122500);
+   r37_cf.AddReply(200,"Date: Tue, 06 Jan 2026 01:01:36 GMT\r\n","trace-body",20000,20100);
+   r37_cf.AddReply(200,"Date: Tue, 06 Jan 2026 01:01:37 GMT\r\n","trace-body",21000,21100);
+   r37_cf.AddReply(200,"Date: Tue, 06 Jan 2026 01:03:16 GMT\r\n","trace-body",120000,120100);
+   r37_go.AddReply(204,"Date: Tue, 06 Jan 2026 01:01:38 GMT\r\n","",22000,22100);
+   r37_go.AddReply(204,"Date: Tue, 06 Jan 2026 01:03:17 GMT\r\n","",121000,121100);
+   CAZServiceLoop r37_loop; AZServiceSnapshot r37_snap; ZeroMemory(r37_snap);
+   r37_pair_ready=r37_pair_ready && r37_loop.Configure(AZ_DELIVERY_DISABLED,GetPointer(r37_cf),GetPointer(r37_go),GetPointer(fake),NULL,NULL,NULL,r37_pair_home,r37_pair_binding,GetPointer(r37_pair_source),error);
+   bool r37_stage1=r37_pair_ready && r37_loop.Step((datetime)(t0+96),r37_snap,error);
+   AZAssert(r37_stage1 && r37_cf.requests==1 && r37_go.requests==0 && !r37_loop.ProducerHasLease(),"restart_staged_pair_first_request_has_no_lease");
+   AZClockChallenge r37_stage_challenge; ZeroMemory(r37_stage_challenge);
+   bool r37_stage_read=AZReadClockChallenge(r37_pair_home,r37_stage_challenge,error);
+   r37_stage_challenge.owner_generation++; r37_stage_challenge.issued_uptime_msc=20500;
+   bool r37_stage2=r37_stage_read && AZPublishClockChallenge(r37_pair_home,r37_stage_challenge,error) && r37_loop.Step((datetime)(t0+97),r37_snap,error);
+   // Retain scheduler fairness: a due calendar request may run before
+   // the newly due clock action; it must not consume a producer quote.
+   if(r37_stage2 && r37_loop.LastAction()=="calendar") r37_stage2=r37_loop.Step((datetime)(t0+97),r37_snap,error);
+   AZAssert(r37_stage2 && r37_cf.requests==2 && r37_go.requests==0 && !r37_loop.ProducerHasLease(),"restart_generation_change_discards_staged_request_even_with_same_nonce");
+   r37_stage_challenge.owner_generation++; r37_stage_challenge.issued_uptime_msc=24000; r37_stage_challenge.nonce="changed-during-http";
+   r37_go.replacement=r37_stage_challenge; r37_go.replace_home=r37_pair_home;
+   bool r37_http_race=r37_stage2 && r37_loop.Step((datetime)(t0+99),r37_snap,error);
+   AZAssert(r37_http_race && r37_go.requests==1 && !r37_loop.OperatingLeaseValid() && !r37_loop.ProducerConfigured() && !r37_loop.ProducerHasLease() && StringLen(r37_snap.service_instance)==0,"restart_challenge_changed_during_http_never_publishes_old_authority");
+   CAZFileProofStore r37_race_store; AZClockProofHead r37_race_head; ZeroMemory(r37_race_head); uchar r37_race_bytes[];
+   bool r37_race_head_ok=r37_race_store.Configure(r37_pair_home,error) && r37_race_store.LatestHead(r37_race_head,r37_race_bytes,error);
+   AZAssert(r37_race_head_ok && r37_race_head.last_sequence==17,"restart_http_race_preserves_already_committed_old_proof");
+   bool r37_repair_first=r37_loop.Step((datetime)(t0+196),r37_snap,error);
+   if(r37_repair_first && r37_loop.LastAction()=="calendar") r37_repair_first=r37_loop.Step((datetime)(t0+196),r37_snap,error);
+   AZAssert(r37_repair_first && r37_cf.requests==3 && r37_go.requests==1 && !r37_loop.OperatingLeaseValid(),"restart_http_race_requires_new_first_request");
+   bool r37_repair_second=r37_repair_first && r37_loop.Step((datetime)(t0+198),r37_snap,error);
+   AZAssert(r37_repair_second && r37_go.requests==2 && r37_loop.OperatingLeaseValid() && r37_snap.challenge_nonce=="changed-during-http" && r37_snap.proof_head.last_sequence==24 && ArraySize(r37_snap.coverage.rows)==1,"restart_http_race_recovers_with_new_pair_and_retained_coverage");
+   // The real retained frame reached 452 coverage rows. Exercise the full
+   // supported 512-row codec/publication size in an isolated tester home.
+   // Subsecond publish/read budgets leave room for the 1-second service sleep
+   // inside the unchanged 3-second freshness requirement. No trade authority
+   // is adopted from this codec-only synthetic frame.
+   AZServiceSnapshot r38_large=r35_loaded;
+   ArrayResize(r38_large.coverage.rows,512); ArrayResize(r38_large.coverage.row_proof_records,512);
+   r38_large.coverage.sequence=512;
+   for(int r38_i=0;r38_i<512;r38_i++)
+   {
+      r38_large.coverage.rows[r38_i]=r35_loaded.coverage.rows[0];
+      r38_large.coverage.rows[r38_i].server_from=t0-2000+r38_i*2;
+      r38_large.coverage.rows[r38_i].server_until=t0-1999+r38_i*2;
+      r38_large.coverage.rows[r38_i].utc_from=r38_large.coverage.rows[r38_i].server_from-10800;
+      r38_large.coverage.rows[r38_i].utc_until=r38_large.coverage.rows[r38_i].server_until-10800;
+      r38_large.coverage.row_proof_records[r38_i]=r38_i+1;
+   }
+   ArrayResize(r38_large.coverage.proof_chain_digests,512);
+   for(int r38_i=0;r38_i<512;r38_i++) r38_large.coverage.proof_chain_digests[r38_i]=r35_loaded.coverage.proof_chain_digests[0];
+   string r38_coverage_digest="";
+   bool r38_coverage_ok=AZOperatingCoverageDigest(r38_large.coverage,r38_coverage_digest,error);
+   r38_large.coverage.digest=r38_coverage_digest;
+   CAZBinaryIO r38_io; uchar r38_payload[]; long r38_start=(long)GetMicrosecondCount();
+   bool r38_encode=r38_coverage_ok && AZServiceCodeV2(r38_io,r38_large) && r38_io.Bytes(r38_payload);
+   long r38_encode_ms=((long)GetMicrosecondCount()-r38_start)/1000;
+   AZAssert(r38_encode && ArraySize(r38_payload)>70000,"large_frame_512_rows_payload_encodes");
+   uchar r38_expected[]; r38_start=(long)GetMicrosecondCount();
+   bool r38_wrap=r38_encode && AZOperatingWrapCommitted("az03-service-v2",r38_payload,r38_expected,error);
+   long r38_wrap_ms=((long)GetMicrosecondCount()-r38_start)/1000;
+   AZAssert(r38_wrap && ArraySize(r38_expected)>140000,"large_frame_reference_wrapper_encodes");
+   r38_start=(long)GetMicrosecondCount();
+   bool r38_published=r38_wrap && AZPublishServiceSnapshotV2(r35_home,r38_large,error);
+   long r38_publish_ms=((long)GetMicrosecondCount()-r38_start)/1000;
+   AZAssert(r38_published && r38_publish_ms<=1000,"large_frame_publication_within_one_second");
+   AZServiceSnapshot r38_read; ZeroMemory(r38_read); r38_start=(long)GetMicrosecondCount();
+   bool r38_loaded=r38_published && r35_inputs.LoadOperating(r38_read,error);
+   long r38_read_ms=((long)GetMicrosecondCount()-r38_start)/1000;
+   AZAssert(r38_loaded && r38_read_ms<=1000,"large_frame_read_within_one_second");
+   string r38_before_digest="",r38_after_digest="";
+   bool r38_roundtrip=r38_loaded && AZServiceDigestV2(r38_large,r38_before_digest) && AZServiceDigestV2(r38_read,r38_after_digest);
+   AZAssert(r38_roundtrip && r38_before_digest==r38_after_digest && ArraySize(r38_read.coverage.rows)==512,"large_frame_roundtrip_preserves_all_fields");
+   uchar r38_actual[]; int r38_handle=FileOpen(r35_home+"service.bin",FILE_COMMON|FILE_READ|FILE_BIN); bool r38_bytes_ok=false;
+   if(r38_handle!=INVALID_HANDLE)
+   {
+      int r38_size=(int)FileSize(r38_handle); ArrayResize(r38_actual,r38_size);
+      r38_bytes_ok=FileReadArray(r38_handle,r38_actual,0,r38_size)==(uint)r38_size; FileClose(r38_handle);
+   }
+   string r38_expected_sha="",r38_actual_sha="";
+   bool r38_sha_ok=r38_bytes_ok && AZBinaryDigest(r38_expected,r38_expected_sha) && AZBinaryDigest(r38_actual,r38_actual_sha);
+   AZAssert(r38_sha_ok && r38_expected_sha==r38_actual_sha,"large_frame_publication_matches_reference_bytes");
+   PrintFormat("AZ03 large_frame rows=512 payload=%d encode_ms=%I64d wrap_ms=%I64d publish_ms=%I64d read_ms=%I64d",ArraySize(r38_payload),r38_encode_ms,r38_wrap_ms,r38_publish_ms,r38_read_ms);
    // ============ ROUND18 Item 2 (a)/(b): service restart ============
    // A NEW loop on a freshly provisioned home (see
    // AZRound18RestartHome: the helper's producer, and with it its
@@ -674,6 +861,7 @@ void AZOperatingLoopCases()
    AZServiceSnapshot r20e_snap; bool r20e_s1=r20e_conf && r20e_loop.Step((datetime)r20_t0,r20e_snap,error);
    AZAssert(r20e_home_ok && r20e_pub && r20e_conf && r20e_s1 && !r20e_loop.CandidateRequestAcquired() && r20e_loop.LastError()=="operating_candidate_stale" && !FileIsExist(r20e_home+"clock-candidate-result.bin",FILE_COMMON),"round20_candidate_expired_refused");
 }
+#include "CandidateUsabilityCases.mqh"
 string AZServiceRuntimeCases()
 {
    AZError error; AZHttpReply reply; AZCalendar calendar;
@@ -966,6 +1154,7 @@ string AZServiceRuntimeCases()
    AZAssert(AZServiceWrite(producer.home+"az03-services.config","server=delivery-fixture\nlogin=1\nsymbol=NAS100\nmagic=9814\nconfig_id=cfg-v2\nconfig_version=2"+ShortToString(127)+"\n") && !loop.ReloadConfig(error) && loop.ConfigVersion()=="2","runtime_loop_config_version_del_refused");
    AZOperatingServiceRuntimeCases();
    AZOperatingLoopCases();
+   AZCandidateUsabilityCases();
    return "\"s3_runtime\":{\"calendar\":true,\"clock\":true,\"loop\":true,\"fair\":true}";
 }
 #endif

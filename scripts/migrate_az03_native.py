@@ -42,6 +42,11 @@ def main(argv=None):
     parser.add_argument("--broker")
     parser.add_argument("--observe-startup")
     parser.add_argument("--receipt-root")
+    parser.add_argument(
+        "--native-root",
+        help=("Observed bound AZ03-Native directory in the actual terminal Common Files; "
+              "binding guard still applies"),
+    )
     args = parser.parse_args(argv)
     required = {
         "prepare": ("reference", "output"),
@@ -100,7 +105,9 @@ def main(argv=None):
                 if args.observe_startup
                 else None
             )
-            handoff = apply_observe(args.home, artifact, broker, observe_startup=startup)
+            handoff = apply_observe(
+                args.home, artifact, broker, observe_startup=startup, native_root=args.native_root
+            )
             print(f"staged handoff hash={handoff['artifact_hash']}; Live stays DISABLED")
     except (ValueError, OSError, RuntimeError) as exc:
         print("refused: " + str(exc))

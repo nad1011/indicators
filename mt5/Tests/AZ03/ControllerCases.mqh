@@ -7,6 +7,7 @@
 #include "Activation.mqh"
 const string az_controller_build="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const string az_controller_reference="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+#include "OperatorApprovalCases.mqh"
 int az_controller_startup_sends=-1,az_controller_fresh=-1,az_controller_service_tick_loads=-1;
 bool az_controller_entry=true,az_controller_be=false,az_controller_recovered=false;
 double az_controller_latency=0,az_controller_restart_ms=0;
@@ -1350,7 +1351,7 @@ string AZControllerCases()
    return "\"p4_standalone\":{\"local_input_only\":true}";
 #endif
    int before=az_failures; AZControllerConfigurationFixCases(); AZControllerIdleFixCases(); AZControllerReceiptStageFixCases(); AZControllerManagementFixCases(); AZControllerPublicationCases(); AZControllerHistoryOnlyCases(); AZControllerManualConfirmationCases(); AZControllerNoClockCases();
-   bool outbox=az_failures==before; AZControllerBaselineCases(); AZControllerReceiptCases(); AZControllerDeadlineCases(); AZControllerBootstrapCases(); AZControllerLocalInputCases(); AZControllerClockCases(); AZControllerLifecycleCases(); AZControllerClockExtensionCases(); AZControllerClockRecoveryCases(); AZActivationDormantCases(); AZProductionActivationCases();
+   bool outbox=az_failures==before; AZControllerBaselineCases(); AZControllerReceiptCases(); AZControllerDeadlineCases(); AZControllerBootstrapCases(); AZControllerLocalInputCases(); AZControllerClockCases(); AZControllerLifecycleCases(); AZControllerClockExtensionCases(); AZControllerClockRecoveryCases(); AZActivationDormantCases(); AZProductionActivationCases(); AZOperatorApprovalCases();
    return StringFormat("\"startup_schedule\":{\"tick_calls\":%d,\"timer_calls\":%d,\"max_feed_work\":%d,\"max_publication_work\":%d,\"max_timer_ms\":%.6f},",az_controller_startup_ticks,az_controller_startup_timers,az_controller_max_feed_work,az_controller_max_publication,az_controller_timer_ms)+StringFormat("\"startup_backfill\":{\"send_count\":%d},\"new_close\":{\"processed\":%d},\"daily_baseline_missing\":{\"entry_allowed\":%s,\"eligible_be_allowed\":%s},\"service_absent\":{\"ea_http_calls\":0,\"tick_service_loads\":%d},\"empty_rates\":{\"recovered\":%s},\"transactional_outbox\":{\"passed\":%s},\"processing_latency\":{\"max_callback_ms\":%.6f,\"restart_load_ms\":%.6f},\"controller_guards\":{\"passed\":%s}",az_controller_startup_sends,az_controller_fresh,az_controller_entry ? "true" : "false",az_controller_be ? "true" : "false",az_controller_service_tick_loads,az_controller_recovered ? "true" : "false",outbox ? "true" : "false",az_controller_latency,az_controller_restart_ms,az_failures==before ? "true" : "false");
 }
 #endif

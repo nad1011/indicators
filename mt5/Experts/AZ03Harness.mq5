@@ -151,6 +151,7 @@ void OnStart()
 #include "ClockProvisioningCases.mqh"
 #include "ClockProducerCases.mqh"
 #include "ClockIntegrationCases.mqh"
+#include "SimpleCases.mqh"
 int OnInit()
 {
    const string binding = "AZ03-Test/" + AZ03_RUN_NONCE + "/";
@@ -227,6 +228,9 @@ int OnInit()
 #endif
 #ifdef AZ03_CLOCK_INTEGRATION_SUITE
    extra_cases=","+AZClockIntegrationCases();
+#endif
+#ifdef AZ03_SIMPLE_SUITE
+   extra_cases=","+AZSimpleCases();
 #endif
 #ifdef AZ03_EXECUTION_TESTER
    if(AZExecutionTesterInit()) return INIT_SUCCEEDED;

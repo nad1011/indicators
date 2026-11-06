@@ -69,6 +69,7 @@ from az03_native.service_contracts import (
     proof_path_capacity,
     resolve_proof_home,
     validate_lease_policy,
+    validate_lease_structural,
 )
 
 RETRY_SECONDS = 60
@@ -877,7 +878,13 @@ class ReplayCursor:
         self._batch_order = order
         return None
 
-    def _coverage_dict(self, binding, historical_digest, generation, view):
+    def _coverage_dict(self, binding, historical_digest, generation, view,
+                       *, include_empty=False):
+        # Preserve old empty-step preimages internally for exact coalesce
+        # digest reconstruction; public coverage never contains empty rows.
+        if not include_empty:
+            view = [entry for entry in view
+                    if entry[0]["server_from"] < entry[0]["server_until"]]
         coverage = {"binding": dict(binding),
                     "historical_digest": historical_digest,
                     "previous_digest": "", "digest": "",
@@ -1022,6 +1029,18 @@ class ReplayCursor:
             return "active" if lineage_id == self._active_id else "unknown"
         ids = [lineage.get("id") for lineage in self._lineages]
         if lineage_id not in ids:
+            # Initial candidate records bind the exact policy BEFORE manual
+            # confirmation. Retain that immutable pair prefix as evidence,
+            # never as an active lease or coverage. A changed policy field,
+            # or a candidate appearing after an active lease, still refuses.
+            first = self._lineages[0]
+            policy = first.get("policy")
+            if self._active_lease is None and policy and policy["confirmed"]:
+                confirmed_id = f"lineage-{policy['generation']}-{policy_digest(policy)}"
+                candidate = dict(policy, confirmed=False)
+                candidate_id = f"lineage-{policy['generation']}-{policy_digest(candidate)}"
+                if first.get("id") == confirmed_id and lineage_id == candidate_id:
+                    return "candidate"
             return "unknown"
         active = self._lineages[-1]
         for lineage in self._lineages:
@@ -1096,6 +1115,8 @@ class ReplayCursor:
 
     def _fold_lease(self, record, payload, role):
         lease = payload["lease"]
+        if role == "candidate" and not record["lineage_id"].startswith("candidate-"):
+            validate_lease_structural(lease, self._lineages[0]["policy"])
         if (lease["source_version"] != "az03-clock-lease-v1"
                 or lease["expires_utc"] != lease["observed_utc"] + LEASE_MAX_SECONDS
                 or lease["expires_server"] != lease["observed_server"] + LEASE_MAX_SECONDS):
@@ -1129,7 +1150,10 @@ class ReplayCursor:
                                          lease["offset_seconds"])
         if fitting != [lease["offset_seconds"]]:
             _fail("operating_offset_ambiguous_or_unauthorized")
-        self._leases[record["sequence"]] = lease
+        if role != "candidate":
+            # Candidate leases never enter coverage lookup. Frozen leases
+            # remain available to the mirror's historical segment replay.
+            self._leases[record["sequence"]] = lease
         if role == "active":
             if self._active_lease is not None:
                 old = self._active_lease
@@ -1180,14 +1204,21 @@ class ReplayCursor:
         if gap < 0 or gap > MAX_OBSERVATION_GAP_MSC:
             _fail("operating_step_proof")
         row = payload["row"]
-        _validate_row(row)
+        empty = (row["provenance"] == "operating"
+                 and row["version"] == "observed-second-v1"
+                 and from_rec["server_msc"] // 1000 == to_rec["server_msc"] // 1000
+                 and row["server_from"] == from_rec["server_msc"] // 1000 + 1
+                 and row["server_from"] == row["server_until"]
+                 and row["utc_from"] == row["utc_until"])
+        if not empty:
+            _validate_row(row)
         legacy = (row["server_from"] == from_rec["server_msc"] // 1000
                   and row["server_until"] == to_rec["server_msc"] // 1000)
         observed = (row["provenance"] == "operating"
                     and row["version"] == "observed-second-v1"
                     and row["server_from"] == from_rec["server_msc"] // 1000 + 1
                     and row["server_until"] == to_rec["server_msc"] // 1000 + 1
-                    and row["server_until"] > row["server_from"])
+                    and row["server_until"] >= row["server_from"])
         if not (legacy or observed):
             _fail("operating_step_proof")
         if (row["offset_seconds"] != lease["offset_seconds"]
@@ -1252,7 +1283,11 @@ class ReplayCursor:
         pre = self._coverage_dict(self._target["binding"], historical,
                                   generation, view)
         if pre["digest"] != payload["prior_coverage_digest"]:
-            _fail("operating_coalesce_proof")
+            legacy_pre = self._coverage_dict(
+                self._target["binding"], historical, generation, view,
+                include_empty=True)
+            if legacy_pre["digest"] != payload["prior_coverage_digest"]:
+                _fail("operating_coalesce_proof")
         refset = set(refs)
         kept = []
         for entry in view:
@@ -1522,6 +1557,7 @@ class ClockProducer:
         self._last_observation_uptime = None
         self._pending_first = False
         self._bootstrap_required = False
+        self._restored_from_proof = False
         self._view = []               # (row, proof_seq, digest, constituents)
         self._group_steps = []        # raw step sequences, current group
         self._group_coalesce = None   # view entry of current group coalesce
@@ -1999,6 +2035,11 @@ class ClockProducer:
         uncovered initial second."""
         if not self._bootstrap_required:
             return
+        if self._restored_from_proof and self.policy["confirmed"]:
+            # A verified retained prefix plus a NEW independently acquired
+            # lease permits a fresh seed after an outage. No outage span is
+            # emitted: only the next advancing quote can create a step.
+            return
         second = quote["server_msc"] // 1000
         for row in self.historical_rows:
             if row["server_from"] <= second and row["server_until"] >= second + 1:
@@ -2172,7 +2213,14 @@ def startup_restore_producer(fresh_producer, writer, store, lineages):
     if status != ReplayStatus.READY:
         _fail(cursor.error_code() or "operating_replay_error")
     verified = cursor.ready_coverage()
+    if (not verified["rows"] and not verified["historical_digest"]
+            and verified["policy_generation"] == 0):
+        verified = cursor.segment_coverage(
+            fresh_producer.lineage_id,
+            fresh_producer.policy["historical_digest"],
+            fresh_producer.policy["generation"])
     fresh_producer.restore_from_coverage(verified, head)
+    fresh_producer._restored_from_proof = True
     if fresh_producer.lease is not None or not fresh_producer.gap:
         _fail("operating_producer_restore")
     return verified

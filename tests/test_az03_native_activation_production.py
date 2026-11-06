@@ -849,6 +849,10 @@ def test_native_production_case_count_matches_suites_json():
     suites = json.loads(
         (ROOT / "mt5/Tests/AZ03/suites.json").read_text()
     )
-    # ROUND31 adds four telemetry assertions and one empty-checkpoint assertion.
-    assert suites["controller"]["case_count"] == 406
-    assert sum(spec["case_count"] for spec in suites.values()) == 3788
+    # ROUND31: 406 controller. ROUND32: +23 operator controller,
+    # +13 migration and +14 service usability assertions.
+    assert suites["controller"]["case_count"] == 429
+    # ROUND33: +8 producer handoff assertions; controller is unchanged.
+    assert suites["clock_producer"]["case_count"] == 108
+    assert suites["clock_integration"]["case_count"] == 112
+    assert sum(spec["case_count"] for name, spec in suites.items() if name != "simple") == 3910

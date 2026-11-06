@@ -1,6 +1,7 @@
 #ifndef AZ03_SERVICES_CLOCK_PRODUCER_MQH
 #define AZ03_SERVICES_CLOCK_PRODUCER_MQH
 #include "../OperatingClock.mqh"
+#include "../ServiceInputs.mqh"
 #include "Transport.mqh"
 #include "ClockEvidence.mqh"
 // AZ03 ROUND14 Task 2/3: per-request pair acquisition, continuous
@@ -27,15 +28,27 @@
 class CAZNativeClockObservationSource : public IAZClockObservationSource
 {
 private:
-   AZBinding m_binding; AZClockProcessMarker m_marker; bool m_marker_set;
+   AZBinding m_binding; AZClockProcessMarker m_marker; bool m_marker_set; string m_marker_directory;
 public:
-   CAZNativeClockObservationSource() { m_marker_set=false; }
+   CAZNativeClockObservationSource() { m_marker_set=false; m_marker_directory=""; }
    bool Configure(const AZBinding &binding,AZError &error)
    {
+      m_marker_set=false; m_marker_directory="";
       if(!AZBindingValid(binding)) return AZFail(error,"operating_source_binding","bound observation binding required");
       m_binding=binding; error.code=""; error.message=""; return true;
    }
-   void SetMarker(const AZClockProcessMarker &marker) { m_marker=marker; m_marker_set=true; }
+   void SetMarker(const AZClockProcessMarker &marker) { m_marker_directory=""; m_marker=marker; m_marker_set=true; }
+   bool BindMarkerDirectory(const string directory,AZError &error)
+   {
+      m_marker_set=false; m_marker_directory="";
+      string root="",expected="";
+      if(!AZStorageRootFromHome(directory,root,error) || !AZStorageDirectory(root,m_binding,expected,error) || expected!=directory)
+         return AZFail(error,"operating_source_marker","marker home must match the bound observation account");
+      // Select file mode even when the marker is temporarily absent. Every
+      // runtime check rereads the committed file; cached authority is forbidden.
+      m_marker_directory=directory;
+      AZClockProcessMarker marker; return ProcessMarker(marker,error);
+   }
    virtual bool Quote(const AZBinding &binding,AZClockQuoteProof &quote,AZError &error) override
    {
       AZClockQuoteProof out; quote=out;
@@ -52,6 +65,14 @@ public:
    virtual long UptimeMsc() override { return (long)GetTickCount64(); }
    virtual bool ProcessMarker(AZClockProcessMarker &marker,AZError &error) override
    {
+      if(StringLen(m_marker_directory)>0)
+      {
+         AZClockProcessMarker current;
+         if(!AZReadClockProcessMarker(m_marker_directory,current,error)) return false;
+         if(!AZBindingSame(current.binding,m_binding) || StringLen(current.service_instance)==0 || current.started_uptime_msc<=0)
+            return AZFail(error,"operating_source_marker","current process marker must match the bound account");
+         marker=current; return true;
+      }
       if(!m_marker_set) return AZFail(error,"operating_source_marker","process marker not yet published");
       marker=m_marker; return true;
    }
@@ -64,7 +85,7 @@ private:
    string m_service_instance,m_consumer_instance,m_challenge_nonce;
    CAZClockProofWriter *m_writer; IAZClockObservationSource *m_source;
    IAZHttp *m_cloudflare,*m_google;
-   bool m_configured;
+   bool m_configured,m_restored_from_proof;
    // Lease state.
    AZClockLease m_lease; long m_lease_seq; bool m_has_lease;
    AZClockLease m_old_lease; long m_old_lease_seq; bool m_has_old_lease;
@@ -155,9 +176,22 @@ private:
       m_last_observation_uptime=quote.observed_uptime_msc;
    }
 public:
-   CAZClockProducer() { m_writer=NULL; m_source=NULL; m_cloudflare=NULL; m_google=NULL; m_configured=false; m_has_lease=false; m_has_old_lease=false; m_pair_count=0; m_pair_renewal=false; m_next_retry_uptime=0; m_has_last_quote=false; m_first_post_pair_pending=false; m_gap=false; m_last_observation_uptime=0; m_produced_uptime=0; m_pair_uptime=0; m_lease_seq=0; m_old_lease_seq=0; m_group_coalesce_proof=0; m_pending_view_digest=""; }
+   CAZClockProducer() { m_writer=NULL; m_source=NULL; m_cloudflare=NULL; m_google=NULL; m_configured=false; m_restored_from_proof=false; m_has_lease=false; m_has_old_lease=false; m_pair_count=0; m_pair_renewal=false; m_next_retry_uptime=0; m_has_last_quote=false; m_first_post_pair_pending=false; m_gap=false; m_last_observation_uptime=0; m_produced_uptime=0; m_pair_uptime=0; m_lease_seq=0; m_old_lease_seq=0; m_group_coalesce_proof=0; m_pending_view_digest=""; }
+   void ResetSession()
+   {
+      // Only process-local authority is discarded. The writer/store retain
+      // every committed record and Configure/restore verifies that prefix again.
+      m_configured=false; m_writer=NULL; m_source=NULL; m_cloudflare=NULL; m_google=NULL;
+      m_has_lease=false; m_has_old_lease=false; m_pair_count=0; m_pair_renewal=false; m_next_retry_uptime=0;
+      m_has_last_quote=false; m_first_post_pair_pending=false; m_gap=false; m_restored_from_proof=false;
+      m_last_observation_uptime=0; m_produced_uptime=0; m_pair_uptime=0; m_lease_seq=0; m_old_lease_seq=0;
+      m_group_coalesce_proof=0; m_pending_view_digest="";
+      ArrayResize(m_view_rows,0); ArrayResize(m_view_proofs,0); ArrayResize(m_view_digests,0);
+      ArrayResize(m_group_steps,0); ArrayResize(m_group_rows,0);
+   }
    bool Configure(const AZBinding &binding,const AZClockLeasePolicy &policy,const AZClockMap &map,const string service_instance,const AZClockChallenge &challenge,CAZClockProofWriter &writer,IAZClockObservationSource *source,IAZHttp *cloudflare,IAZHttp *google,AZError &error)
    {
+      ResetSession();
       if(!AZBindingValid(binding) || !AZClockLeasePolicyValid(policy,error)) return false;
       if(!AZBindingSame(policy.binding,binding) || source==NULL || cloudflare==NULL || google==NULL) return AZFail(error,"operating_producer_config","producer requires a bound policy, observation source and both transports");
       // service_instance comes from the fresh process marker published
@@ -165,7 +199,7 @@ public:
       // from the runtime challenge. Both are frozen at Configure,
       // before the first HTTP request, and never re-read mid-pair.
       if(StringLen(service_instance)==0 || StringLen(challenge.consumer_instance)==0 || StringLen(challenge.nonce)==0) return AZFail(error,"operating_producer_config","frozen challenge required before any pair request");
-      m_binding=binding; m_policy=policy; m_map=map;
+      m_binding=binding; m_policy=policy; m_map=map; m_restored_from_proof=false;
       if(!AZClockLineageId(policy,m_lineage_id,error)) return false;
       m_service_instance=service_instance; m_consumer_instance=challenge.consumer_instance; m_challenge_nonce=challenge.nonce;
       m_writer=GetPointer(writer); m_source=source; m_cloudflare=cloudflare; m_google=google; m_configured=true;
@@ -227,7 +261,13 @@ public:
       AZClockProofHead verified_head; if(!cursor.VerifiedHead(verified_head)) return AZFail(error,"operating_producer_restore","cursor has no verified head for restore");
       if(verified_head.last_digest!=head.last_digest || verified_head.last_sequence!=head.last_sequence)
          return AZFail(error,"operating_producer_restore","cursor verified head must equal the retained head before view restore");
-      return RestoreView(verified,head,error);
+      // A candidate-only prefix has no installed lease and no operating
+      // rows. Obtain the empty active segment from the verified cursor;
+      // its descriptor supplies metadata, never invented coverage.
+      if(ArraySize(verified.rows)==0 && StringLen(verified.historical_digest)==0 && verified.policy_generation==0)
+         if(!cursor.VerifiedCoverageForLineage(m_lineage_id,m_policy.historical_digest,m_policy.generation,verified,error)) return false;
+      if(!RestoreView(verified,head,error)) return false;
+      m_restored_from_proof=true; return true;
    }
    bool RestoreView(const AZClockCoverage &coverage,const AZClockProofHead &head,AZError &error)
    {
@@ -395,7 +435,10 @@ public:
             long second=quote.server_msc/1000; bool overlap=false;
             for(int i=0;i<ArraySize(m_map.rows);i++)
                if(m_map.rows[i].server_from<=second && m_map.rows[i].server_until>=second+1) overlap=true;
-            if(!overlap) return AZFail(error,"operating_bootstrap_overlap","first post-pair quote requires historical overlap through its second+1");
+            // Verified restart can seed after an outage under the NEW
+            // independent lease; no row spans the outage. A fresh home
+            // still needs the finite historical bootstrap overlap.
+            if(!overlap && !(m_restored_from_proof && m_policy.confirmed)) return AZFail(error,"operating_bootstrap_overlap","first post-pair quote requires historical overlap through its second+1");
             m_first_post_pair_pending=false;
          }
          AZClockQuoteProof seed=quote; seed.active_lease_record=m_lease_seq;
@@ -416,16 +459,20 @@ public:
       { EnterGap(quote); return AZFail(error,"operating_quote_backwards","quote server time moved backwards"); }
       AZClockQuoteProof poll_quote=quote; poll_quote.active_lease_record=m_lease_seq;
       long base=m_writer.NextSequence();
-      if(quote.server_msc==m_last_quote.server_msc)
+      if(quote.server_msc/1000==m_last_quote.server_msc/1000)
       {
-         // Duplicate tick: quote record only, no coverage advance,
-         // pair age never reset.
+         // Coverage has second resolution. Distinct millisecond ticks
+         // within one second are evidence only, exactly like duplicates.
+         // Never emit an empty step or reset the pair age.
          string kinds[1]; string lineages[1]; AZOperatingProofBytes payloads[1];
          kinds[0]="quote"; lineages[0]=m_lineage_id;
          if(!EncodePayload(poll_quote,payloads[0].bytes,error)) return false;
          AZOperatingProofBytes no_artifacts[]; string no_shas[];
          if(!CommitBatch(kinds,lineages,payloads,no_artifacts,no_shas,error)) return false;
          m_last_quote=poll_quote; m_last_quote_seq=base; m_last_observation_uptime=quote.observed_uptime_msc; m_produced_uptime=quote.observed_uptime_msc;
+         // A quote-only renewal handoff has already seeded the NEW lease.
+         // The next step must close under it, never the retired old lease.
+         m_has_old_lease=false;
          error.code=""; error.message=""; return true;
       }
       // Step path, with renewal split handling.

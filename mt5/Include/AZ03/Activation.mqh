@@ -2,6 +2,7 @@
 #define AZ03_ACTIVATION_MQH
 #include "Types.mqh"
 #include "Ownership.mqh"
+#include "OperatorApproval.mqh"
 // ROUND13 Task 4 — dormant native activation reader. DORMANT means:
 // this file is NOT included by Controller.mqh, it is never called by
 // any production path, and its output is never stored into the
@@ -395,6 +396,19 @@ struct AZProductionLiveInputs
    long server_epoch,expires_server;
    AZProductionLiveInputs() { slot_installed=false; verified=false; latched=false; binding_same=false; config_same=false; build_same=false; reference_same=false; generation_same=false; owner_held=false; key_revoked=false; capability_revoked=false; trust_present=false; requested_live=false; config_confirmed=false; runtime_ready=false; waiting_account=false; account_connected=false; poisoned=false; clock_ok=false; currency_ok=true; margin_ok=true; server_epoch=0; expires_server=0; }
 };
+// Both authority paths share these operational gates. Authority alone never
+// replaces current clock, configuration, account or runtime readiness.
+bool AZLiveOperationalEvaluate(const AZProductionLiveInputs &inputs,string &reason)
+{
+   reason="";
+   if(!inputs.requested_live) { reason="observe_release_pending"; return false; }
+   if(!inputs.config_confirmed) { reason="configuration_missing"; return false; }
+   if(inputs.poisoned) { reason="controller_storage_or_startup"; return false; }
+   if(!inputs.runtime_ready || inputs.waiting_account || !inputs.account_connected) { reason="observe_release_pending"; return false; }
+   if(!inputs.clock_ok) { reason=StringLen(inputs.clock_code)>0 ? inputs.clock_code : "clock_live_source_or_status"; return false; }
+   if(!inputs.currency_ok || !inputs.margin_ok) { reason="controller_binding_changed"; return false; }
+   return true;
+}
 bool AZProductionLiveEvaluate(const AZProductionLiveInputs &inputs,string &reason)
 {
    reason="";
@@ -420,13 +434,7 @@ bool AZProductionLiveEvaluate(const AZProductionLiveInputs &inputs,string &reaso
    if(inputs.capability_revoked) { reason="activation_capability_revoked"; return false; }
    if(!inputs.trust_present) { reason="activation_trust_missing"; return false; }
    if(inputs.trust_verifier!=inputs.slot_verifier) { reason="activation_verifier_mismatch"; return false; }
-   if(!inputs.requested_live) { reason="observe_release_pending"; return false; }
-   if(!inputs.config_confirmed) { reason="configuration_missing"; return false; }
-   if(inputs.poisoned) { reason="controller_storage_or_startup"; return false; }
-   if(!inputs.runtime_ready || inputs.waiting_account || !inputs.account_connected) { reason="observe_release_pending"; return false; }
-   if(!inputs.clock_ok) { reason=StringLen(inputs.clock_code)>0 ? inputs.clock_code : "clock_live_source_or_status"; return false; }
-   if(!inputs.currency_ok || !inputs.margin_ok) { reason="controller_binding_changed"; return false; }
-   return true;
+   return AZLiveOperationalEvaluate(inputs,reason);
 }
 // Panel preview builder (design sections 3.3 C3/C7): built from the
 // staged slot, never from the file, so the preview cannot diverge

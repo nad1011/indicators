@@ -17,7 +17,7 @@ int OnInit()
    { Print("AZ03 Observe requires explicit matching USD hedge account/server and NAS100 chart binding"); return INIT_FAILED; }
    AZError error;
    if(!az03.Init("AZ03-Native/",binding,AZ03_BUILD_HASH,AZ03_REFERENCE_HASH,error)) { Print("AZ03 startup: ",error.code," ",error.message); return INIT_FAILED; }
-   if(!EventSetTimer(1)) { az03.Shutdown(); return INIT_FAILED; }
+   if(!EventSetMillisecondTimer(100)) { az03.Shutdown(); return INIT_FAILED; }
    return INIT_SUCCEEDED;
 }
 void OnTick() { AZError error; az03.Tick(error); }

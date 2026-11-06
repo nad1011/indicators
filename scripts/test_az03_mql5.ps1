@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester','management','controller','services','migration','observe','broker_sessions','clock_provisioning','clock_producer','clock_integration')][string]$Suite,
+    [Parameter(Mandatory=$true)][ValidateSet('smoke','smoke-red','contracts','feed','h1','ifvg','order_block','strategy','replay','state','risk','execution','execution_tester','management','controller','services','migration','observe','broker_sessions','clock_provisioning','clock_producer','clock_integration','simple')][string]$Suite,
     [Parameter(Mandatory=$true)][string]$RunRoot,
     [string]$MetaEditor = 'C:\Program Files\Five Percent Online MetaTrader 5\MetaEditor64.exe',
     [string]$Terminal = 'C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe',
@@ -202,7 +202,7 @@ try {
     $sourceHashes=@{}
     $nativeHeaders=@(Get-ChildItem -LiteralPath (Join-Path $workspace 'mt5/Include/AZ03'),
         (Join-Path $workspace 'mt5/Tests/AZ03') -Filter '*.mqh' -File -Recurse)
-    foreach ($name in @('mt5/Experts/AZ03Harness.mq5','mt5/Experts/AZ03.mq5','mt5/Services/AZ03Network.mq5','mt5/Tests/AZ03/suites.json','scripts/StateLockHelper.ps1',
+    foreach ($name in @('mt5/Experts/AZ03Harness.mq5','mt5/Experts/AZ03.mq5','mt5/Experts/AZ03Simple.mq5','mt5/Services/AZ03Network.mq5','mt5/Tests/AZ03/suites.json','scripts/StateLockHelper.ps1',
         'scripts/test_az03_mql5.ps1')) { $sourceHashes[$name]=Hash (Join-Path $workspace $name) }
     foreach ($item in $nativeHeaders) {
         $name=$item.FullName.Substring($workspace.Length+1).Replace('\','/')
@@ -220,6 +220,8 @@ try {
     $eaSource=Join-Path $experts 'AZ03.mq5'
     Copy-Item -LiteralPath (Join-Path $workspace 'mt5\Experts\AZ03.mq5') -Destination $eaSource
     Copy-Item -LiteralPath (Join-Path $workspace 'mt5\Tests\AZ03\Assert.mqh') -Destination $experts
+    $simpleSource=Join-Path $experts 'AZ03Simple.mq5'
+    Copy-Item -LiteralPath (Join-Path $workspace 'mt5/Experts/AZ03Simple.mq5') -Destination $simpleSource
     $deliberate=if ($Suite -eq 'smoke-red') { 'true' } else { 'false' }
     $testSymbol=if ($ExecutionTestTrading) { 'AZ03-EXEC-'+$nonce.Substring(0,12) } else { 'AZ03-FIXTURE' }
     $executionManifest=$null
@@ -231,6 +233,10 @@ try {
     }
     $header="#define AZ03_RUN_NONCE `"$nonce`"`r`n#define AZ03_DELIBERATE_FAILURE $deliberate`r`n"
     if ($Suite.StartsWith('contracts')) { $header+="#define AZ03_CONTRACT_SUITE`r`n" }
+    if ($Suite -eq 'simple') {
+        if (-not $InputPack -or -not $packFiles.ContainsKey('simple-profile.bin') -or -not $packFiles.ContainsKey('simple-state.bin')) { throw 'Simple requires a hash-bound Python interoperability InputPack' }
+        $header+="#define AZ03_SIMPLE_SUITE`r`n#define AZ03_SIMPLE_PACK_HASH `"$($packFiles['manifest.json'].sha256)`"`r`n"
+    }
     if ($Suite -eq 'services') { $header+="#define AZ03_SERVICES_SUITE`r`n" }
     if ($Suite -eq 'feed') { $header+="#define AZ03_FEED_SUITE`r`n" }
     if ($Suite -eq 'h1') { $header+="#define AZ03_H1_SUITE`r`n" }
@@ -276,7 +282,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $experts 'RunBinding.mqh'),$header)
     $compileLog=Join-Path $run 'compile.log'
     $compiledInputs=@{}
-    foreach ($pair in @(@('mt5/Services/AZ03Network.mq5',$serviceSource),@('mt5/Experts/AZ03Harness.mq5',$source),@('mt5/Experts/AZ03.mq5',$eaSource),
+    foreach ($pair in @(@('mt5/Services/AZ03Network.mq5',$serviceSource),@('mt5/Experts/AZ03Harness.mq5',$source),@('mt5/Experts/AZ03.mq5',$eaSource),@('mt5/Experts/AZ03Simple.mq5',$simpleSource),
         @('mt5/Tests/AZ03/Assert.mqh',(Join-Path $experts 'Assert.mqh')),
         @('RunBinding.mqh',(Join-Path $experts 'RunBinding.mqh')))) {
         $compiledInputs[$pair[0]]=Artifact $pair[1]
@@ -296,6 +302,17 @@ try {
         }
     }
     Compile $source $compileLog
+    if ($Suite -eq 'simple') {
+        foreach ($item in @(Get-ChildItem -LiteralPath (Join-Path $workspace 'mt5/Include/AZ03') -Filter '*.mqh' -File -Recurse)) {
+            $relative=$item.FullName.Substring((Join-Path $workspace 'mt5/Include/AZ03').Length+1)
+            $target=Join-Path (Join-Path $build 'MQL5/Include/AZ03') $relative
+            New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force|Out-Null
+            Copy-Item -LiteralPath $item.FullName -Destination $target
+            $compiledInputs['simple-include/'+$relative.Replace('\','/')]=Artifact $target
+        }
+        $simpleCompileLog=Join-Path $run 'simple-compile.log'
+        Compile $simpleSource $simpleCompileLog
+    }
     if ($Suite -eq 'services') {
         foreach ($item in @(Get-ChildItem -LiteralPath (Join-Path $workspace 'mt5/Include/AZ03') -Filter '*.mqh' -File -Recurse)) {
             $relative=$item.FullName.Substring((Join-Path $workspace 'mt5/Include/AZ03').Length+1)
@@ -429,6 +446,8 @@ ShutdownTerminal=1
     }
     if ($Suite -eq 'replay') { Run-Terminal $ini $summaryPath $ReplayTimeoutSeconds }
     elseif ($Suite -eq 'controller') { Run-Terminal $ini $summaryPath 600 }
+    # 29 real frozen strategy vectors plus restart/controller disk fixtures.
+    elseif ($Suite -eq 'simple') { Run-Terminal $ini $summaryPath 900 }
     else { Run-Terminal $ini $summaryPath }
     if ($Suite -eq 'state') {
         if (-not $ownedStateHelper.WaitForExit(5000) -or $ownedStateHelper.ExitCode -ne 0) { throw 'State helper protocol failed' }
@@ -480,6 +499,10 @@ ShutdownTerminal=1
     if ($Suite -eq 'services') {
         $artifacts['service_compile_log']=Artifact $serviceCompileLog
         $artifacts['service_binary']=Artifact ([IO.Path]::ChangeExtension($serviceSource,'ex5'))
+    }
+    if ($Suite -eq 'simple') {
+        $artifacts['simple_compile_log']=Artifact $simpleCompileLog
+        $artifacts['simple_binary']=Artifact ([IO.Path]::ChangeExtension($simpleSource,'ex5'))
     }
     $artifacts['terminal_binary']=Artifact $runtimeSnapshot
     $artifacts['compiler_binary']=Artifact (Join-Path $build 'MetaEditor64.exe')

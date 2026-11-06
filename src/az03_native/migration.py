@@ -945,7 +945,7 @@ def _validate_observe_startup(startup, binding, *, now=None, home=None):
     return attested
 
 
-def apply_observe(home, artifact, broker, *, now=None, observe_startup=None):
+def apply_observe(home, artifact, broker, *, now=None, observe_startup=None, native_root=None):
     """Crash-resumable local fencing. Native import remains a separate action.
 
     ``observe_startup`` is the strict startup attestation validated by
@@ -957,6 +957,10 @@ def apply_observe(home, artifact, broker, *, now=None, observe_startup=None):
     before the az03_mt5 ownership/state imports are even loaded,
     so a startup refusal never depends on that import chain.
     """
+    # Portable/user terminals may expose Common Files outside ProgramData.
+    # An explicitly observed root still passes the exact binding-directory
+    # and staging guards; it does not authorize import, commit or Live.
+    guard_options = {} if native_root is None else {"staged_root": native_root}
     effective_now = now or datetime.now(UTC)
     artifact_binding = artifact.get("binding") if isinstance(artifact, dict) else None
     _validate_observe_startup(observe_startup, artifact_binding, now=effective_now, home=home)
@@ -970,7 +974,9 @@ def apply_observe(home, artifact, broker, *, now=None, observe_startup=None):
     from az03_mt5.state import ProcessLock
     with (
         ProcessLock(home / "bot.lock"),
-        native_cutover_guard(home, artifact["binding"], artifact=artifact) as staged_root,
+        native_cutover_guard(
+            home, artifact["binding"], artifact=artifact, **guard_options
+        ) as staged_root,
         ownership_guard(home),
     ):
         # Recheck inside every exclusion. Source equality applies to raw bytes,
