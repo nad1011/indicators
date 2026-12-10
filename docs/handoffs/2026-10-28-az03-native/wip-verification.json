@@ -1,0 +1,44 @@
+{
+  "schema": "az03.handoff.wip-checkpoint.v1",
+  "date": "2026-10-28",
+  "timezone": "Asia/Bangkok",
+  "branch": "feature/az03-native-mql5",
+  "parent_commit": "359a626",
+  "authoritative_handoff": "CONTINUE-HERE.md",
+  "release_ready": false,
+  "live_authorized_by_checkpoint": false,
+  "open_tasks": [
+    "13",
+    "S2",
+    "S3",
+    "14",
+    "15"
+  ],
+  "fresh_checks": {
+    "pytest": {
+      "passed": 77,
+      "failed": 5,
+      "errors": 8,
+      "seconds": 14.63,
+      "scope": "Seven WIP Python test files listed in CONTINUE-HERE.md; temp fixtures only"
+    },
+    "ruff": {
+      "passed": true,
+      "scope": "15 changed/new Python files; no auto-fix"
+    },
+    "diff_check": {
+      "passed": true
+    },
+    "native_run": {
+      "performed": false
+    }
+  },
+  "not_transferred": [
+    "credentials",
+    "private-demo-binding",
+    "runtime-account-state",
+    "raw-native-artifacts",
+    "market-databases",
+    "virtual-environment"
+  ]
+}

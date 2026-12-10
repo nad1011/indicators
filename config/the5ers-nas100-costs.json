@@ -1,0 +1,12 @@
+{
+  "source": "https://the5ers.com/asset-specifications/ (Indices tab, NAS100)",
+  "checked_date": "2026-10-07",
+  "commission_evidence": "Official NAS100 commission $0, contract size 1; local MT5 contract metadata confirms tick size 0.01 and tick value USD0.01 per lot.",
+  "spread_evidence": "Local MT5 NAS100 M5 historical spread in broker points; point=0.01. Snapshot median 1.57 price points, 95th percentile 2.0, 99th percentile 2.11.",
+  "limitations": "Recorded bar spread is an OHLC proxy, not ask OHLC. Slippage and future spreads are unknown. Stress uses an additional 2.0 price points and 1.0 price point adverse slippage at each fill; these are deliberately conservative research assumptions, not verified fills. Overnight swap is not yet modeled; money outputs are before financing/swap and are not broker-realistic net returns.",
+  "costs": [
+    {"name": "zero"},
+    {"name": "the5ers_historical_spread", "use_historical_spread": true, "commission_per_lot": 0, "broker_verified": false},
+    {"name": "the5ers_stress", "use_historical_spread": true, "spread_points": 2.0, "slippage_points": 1.0, "commission_per_lot": 0, "broker_verified": false}
+  ]
+}

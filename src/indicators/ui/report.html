@@ -1,0 +1,31 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport"
+ content="width=device-width,initial-scale=1"><title>NAS100 Research</title><style>
+ body{font:14px system-ui;background:#101725;color:#dee6ef;margin:0}main{max-width:1500px;margin:auto;padding:24px}
+ h1{font-size:28px}h2{font-size:19px}.panel{background:#172233;border:1px solid #293b51;border-radius:12px;padding:18px;margin:18px 0}
+ .muted{color:#97acc4}a{color:#6ec8ed}input,select{background:#101725;color:#dee6ef;border:1px solid #40536d;border-radius:6px;padding:9px;margin:4px}
+ table{border-collapse:collapse;width:100%;font-size:12px}td,th{text-align:left;padding:10px;border-bottom:1px solid #293b51;white-space:nowrap}
+ .scroll{overflow:auto}button{background:#237e9d;color:white;border:0;padding:8px;border-radius:5px;cursor:pointer}
+ dialog{background:#172233;color:#dee6ef;border:1px solid #40536d;width:min(850px,85vw);border-radius:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+ .good{color:#40ceb2}.bad{color:#ff8792}.filters{display:flex;flex-wrap:wrap}#count{margin:12px 0}</style>
+ <main><h1>NAS100 · Sweep → MSS → IFVG</h1><p class="muted">Research / mô phỏng · UTC · {{status}}</p>
+ <p>{{warnings}}</p><p>Entry close là giá tham chiếu. Tier không phải xác suất thắng. Lợi nhuận chưa trừ swap/financing; chi phí chưa xác minh không phải net broker thực tế. Trade qua gap chưa xác minh bị loại khỏi thống kê hiệu suất; xem nhãn trong Details.</p>
+ <nav><a href="manifest.json">Manifest</a> · <a href="data_quality.json">Data quality</a> · <a href="trades.csv">All trades CSV</a> ·
+ <a href="trade_journal.md">Sổ nhận xét</a> · <a href="summary.md">Tổng kết</a> · <a href="skipped.csv">Skipped setups</a></nav>
+ <div class="panel">{{chart}}</div><section class="panel"><h2>So sánh từng mô hình</h2><div class="scroll"><table>
+ <thead><tr><th>Variant</th><th>Execution</th><th>Cost</th><th>Trades</th><th>Total R</th><th>Win rate</th><th>PF</th><th>Max DD R</th><th>Sample</th></tr></thead>
+ <tbody>{{stat_rows}}</tbody></table></div></section><section class="panel"><h2>Tất cả giao dịch mô phỏng</h2>
+ <div class="filters"><input id="trade-search" placeholder="Tìm ID, thời gian, nhận xét…"><select id="variant-filter"><option value="">All variants</option></select>
+ <select id="execution-filter"><option value="">All executions</option></select><select id="cost-filter"><option value="">All costs</option></select>
+ <select id="tier-filter"><option value="">All tiers</option></select></div><div id="count"></div><div class="scroll"><table>
+ <thead><tr><th>Entry UTC</th><th>Variant / model / cost</th><th>Direction</th><th>Tier / score</th><th>Net R</th><th>Exit</th><th>Review</th></tr></thead>
+ <tbody id="trade-body"></tbody></table></div><button id="previous">Previous</button> <span id="page"></span> <button id="next">Next</button></section>
+ <dialog id="review"><button id="close-review">Close</button><h2>Trade review</h2><p id="commentary"></p><pre id="details"></pre></dialog></main>
+ <script id="trade-data" type="application/json">{{payload}}</script><script>
+ const rows=JSON.parse(document.getElementById('trade-data').textContent);let page=0;const size=50;
+ const selectors={'variant-filter':'variant','execution-filter':'execution','cost-filter':'cost_scenario','tier-filter':'tier'};
+ Object.entries(selectors).forEach(([id,key])=>{let e=document.getElementById(id);[...new Set(rows.map(r=>String(r[key]??'N/A')))].sort().forEach(v=>{let o=document.createElement('option');o.value=v;o.textContent=v;e.append(o)});e.onchange=()=>{page=0;render()}});
+ document.getElementById('trade-search').oninput=()=>{page=0;render()};
+ function render(){let q=document.getElementById('trade-search').value.toLowerCase();let filtered=rows.filter(r=>JSON.stringify(r).toLowerCase().includes(q)&&Object.entries(selectors).every(([id,key])=>!document.getElementById(id).value||String(r[key]??'N/A')===document.getElementById(id).value));
+ page=Math.min(page,Math.max(0,Math.ceil(filtered.length/size)-1));let body=document.getElementById('trade-body');body.replaceChildren();filtered.slice(page*size,(page+1)*size).forEach(r=>{let tr=document.createElement('tr');[r.entry_time,r.variant+' / '+r.execution+' / '+r.cost_scenario,r.direction,(r.tier??'N/A')+' / '+(r.total??'N/A'),r.net_r.toFixed(3),r.exit_reason].forEach((v,i)=>{let td=document.createElement('td');td.textContent=v;if(i===4)td.className=r.net_r>=0?'good':'bad';tr.append(td)});let td=document.createElement('td'),b=document.createElement('button');b.textContent='Details';b.onclick=()=>{document.getElementById('commentary').textContent=r.commentary_vi;document.getElementById('details').textContent=JSON.stringify(r,null,2);document.getElementById('review').showModal()};td.append(b);tr.append(td);body.append(tr)});
+ document.getElementById('count').textContent=filtered.length+' / '+rows.length+' trades';document.getElementById('page').textContent=(page+1)+' / '+Math.max(1,Math.ceil(filtered.length/size));}
+ document.getElementById('previous').onclick=()=>{page=Math.max(0,page-1);render()};document.getElementById('next').onclick=()=>{page++;render()};document.getElementById('close-review').onclick=()=>document.getElementById('review').close();render();</script></html>

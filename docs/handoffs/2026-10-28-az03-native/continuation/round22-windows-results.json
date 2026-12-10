@@ -1,0 +1,927 @@
+{
+  "schema": "az03-round22-windows-results-v1",
+  "source_commit": "53cc7d7b16dea3e9dcfcf209c58fb20656994326",
+  "status": "CODE_INCOMPLETE_NATIVE_INTEGRATION_PENDING",
+  "compiler_version": "5.0.0.6230",
+  "compiler_sha256": "cf2750bde55d98a1f3b4e56bcdd4f59300d0cff5caa6760985f7ef2c2cc12229",
+  "reference_manifest_sha256": "84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a",
+  "native_source_closure_sha256": "77f1ccb01724e4ba0c2f72d22a1fb3f5024af9b64906d8ff655e4b9b32b8cf05",
+  "product_compilations": [
+    {
+      "deployed": false,
+      "log_sha256": "b66bf2ccde25fa1432bef5d823e4119fe182f8fb19753b3121a9922ffaf22366",
+      "result": "Result: 0 errors, 0 warnings, 24264 ms elapsed, cpu='X64 Regular'",
+      "source": "Experts\\AZ03.mq5",
+      "executed": false
+    },
+    {
+      "deployed": false,
+      "log_sha256": "ec0efbd6eaec5242cf45b9d1185ab50b949a0020aa687b8449863ea281f44217",
+      "result": "Result: 0 errors, 0 warnings, 6374 ms elapsed, cpu='X64 Regular'",
+      "source": "Services\\AZ03Network.mq5",
+      "executed": false
+    }
+  ],
+  "compile_only_common_harness": {
+    "binding": "compile_only_placeholders_not_runtime_authorization",
+    "deployed": false,
+    "log_sha256": "da1fc72b17dd2e4aeaf9d189479a254b6bedf2c3807ed90321d77054681a69e1",
+    "executed": false,
+    "result": "Result: 0 errors, 0 warnings, 17452 ms elapsed, cpu='X64 Regular'",
+    "source_commit": "53cc7d7b16dea3e9dcfcf209c58fb20656994326"
+  },
+  "registry": {
+    "suites": 22,
+    "predicted_cases": 3720,
+    "sha256": "ed4ab26c5a4f445162c59492c90da14e89f5084d7a68066b1529314ff6b25d9c",
+    "git_blob": "4db82da2c87bcf54e2e8472278fb2513f17a1281"
+  },
+  "matrix_totals": {
+    "attempted_suites": 22,
+    "accepted_suites_including_expected_red": 18,
+    "complete_but_rejected_suites": 3,
+    "fatal_without_summary_suites": 1,
+    "accepted_case_count_including_expected_red": 2325,
+    "summary_case_count_all_complete_suites": 3118,
+    "logged_assertions_all_original_matrix_runs": 3604,
+    "unexpected_logged_failures": 15,
+    "note": "Logged assertions from incomplete suites are diagnostic only. Extra P4 and strategy600 runs are excluded from totals."
+  },
+  "runs": [
+    {
+      "tag": "round22-diagnostic-strategy600",
+      "suite": "round22-diagnostic-strategy6",
+      "registry_expected": null,
+      "observed_case_count": null,
+      "observed_failed": null,
+      "summary_complete": false,
+      "journal_current_assertions": 486,
+      "journal_current_failed": 4,
+      "failed_assertions": [
+        "strategy_bad_step_rejected_5",
+        "strategy_bad_step_valid_retry_5",
+        "strategy_bad_step_rejected_6",
+        "strategy_bad_step_valid_retry_6"
+      ],
+      "fatal_errors": [
+        "array out of range in 'StrategyCases.mqh' (332,48)"
+      ],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": false,
+      "standard_guarded_runner_invocation": false,
+      "satisfies_registered_suite_gate": false,
+      "diagnostic_only": true,
+      "configured_runtime_timeout_seconds": 600,
+      "wrapper_elapsed_seconds": 336.405,
+      "wrapper_exit_code": -1,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "7e77abdc9cf9831d59bcda6750e29ffcdf6cd99db98213ed76a989453a37e85c",
+      "summary_sha256": null,
+      "journal_sha256": "f297ea32d151689d424bf8590c3967d3508f8d15f8dccb02bd7762162c20444b",
+      "outcome": "FATAL_NO_SUMMARY"
+    },
+    {
+      "tag": "round22-matrix-broker_sessions01",
+      "suite": "broker_sessions",
+      "registry_expected": 134,
+      "observed_case_count": 134,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 134,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 31.104,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "321a2065e6a23001a6d2bdee283f5a2a1ee8800ab450e4cd3da8fed5ac46925c",
+      "summary_sha256": "c56fb1b26c2e34463a55043f0b0e24e28ca71836fd2153e98ce07ee59fdd7056",
+      "journal_sha256": "5af97bf3d6a267432d8fceea4446d347880787d421a12fb60ba798a920046087",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-clock_integration01",
+      "suite": "clock_integration",
+      "registry_expected": 97,
+      "observed_case_count": 97,
+      "observed_failed": 3,
+      "summary_complete": true,
+      "journal_current_assertions": 97,
+      "journal_current_failed": 3,
+      "failed_assertions": [
+        "round20_candidate_loop_published",
+        "round20_candidate_confirm_commits_policy",
+        "round20_candidate_result_unchanged_after_confirm"
+      ],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": false,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": false,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 84.8,
+      "wrapper_exit_code": 1,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "575fc1006778a30c8aebd64129b82dcf69e493a061cfe4734e4b9d3fe905a928",
+      "summary_sha256": "2ebafeaa01cd49fbfd822761f21feea2df7dedc92b5057fd2a09b2eab2714313",
+      "journal_sha256": "212dcaf8851c655ce4430efcf1192976c4782990185b96ba227b780989bf3c8c",
+      "outcome": "ASSERT_FAILURE"
+    },
+    {
+      "tag": "round22-matrix-clock_producer01",
+      "suite": "clock_producer",
+      "registry_expected": 85,
+      "observed_case_count": 85,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 85,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 29.622,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "bbff50bd019ae00dd6d2b07f8864151e36a90854b446ee65e663c18cfb1efe6a",
+      "summary_sha256": "1b9627f721ebde503d792022af3c2f3d11f6715ad44fdecff33a43fe68e68163",
+      "journal_sha256": "1d47ff4cefe751da5db061155c78918949061a4122aa93075dceeae1c0b3eb76",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-clock_provisioning01",
+      "suite": "clock_provisioning",
+      "registry_expected": 81,
+      "observed_case_count": 81,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 81,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 21.721,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "e241dcecbeca0417ae8edbee7cd231374588d3af80bc94ce9be0a96905f2989d",
+      "summary_sha256": "34042ba5a173a834b77f8d0a4be4a39aeb6f639da979f0726a408fd01f9f40bc",
+      "journal_sha256": "60ab916b106cd00356296583eeecbb7ef5e7e1ac5d94ae548cc42427f5b67430",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-contracts01",
+      "suite": "contracts",
+      "registry_expected": 135,
+      "observed_case_count": 135,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 135,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 23.476,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "9b23f625edb0968ee9e8dcf744e4da0005a908eb274f113383d06a7452e35dd7",
+      "summary_sha256": "d00f73aa673996ef13c376b60f2177e5cc2cfaa74400640653d0f91ead707339",
+      "journal_sha256": "cd546733065d307c6da6b649f27aa96cad48cfd3742c2dfee03bb9ba898cbbe9",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-controller01",
+      "suite": "controller",
+      "registry_expected": 338,
+      "observed_case_count": 324,
+      "observed_failed": 3,
+      "summary_complete": true,
+      "journal_current_assertions": 324,
+      "journal_current_failed": 3,
+      "failed_assertions": [
+        "phase_fixture_has_real_feed_strategy_bot_and_manual_evidence_0",
+        "phase_fixture_has_real_feed_strategy_bot_and_manual_evidence_1",
+        "clock_recovery_timer_accepts_operating_frame"
+      ],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": false,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": false,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 600,
+      "wrapper_elapsed_seconds": 478.728,
+      "wrapper_exit_code": 1,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "be21100368ca21534e6a1503e7159a72b74b3ff00ea86f6452ad648ef3615214",
+      "summary_sha256": "678264b009c86665c73ec3ddb8538ee8cb5b0aecb274a1502be2206aec5eb05d",
+      "journal_sha256": "208a6db73c29de0427893531c927f400a406b0fcf546fa73d8ddcd734474d0e5",
+      "outcome": "CASE_COUNT_MISMATCH_AND_ASSERT_FAILURE"
+    },
+    {
+      "tag": "round22-matrix-execution01",
+      "suite": "execution",
+      "registry_expected": 234,
+      "observed_case_count": 234,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 234,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 32.284,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "0b9286a7411c02aa5a3c7b0c3fa44a9c59549c8a866e3dfcdad49d5ed9912288",
+      "summary_sha256": "2942daae80e035e56a0dcec85ce12c85de5546a4a317834bd4721622114a47bd",
+      "journal_sha256": "864e58e12e40ddebe2195d40f3692b2bc32d6e06cac3394a789bb23edbd48a01",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-execution_tester01",
+      "suite": "execution_tester",
+      "registry_expected": 64,
+      "observed_case_count": 64,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 64,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 27.093,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "1dc4a1f03810e500dde68e2c32cea2b37b8975b7c190839d30eb06144aa013ed",
+      "summary_sha256": "2d569c879a6c73fa4e6eb36dc28f4a0995c97c5b00ec7f3cb1bd01d754c95f84",
+      "journal_sha256": "2aeb668f429630b5c4d1fa0b7fad42669e0a2f7250c75d5e0c12a30a2855d163",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-feed01",
+      "suite": "feed",
+      "registry_expected": 72,
+      "observed_case_count": 72,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 72,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 24.453,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "8781c03c866d0572c24d489e37ed570724f3d5ce82828bbc2d06df3daae89ca3",
+      "summary_sha256": "7ec4f66d4b80a0b69fd986ffd50bb8496da5f8ea8d638c811a0f6908723c271c",
+      "journal_sha256": "64c945efa9316f45dbc274b192f3946b8a111da345168d134b27168c35b8d1ed",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-h101",
+      "suite": "h1",
+      "registry_expected": 118,
+      "observed_case_count": 118,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 118,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 32.969,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "4fb6816eec08ef4825eadcb6e29e5b215fef6cadb0d502d5c4f3e978af690d91",
+      "summary_sha256": "f9576d6414e80b6570fb7d03b691d659305b7a8269e87f5a54b50af28e271235",
+      "journal_sha256": "e016537ea36206de145206bfacc6f7074d9f8582dcee5a11f660c77dd338dd57",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-ifvg01",
+      "suite": "ifvg",
+      "registry_expected": 253,
+      "observed_case_count": 253,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 253,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 36.468,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "d05d27149bd84b6c7b70f27187ff359b5ee2bdbf015c927e94d19fa2b08f9355",
+      "summary_sha256": "665b752a55804c96b44e754b4a62d52380e9cc7b92331bd8ceb9cb1a194c11c7",
+      "journal_sha256": "95cb870a6d6824f3161e2e55d87d9913704ad57f72bebf6de404d921118c47eb",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-management01",
+      "suite": "management",
+      "registry_expected": 403,
+      "observed_case_count": 403,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 403,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 37.119,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "13f67ec37cd773017d80bfeb152d733f742ab0f042087acae968b46f3d412d29",
+      "summary_sha256": "84d1d427f2fa440c21bfca74a3e1b3b6598f93d29ec26669b8dd422daa1300cc",
+      "journal_sha256": "52627e76bbd0de8a1c6c6469ff637e7226cbdabfbc9a91b1b86ffe263d5daba7",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-migration01",
+      "suite": "migration",
+      "registry_expected": 33,
+      "observed_case_count": 33,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 33,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 24.842,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "24e0ed2eac659cf1a3fa0dfba45e9658e874da39e12e8fcb4feac2139c182b01",
+      "summary_sha256": "ce81128d4e5117af146399174b7170340328fbd6aca6d47e444ae71e7e035750",
+      "journal_sha256": "1f96739a3b60b7641a1b486f71c031f93026c40c1c205e9b0af8a9901df16d34",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-observe01",
+      "suite": "observe",
+      "registry_expected": 52,
+      "observed_case_count": 52,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 52,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 28.62,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "e60bca4b8de7d8fa60d9bfa90f1b5798c14dbf00e63c976bbbb4b76e16091bba",
+      "summary_sha256": "253e985a1472ff59ce8bf2c8383b64ada126c786430f2302770bd555ebab5cdf",
+      "journal_sha256": "c3192103b18117b3170a99abe416b4cf545c4c9a11ee0c30ef06705c49998dd4",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-order_block01",
+      "suite": "order_block",
+      "registry_expected": 431,
+      "observed_case_count": 431,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 431,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 30.614,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "fd0b3036a080b33232d9c1ed01472e8aa87ae93155a1cdd89a2df1ce482d9012",
+      "summary_sha256": "c7eac19f7091db99f00e90fd351e33143c832584ef3e18ed0b5f4affe5513a30",
+      "journal_sha256": "cb83a21e8a3b5e4b7e653a6de098faf7e143bd595db4891255a8b8f1f2bfd8f5",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-replay01",
+      "suite": "replay",
+      "registry_expected": 13,
+      "observed_case_count": 13,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 13,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 1800,
+      "wrapper_elapsed_seconds": 358.211,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "c336a52bfedc8ddc1b74a5d5c04edc2ccd9812c27d6dceabfcfbb9c8aeff6beb",
+      "summary_sha256": "e16ba2d67448c0f6a50d88d5e709425153b33380977ea27e098e3396757d211d",
+      "journal_sha256": "fee99831511992b95976eb2bc76c9b16edbf267d2b7f6d5e2c399311c8a1ca29",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-risk01",
+      "suite": "risk",
+      "registry_expected": 112,
+      "observed_case_count": 112,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 112,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 25.052,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "ca25ed22e2815a035b41f4d30ac0e5176160f9d2cd29cdb61df6fd4291f7b73c",
+      "summary_sha256": "2ec6c06461c3c1b461ac1611ce2a2077bba6de59b50425f432dce2404dad2dbf",
+      "journal_sha256": "17f60e272a542c4fe9cb01adbda0d833171f2f77dfd6bd2abb2de3f0c30fd203",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-services01",
+      "suite": "services",
+      "registry_expected": 372,
+      "observed_case_count": 372,
+      "observed_failed": 5,
+      "summary_complete": true,
+      "journal_current_assertions": 372,
+      "journal_current_failed": 5,
+      "failed_assertions": [
+        "round20_legacy_restart_producer_not_restored",
+        "round20_candidate_stale_challenge_refused",
+        "round20_candidate_wrong_marker_refused",
+        "round20_candidate_substituted_digest_refused",
+        "round20_candidate_expired_refused"
+      ],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": false,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": false,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 51.015,
+      "wrapper_exit_code": 1,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "07703bec09a7920a7bbd7846da765b59205395050702bc9025a098435ca0a43a",
+      "summary_sha256": "2e1939b94b89f9472224ffc44bc1466dfae722f51ac227bc9962b1263b775964",
+      "journal_sha256": "c70afdc00af90fd3d039a6468df0172eb008ea5a9e1e3f96201df8265a57b916",
+      "outcome": "ASSERT_FAILURE"
+    },
+    {
+      "tag": "round22-matrix-smoke-red01",
+      "suite": "smoke-red",
+      "registry_expected": 1,
+      "observed_case_count": 1,
+      "observed_failed": 1,
+      "summary_complete": true,
+      "journal_current_assertions": 1,
+      "journal_current_failed": 1,
+      "failed_assertions": [
+        "actual_native_version"
+      ],
+      "fatal_errors": [],
+      "expected_red_propagation": true,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 20.888,
+      "wrapper_exit_code": 1,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "31cc9f2cc72d253c8677c454346063ab9eb33f4c93db7bd447d07b42b36a57c2",
+      "summary_sha256": "32e0ff697417eb876b37f384cc83547572912a5afda297f6f2ee8eab8a0a9eee",
+      "journal_sha256": "52a0c175be9f9d7a00f623ad019cd13aabd632e27499b91f515c5a1965c5d580",
+      "outcome": "EXPECTED_RED"
+    },
+    {
+      "tag": "round22-matrix-smoke01",
+      "suite": "smoke",
+      "registry_expected": 1,
+      "observed_case_count": 1,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 1,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 19.581,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "5d05d7769e9280801a7fddd669c0d9f22140ab2a5da6f9cdf5eb594ee7c66b97",
+      "summary_sha256": "13692283a5ba47f783607ec603827aee09ff42de53e9c2ee1f78d5e638914ddb",
+      "journal_sha256": "502d90711e0a737a5cd52674523329e5577d6b7aa18197b720ddd26f7db12204",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-state01",
+      "suite": "state",
+      "registry_expected": 103,
+      "observed_case_count": 103,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 103,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": true,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 27.42,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "57e40050f564699fa6d7dc715ad58a9f7796e1eea22a44cc79fd1a47ebc78422",
+      "summary_sha256": "e918d702399d6aba9f9acdc7b218ee56ed23ecdd14d1a0bf257c511d477c0c77",
+      "journal_sha256": "77d181d2e18fae6b2c4326fa1b9d0a39d03d18fec374e55aa2b78ffed6b39012",
+      "outcome": "PASS"
+    },
+    {
+      "tag": "round22-matrix-strategy01",
+      "suite": "strategy",
+      "registry_expected": 588,
+      "observed_case_count": null,
+      "observed_failed": null,
+      "summary_complete": false,
+      "journal_current_assertions": 486,
+      "journal_current_failed": 4,
+      "failed_assertions": [
+        "strategy_bad_step_rejected_5",
+        "strategy_bad_step_valid_retry_5",
+        "strategy_bad_step_rejected_6",
+        "strategy_bad_step_valid_retry_6"
+      ],
+      "fatal_errors": [
+        "array out of range in 'StrategyCases.mqh' (332,48)"
+      ],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": false,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": false,
+      "diagnostic_only": false,
+      "configured_runtime_timeout_seconds": 55,
+      "wrapper_elapsed_seconds": 86.64,
+      "wrapper_exit_code": 1,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "6e9b49e6a498c5c35928dbc9b6f0889dec48e4c8ce34ee70db00057f5657b914",
+      "summary_sha256": null,
+      "journal_sha256": "2c12eadfc14c24084669806ec9b8d8c7c6cb3f16d15879f1e4612d8f9ae88b63",
+      "outcome": "FATAL_NO_SUMMARY"
+    },
+    {
+      "tag": "round22-standalone-controller01",
+      "suite": "controller",
+      "registry_expected": 14,
+      "observed_case_count": 14,
+      "observed_failed": 0,
+      "summary_complete": true,
+      "journal_current_assertions": 14,
+      "journal_current_failed": 0,
+      "failed_assertions": [],
+      "fatal_errors": [],
+      "expected_red_propagation": false,
+      "accepted_current_source_proof": true,
+      "standard_guarded_runner_invocation": true,
+      "satisfies_registered_suite_gate": false,
+      "diagnostic_only": true,
+      "configured_runtime_timeout_seconds": 600,
+      "wrapper_elapsed_seconds": 73.529,
+      "wrapper_exit_code": 0,
+      "compile_errors": 0,
+      "compile_warnings": 0,
+      "compile_log_sha256": "a356b0b6a710a178c2a94311f0d3a6bb28e4c68d59405a11579f7af405be4356",
+      "summary_sha256": "2279625c6e9f5dba85d890fca09bf42e1823e360fa0870247b9d33b40d3837d0",
+      "journal_sha256": "538b13066ad6939bc683c48b8e7a7c013b7bab10d83fbf49f8e27a78aaac0c43",
+      "outcome": "PASS"
+    }
+  ],
+  "proof_revalidation": {
+    "proofs_checked": 22,
+    "accepted": 19,
+    "rejected": 3,
+    "includes_one_p4_standalone": true,
+    "strategy_fatal_runs_have_no_proof": true
+  },
+  "full_python": {
+    "passed": 3010,
+    "skipped": 22,
+    "failed": 0,
+    "exit": 0,
+    "seconds": 189.66,
+    "log_sha256": "4a31b8446ee2278898fe211020809df22b51e12424fe7be7b1daa9f39e2eefbc",
+    "timing": "Before native matrix on the same unchanged frozen tracked source."
+  },
+  "strategy600_runner": {
+    "source_commit": "53cc7d7b16dea3e9dcfcf209c58fb20656994326",
+    "scope": "strategy diagnostic only; not release evidence",
+    "timeout_seconds": 600,
+    "user_approved": true,
+    "tracked_runner_changed": false,
+    "tracked_runner_sha256": "791dd97adce6f95ab4d21d307187588661f00485a65b340e6231ce876b1a0745",
+    "actual_diagnostic_runner_sha256": "8fb46da3fee9749bdd2f6dd3ae31973683180ba8ff66ae7fff7d15c3d5f717e4",
+    "changes": [
+      "workspace root adapted for ignored script location",
+      "non-controller/replay Run-Terminal timeout explicitly 600 seconds",
+      "refuse every suite except strategy"
+    ]
+  },
+  "strategy600_fatal_result": {
+    "retained_by": "local_diagnostic_orchestrator_after_native_fatal_error",
+    "observed_utc": "2026-11-01T13:14:57.176037+00:00",
+    "configured_timeout_seconds": 600,
+    "fatal_errors": [
+      {
+        "type": "array_out_of_range",
+        "source": "StrategyCases.mqh",
+        "line": 332,
+        "column": 48
+      }
+    ],
+    "native_result": "FATAL_ERROR_NO_SUMMARY",
+    "cancel_remaining_runner_wait": true,
+    "reason": "Tester already stopped after OnInit fatal error; additional summary wait cannot complete this invocation.",
+    "journal_sha256": "f297ea32d151689d424bf8590c3967d3508f8d15f8dccb02bd7762162c20444b",
+    "accepted_release_proof": false
+  },
+  "controller_coverage": {
+    "lifecycle_previous_11": {
+      "startup_history_recovers_without_entry": [
+        "PASSED"
+      ],
+      "interleaved_startup_respects_feed_and_publication_work_caps": [
+        "PASSED"
+      ],
+      "empty_rates_recover_without_state_deletion": [
+        "PASSED"
+      ],
+      "freshly_closed_setup_processed_once_in_observe": [
+        "PASSED"
+      ],
+      "daily_baseline_missing_blocks_entry_only": [
+        "PASSED"
+      ],
+      "native_pause_confirmation": [
+        "PASSED"
+      ],
+      "pause_preserves_effective_live_management": [
+        "PASSED"
+      ],
+      "native_observe_confirmation": [
+        "PASSED"
+      ],
+      "idle_volatile_health_advances_without_overwriting_committed_feed": [
+        "PASSED"
+      ],
+      "controller_literal_disk_restart": [
+        "PASSED"
+      ],
+      "controller_controls_and_feed_cursor_recovered": [
+        "PASSED"
+      ]
+    },
+    "clock_capability_cases": {
+      "fresh_calendar_independent_clock_capability_0": [
+        "PASSED"
+      ],
+      "fresh_calendar_independent_clock_capability_1": [
+        "PASSED"
+      ],
+      "fresh_calendar_independent_clock_capability_2": [
+        "PASSED"
+      ],
+      "fresh_calendar_independent_clock_capability_3": [
+        "PASSED"
+      ],
+      "fresh_calendar_independent_clock_capability_4": [
+        "PASSED"
+      ],
+      "fresh_calendar_independent_clock_capability_5": [
+        "PASSED"
+      ],
+      "fresh_calendar_independent_clock_capability_6": [
+        "PASSED"
+      ],
+      "fresh_calendar_independent_clock_capability_7": [
+        "PASSED"
+      ],
+      "fresh_calendar_independent_clock_capability_8": [
+        "PASSED"
+      ]
+    },
+    "recovery_cases": {
+      "manual_confirmation_literal_disk_recovery": [
+        "PASSED"
+      ],
+      "operating_recovery_stage_candidate": [
+        "PASSED"
+      ],
+      "operating_recovery_stage_lineage": [
+        "PASSED"
+      ],
+      "operating_recovery_conflict_refused": [
+        "PASSED"
+      ],
+      "operating_fix_recovery_stage_five_arg_refuses": [
+        "PASSED"
+      ],
+      "operating_fix_first_recovery_single_lineage": [
+        "PASSED"
+      ],
+      "clock_recovery_init": [
+        "PASSED"
+      ],
+      "clock_recovery_configuration": [
+        "PASSED"
+      ],
+      "clock_recovery_policy_authorized": [
+        "PASSED"
+      ],
+      "clock_recovery_challenge_read": [
+        "PASSED"
+      ],
+      "clock_recovery_marker_published": [
+        "PASSED"
+      ],
+      "clock_recovery_fixture_head_verified": [
+        "PASSED"
+      ],
+      "clock_recovery_short_root_home_fits_bound": [
+        "PASSED"
+      ],
+      "clock_recovery_timer_accepts_operating_frame": [
+        "FAILED"
+      ],
+      "clock_recovery_confirm_success": [
+        "PASSED"
+      ],
+      "round20_item3_recovery_checkpoint_lineages_committed": [
+        "PASSED"
+      ],
+      "clock_recovery_confirm_stale_refused_without_mutation": [
+        "PASSED"
+      ],
+      "clock_recovery_pending_order_refused_without_mutation": [
+        "PASSED"
+      ]
+    },
+    "latch_cases": {},
+    "summary_metrics": {
+      "startup_schedule": {
+        "tick_calls": 14,
+        "timer_calls": 13,
+        "max_feed_work": 8,
+        "max_publication_work": 16,
+        "max_timer_ms": 8970.282
+      },
+      "startup_backfill": {
+        "send_count": 0
+      },
+      "new_close": {
+        "processed": 1
+      },
+      "processing_latency": {
+        "max_callback_ms": 11499.611,
+        "restart_load_ms": 3.315
+      }
+    },
+    "management_assertions_skipped_per_order": 7,
+    "management_orders_with_failed_seed": 2,
+    "common_path_length_units": 58,
+    "limitations": [
+      "A passing combined assertion proves its stated conjuncts only.",
+      "Management phase fixture seeds fail for both orders; their seven subsequent assertions per order are skipped.",
+      "No new assertion verifies stale/pending journal sequence and record digest invariance in addition to state digest.",
+      "Exported clock-policy content/authority checks still need explicit evidence; file existence is insufficient.",
+      "L6/L7 end-to-end latch behavior is not inferred from L5 success."
+    ]
+  },
+  "services_namespace": {
+    "helper_magic": "9821",
+    "same_namespace_reused": true,
+    "retained_candidate_result_and_journal_exist": true,
+    "create_requires_absent_journal": true,
+    "individual_negative_conjunct_values_not_instrumented": true
+  },
+  "preservation": {
+    "tracked_product_fixtures_registry_runner_unchanged": true,
+    "demo_tool_original_hashes_restored": true,
+    "research_database_original_hash_restored": true,
+    "approved_background_production_pid_stopped": 20760
+  },
+  "actions": {
+    "product_deployed": false,
+    "migration_committed": false,
+    "trust_changed": false,
+    "live_enabled": false,
+    "real_telegram_sent": false,
+    "real_account_trade_requests": false
+  }
+}

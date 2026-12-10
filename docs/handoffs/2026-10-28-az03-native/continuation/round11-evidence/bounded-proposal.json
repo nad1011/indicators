@@ -1,0 +1,42 @@
+{
+  "schema": "az03.bounded-proposal-manifest.v1",
+  "generated_utc": "2026-10-30T07:47:36.810970+00:00",
+  "input_capture_utc": "2026-10-30T06:55:07.807777+00:00",
+  "bounded_until_utc": "2026-10-30T06:55:08+00:00",
+  "expired": true,
+  "ready_to_apply": false,
+  "confirmed": false,
+  "build_hash": "4fe32cc47b54211c1337dd8d4b7f3dc46c60e2f69ed82bff475055621a5cc0ec",
+  "reference_hash": "84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a",
+  "controller_nonce": "9db4573dbe3d4ef1b51fb233344a6cc3",
+  "proposal_sha256": "b8ba725db9e23776aa2ac2b497eab57a63299bb755051bb0de4827ced679208a",
+  "proposal_bytes": 6394,
+  "clock_rows": 8,
+  "ny_tzdata_version": "2026.5",
+  "ny_tzif_sha256": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
+  "coverage": {
+    "m5": {
+      "supplied": 256,
+      "completed_with_successor": 255,
+      "first_server": 1793273100,
+      "last_close_server": 1793354100
+    },
+    "h1": {
+      "supplied": 128,
+      "completed_with_successor": 127,
+      "first_server": 1792699200,
+      "last_close_server": 1793350800
+    }
+  },
+  "migration_artifact_sha256": "eda83d8a1bbbcd924dccebb77637a5b1a3e58f707f1ba39ba98f1ff7d3959928",
+  "migration_unchanged": true,
+  "risk_policy": "Initial capital USD100000 x 1% = fixed USD1000 price risk; costs additional",
+  "limitations": [
+    "Historical bounded mapping only; ends one second after actual sampled quote.",
+    "Expired proposal must not be presented as ready or confirmed.",
+    "Oct25 alignment has only21 paired returns; alternatives retained.",
+    "Broker future DST/transition rule unverified; Oct24 is an explicit unmapped gap.",
+    "Refresh read-only evidence and prepare a new forward-evidenced proposal before MT5 Review/Confirm.",
+    "No attachment, migration fence/import/commit, order, SLTP or Telegram action."
+  ]
+}

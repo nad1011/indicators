@@ -1,0 +1,77 @@
+{
+  "schema": "az03-round21-windows-results-v1",
+  "source_commit": "dbce25631eb7573bacf3c630322d353c166ff351",
+  "status": "CODE_INCOMPLETE_NATIVE_INTEGRATION_PENDING",
+  "compiler_version": "5.0.0.6230",
+  "compiler_sha256": "cf2750bde55d98a1f3b4e56bcdd4f59300d0cff5caa6760985f7ef2c2cc12229",
+  "reference_manifest_sha256": "84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a",
+  "native_source_closure_sha256": "e71f6c2fb800669da7f2714980bc06f007fe87b05b80f99c72454696c17049d3",
+  "product_compilations": [
+    {
+      "deployed": false,
+      "log_sha256": "dc146cf886d36af77ee3475ad4f81936d81241829b92c219c271e19ec264d6e5",
+      "result": "Result: 0 errors, 0 warnings, 21427 ms elapsed, cpu='X64 Regular'",
+      "source": "Experts\\AZ03.mq5",
+      "executed": false
+    },
+    {
+      "deployed": false,
+      "log_sha256": "0027224192f7bb75d1a23767271c25dcc1f37fa8d2e69a00067835b550508ee7",
+      "result": "Result: 0 errors, 0 warnings, 6241 ms elapsed, cpu='X64 Regular'",
+      "source": "Services\\AZ03Network.mq5",
+      "executed": false
+    }
+  ],
+  "common_harness": {
+    "errors": 2,
+    "warnings": 0,
+    "setup_compile_attempts": 12,
+    "runtime": "NOT_RUN",
+    "observed_case_count": null,
+    "accepted_proofs": 0,
+    "diagnostics": [
+      "mt5/Tests/AZ03/ServiceRuntimeCases.mqh(536,73) : error 199: wrong parameters count, 1 passed, but 2 requires",
+      "mt5/Tests/AZ03/ClockIntegrationCases.mqh(1464,21) : error 125: variable already defined"
+    ],
+    "compile_logs_sha256": [
+      "500cfad980d5311cbabaed819013545b2f7584085142850aff3579b9eba8ce50",
+      "1d1101815ce42da13659936626cc394973285ee5a562f5c9a608186480836cc8",
+      "4a37e25986d2a078fc397682833ff89106cac9b25874b5726cf39a2984e19bc0",
+      "17f3fb7fc5cd36f901205d3ef109f3aacbd9500660a5d71fe1cda11c8f89bc8f",
+      "0c636e48e1ef04e914e174b488e0d59ece2c94e94fc2dd7904d1a0f0be1d7630",
+      "6865de38ab0650f727d235c5ab18baa1e588854b91cf980db8d4d8404a3e8036",
+      "a1a6f143e6010b5d74aac9301110acc12a5e943f3ac2ac2927912606ddd45bf1",
+      "76d8c1a4104517a76cc9b73cd57a3b9a84e7abe7a6def20aae6626b131dd565c",
+      "832d7e9214488d980a8b9d4d9ae490fd3ba01573cf04694d97def885e15f9e04",
+      "dabf7491bf7849c89547c74a4ca71a693a9f8ca7c06e1ffdb9ac69927f0cb35c",
+      "2264a1530b7e55296b5d7551935dea0acb3ce63e98cb1b9acf9625e8c5672c6a",
+      "ba71896f6b1a77c4054d310c4bcf23921d18ef2f28ded2e97705ba8f21b72dd7"
+    ]
+  },
+  "registry": {
+    "suites": 22,
+    "predicted_cases": 3720,
+    "sha256": "ed4ab26c5a4f445162c59492c90da14e89f5084d7a68066b1529314ff6b25d9c"
+  },
+  "full_python": {
+    "passed": 3010,
+    "skipped": 22,
+    "failed": 0,
+    "seconds": 163.73,
+    "exit": 0,
+    "log_sha256": "4e0f16218333ff3df54f41acefd2fa6da1c2a7cdf5c551c68a219e9a4e034e3d"
+  },
+  "preservation": {
+    "native_source_unchanged": true,
+    "product_fixtures_runner_unchanged": true,
+    "isolated_demo_tool_hashes_restored": true,
+    "research_database_original_hash_restored": true
+  },
+  "actions": {
+    "live_enabled": false,
+    "telegram_sent": false,
+    "product_deployed": false,
+    "migration_committed": false,
+    "native_runtime_started": false
+  }
+}

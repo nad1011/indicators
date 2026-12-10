@@ -1,0 +1,43 @@
+{
+  "candidate_id": "10c8536cdd483d02ff72b961",
+  "config": {
+    "filter": {
+      "family": "sweep_mss_ifvg",
+      "threshold": 65,
+      "session": "NY_cash",
+      "direction": "both",
+      "h1": "aligned",
+      "smt": "no_bonus",
+      "target_r": null,
+      "hours": 24,
+      "flat_hour": null,
+      "breakeven_r": null
+    },
+    "target_r": 5,
+    "exit_rule": {
+      "hours": 24,
+      "flat_hour": 16,
+      "flat_minute": 0,
+      "breakeven_r": 0.5,
+      "structure_breakeven_bars": null,
+      "trail_mode": "bars",
+      "trail_activation_r": 1,
+      "trail_distance": 0.05,
+      "trail_lookback": 7,
+      "stagnation_bars": null,
+      "stagnation_min_r": 0.5
+    },
+    "profile": "extended_bar_trail"
+  },
+  "risk_fraction": 0.01,
+  "initial_equity_usd": 10000,
+  "historical_equity_drawdown_limit_pct": 10,
+  "historical_cap_passed": true,
+  "retrospective": true,
+  "independently_validated": false,
+  "data_cutoff": "2026-10-06T17:20:00+00:00",
+  "order_execution_enabled": false,
+  "simulator_implementation_hash": "0281e8779a6782efe667bf649b24b2796630e1ac8d0459f38d889602a3abc6e8",
+  "bootstrap_fraction_drawdown_above10": 0.1955,
+  "purpose": "Frozen candidate for future paper observation; not verified live account protection"
+}

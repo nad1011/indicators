@@ -1,0 +1,28 @@
+00:32:32.617 p4 localinput begin mono=17794546
+00:32:32.619 p4 elapsed tag=localinput-configure mono_start=17794546 mono_end=17794546 mono_ms=0 micro_ms=0.0
+00:32:32.619 p4 servicebin tag=localinput-absent-before exists=false size=-1 dir_len=108
+00:32:32.619 p4 localinput absent-load begin mono=17794546
+00:32:32.619 p4 elapsed tag=localinput-absent-load mono_start=17794546 mono_end=17794546 mono_ms=0 micro_ms=0.012
+00:32:32.619 p4 servicebin tag=localinput-absent-after exists=false size=-1 dir_len=108
+00:32:32.619 p4 localinput absent-load end ok=true code=local_input_absent
+00:32:32.625 p4 servicebin tag=localinput-roundtrip-before exists=true size=746 dir_len=108
+00:32:32.625 p4 elapsed tag=localinput-roundtrip-load mono_start=17794546 mono_end=17794546 mono_ms=0 micro_ms=0.161
+00:32:32.626 p4 servicebin tag=localinput-roundtrip-after exists=true size=746 dir_len=108
+00:32:32.626 p4 localinput load tag=roundtrip file=true ok=true code=local_input_absent id=local-given
+00:32:32.630 p4 servicebin tag=localinput-partial-before exists=true size=744 dir_len=108
+00:32:32.630 p4 elapsed tag=localinput-partial-load mono_start=17794546 mono_end=17794546 mono_ms=0 micro_ms=0.069
+00:32:32.630 p4 servicebin tag=localinput-partial-after exists=true size=744 dir_len=108
+00:32:32.630 p4 localinput load tag=partial file=true ok=false code=local_input_partial
+00:32:32.635 p4 servicebin tag=localinput-checksum-before exists=true size=699 dir_len=108
+00:32:32.635 p4 elapsed tag=localinput-checksum-load mono_start=17794562 mono_end=17794562 mono_ms=0 micro_ms=0.092
+00:32:32.635 p4 servicebin tag=localinput-checksum-after exists=true size=699 dir_len=108
+00:32:32.635 p4 localinput load tag=checksum file=true ok=false code=local_input_checksum
+00:32:32.639 p4 servicebin tag=localinput-wrongbinding-before exists=true size=756 dir_len=108
+00:32:32.639 p4 elapsed tag=localinput-wrongbinding-load mono_start=17794562 mono_end=17794562 mono_ms=0 micro_ms=0.102
+00:32:32.639 p4 servicebin tag=localinput-wrongbinding-after exists=true size=756 dir_len=108
+00:32:32.639 p4 localinput load tag=wrongbinding file=true ok=false code=service_invalid
+00:32:32.643 p4 servicebin tag=localinput-trailing-before exists=true size=750 dir_len=108
+00:32:32.644 p4 elapsed tag=localinput-trailing-load mono_start=17794562 mono_end=17794562 mono_ms=0 micro_ms=0.075
+00:32:32.644 p4 servicebin tag=localinput-trailing-after exists=true size=750 dir_len=108
+00:32:32.644 p4 localinput load tag=trailing file=true ok=false code=local_input_partial
+00:32:32.761 p4 localinput end mono=17794687

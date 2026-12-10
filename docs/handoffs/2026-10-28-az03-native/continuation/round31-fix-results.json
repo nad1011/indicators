@@ -1,0 +1,2078 @@
+{
+  "schema": "az03-round31-fix-verification-v1",
+  "generated_utc": "2026-11-02T11:29:19.193019+00:00",
+  "tested_base_commit": "9d316c7c629472fd9dddf602457db1c818b58ee1",
+  "source_identity_note": "Tests ran on uncommitted changes over this base. File hashes below bind the tested source independently of the later documentation/commit identity.",
+  "status": "FIXES_IMPLEMENTED_TESTS_PASS_DEPLOYMENT_PENDING",
+  "release_certified": false,
+  "live_enabled_by_this_work": false,
+  "compiler_version": "5.0.0.6230",
+  "compiler_sha256": "cf2750bde55d98a1f3b4e56bcdd4f59300d0cff5caa6760985f7ef2c2cc12229",
+  "compilations": [
+    {
+      "source": "Experts\\AZ03.mq5",
+      "result": "Result: 0 errors, 0 warnings, 24615 ms elapsed, cpu='X64 Regular'",
+      "log_sha256": "b638b4ea33f44dbece49129a471b7c1e22a74ffa52aec6b166105b176784392d"
+    },
+    {
+      "source": "Services\\AZ03Network.mq5",
+      "result": "Result: 0 errors, 0 warnings, 7038 ms elapsed, cpu='X64 Regular'",
+      "log_sha256": "e0cfb1f84b61aefdad63ebae86cbfd8f0ac06f5c8a7f6afe6ea1aa3bd53ef95f"
+    },
+    {
+      "source": "Experts/AZ03Harness.mq5",
+      "result": "Result: 0 errors, 0 warnings, 18238 ms elapsed, cpu='X64 Regular'",
+      "log_sha256": "dff332f0c48dd7176d1113403e9fb40f221ee8aef6c50631c2779dacb49f549a"
+    }
+  ],
+  "native_source_closure_sha256": "7961c4b8765501ea4c1a7752e11a68568730cd31626610988f2d13711f7cd185",
+  "tested_changed_file_sha256": {
+    "mt5/Include/AZ03/Controller.mqh": "5ad0a4f4215da573a17c27b93974fd2414c79eb7739aee71169995f56965cc50",
+    "mt5/Include/AZ03/Telemetry.mqh": "9f170a8da1a7f4861cf100930cc0f6d0313df2e2b3f143ed5d5ccb65ffca234f",
+    "mt5/Include/AZ03/Types.mqh": "c1352f17c26d32fc6c011f8cb4599ce3ae2e6524333b0c1d1b3feb122947b11a",
+    "mt5/Tests/AZ03/ClockMaintenanceCases.mqh": "f79dbff9d0651bbb2e0dc8aafe811130edfbe9fe0a45dae62732e31e7914f665",
+    "mt5/Tests/AZ03/ControllerCases.mqh": "a6b118197f2b6229d8811646a78636aca3ad1e9d05c5926012a62e3fb808ecd1",
+    "mt5/Tests/AZ03/suites.json": "76a63b84157edaa73f2e0d314e1f10d3b041dc38a679a2b85b174b844b5910aa",
+    "scripts/az03_native_monitor.py": "01d3775e2f6f3abc7049ecb94c48feb3008b121e738754c6ff1be297a270c23f",
+    "src/az03_native/monitor_service.py": "8a56a34c46913756d906084102241afff759c2519d54b42294360294ed0641e4",
+    "src/az03_native/telemetry.py": "ab25a2d90c89b6b9a1f6f593f9333b08b79ad285d444bd8da93bb7f9d3d7a329",
+    "src/az03_native/ui/monitor.html": "44fa282554f185ca761b11fc536a22d82bb4b9aecde468f56660a695040d86c5",
+    "tests/test_az03_native_activation.py": "ad2878d3fe8af0f480cf4b4484adb0a3d01f0510ad1fa9387f10bc72c0c46291",
+    "tests/test_az03_native_activation_production.py": "c911cb6676d83500f21882bd738409ae110c8ee99c7bf4f46068dc32addda31c",
+    "tests/test_az03_native_controller_p4_diag.py": "b47301a1d87397a591546b6782182f5dfd9f9964cd7d759a924de494c5e09699",
+    "tests/test_az03_native_monitor_activation_runtime.py": "e050a9331041485c273b910717b60d9e4be89eef48997315af368664991dd63a"
+  },
+  "native_matrix": [
+    {
+      "suite": "smoke",
+      "expected": 1,
+      "observed": 1,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "1e99154f7d5cc6b4c18e18558086bbad4845f4813823a94ab27a99bf8dcae97d",
+      "journal_sha256": "0c376e35c684b2421c0543fb470417c97e34bdc1dec17e37447dd12748dc970e",
+      "compile_log_sha256": "9886657079be8470efb0b95e65c7f85660ea803a57f79f9d0ad5eb3e0e3f7226",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 16.917
+    },
+    {
+      "suite": "smoke-red",
+      "expected": 1,
+      "observed": 1,
+      "failures": 1,
+      "expected_failures": 1,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "EXPECTED_RED",
+      "summary_sha256": "8d8216912acbd69ec7595abfcaa1b40d8741f0e673bb06c8d239efbb49b5c9b1",
+      "journal_sha256": "b3b630ebd3f6a84e4129a72e55dd6605611b6d56007fe863344e3ec427e14cb2",
+      "compile_log_sha256": "45acb98ed951c93c199a20e08a25881b4cc79c4adb2cadae6ffb6aa2d255e072",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 18.077
+    },
+    {
+      "suite": "contracts",
+      "expected": 135,
+      "observed": 135,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "628f6d7f230a5028a410b6e88999f7b28c2ee5cbc347e735f108386311d271cf",
+      "journal_sha256": "3a1406aa2cc2f414a560c215bb03f90a6b450fd50b7a7401328a05069a6343b2",
+      "compile_log_sha256": "62f3f894410481e349356bfa6036728be2d24666fe1716942e267c0e0c787463",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 23.747
+    },
+    {
+      "suite": "feed",
+      "expected": 72,
+      "observed": 72,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "8f178b850ef52e66c20a2d4ea5a824e8f4fd2f9b8f135403366d67686a9ad873",
+      "journal_sha256": "c896f84362476dd32219437d54d5b2f6098bc77a15ee7199989ba18b4ff6a069",
+      "compile_log_sha256": "e7bef0975db985e1d1585e8c181ac315ed4b82ca0a3bf456b712da644a23f028",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 21.438
+    },
+    {
+      "suite": "h1",
+      "expected": 118,
+      "observed": 118,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "8160d1da3bf62cfa70705557280ca213eeeabf0bcf8bbba480f5a5a4a015e90f",
+      "journal_sha256": "6f3511fcb484a7298a37d92bd7c54e5f5c553a455f5a3dcda27cec2e27dc07fb",
+      "compile_log_sha256": "354e1a42a1cadc24f61c428dea4ad3a8bb3adf8d7946adfd6433527aed863159",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 27.708
+    },
+    {
+      "suite": "ifvg",
+      "expected": 253,
+      "observed": 253,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "4e459106b524bcc361b8a762526f69da824631f4df90f1b5f6dae888c65eb81f",
+      "journal_sha256": "6eef45c7cdf2db27fd0153d46b5b4c941913de4f2a1622a56edce8f2194fdbaa",
+      "compile_log_sha256": "722491f2aadce01f2bc1619b112c17320d5425917a19ee295768103be3b56a04",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 30.157
+    },
+    {
+      "suite": "strategy",
+      "expected": 588,
+      "observed": 588,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "08d3a606bb0ece311a272ca450d0e6e85c4b5d8fbd8beac2b4ffbb54df73d4f8",
+      "journal_sha256": "aae2ba7b0231aae0f6b9d4badf257a3dc6f9ddb1e4352a62c10bfcccd3d66ccb",
+      "compile_log_sha256": "fea872b713f753f2d414e6f565eb6a8877beeea439b3a1bd4093b261c33969d6",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 32.113
+    },
+    {
+      "suite": "order_block",
+      "expected": 431,
+      "observed": 431,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "a3c27aec9ff6d93d41065fd5d49595d9b5c9494ecf559702c1a4af2da206236e",
+      "journal_sha256": "1bf979be2ee0287de19b02be5c61740ed1331aa92e87c5bbe55ce7260af7689b",
+      "compile_log_sha256": "731ab1d776d8f2cbb8b3c131d431738a0d3a7dc4b62561471562bfc01aafe40e",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 25.849
+    },
+    {
+      "suite": "state",
+      "expected": 103,
+      "observed": 103,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "4ccca7fb565123afe0a4c0836ff415cd6cac251239b066bac0ed79ec8d98d648",
+      "journal_sha256": "2ef48559e01e91f07015b4267f9e97d47380c0b3ebe95c3d5878f46be26495a3",
+      "compile_log_sha256": "683507f0bf10f7f76cddfe50dbe99480d1a3430f34816988ad68501b08664fa9",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 24.612
+    },
+    {
+      "suite": "risk",
+      "expected": 112,
+      "observed": 112,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "2032b3f9c64d49348669feaa59c129c044e324ad2deb66d26b6b9ec768654a5c",
+      "journal_sha256": "5ebfab044a9c3ba809222324877c2cdb56724d008b91f4770f2f3b857096dd37",
+      "compile_log_sha256": "51f52af17725f9f57410293a30dbc0636cf08cccc4d99665edab6bbcfe6ac14c",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 21.45
+    },
+    {
+      "suite": "replay",
+      "expected": 13,
+      "observed": 13,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "60413ca1fe793c25ed86837fc5545a6bf2702ac46b9716edf33f022780bd438f",
+      "journal_sha256": "ffa6b329bab2beedff83b918b768852abb436f6773891c8796a0f72c6c0e8c75",
+      "compile_log_sha256": "09435e748b7a27b3530f7efca1d21e05efed7fcb1655864b90c1ecb3c210d963",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 320.759
+    },
+    {
+      "suite": "execution",
+      "expected": 234,
+      "observed": 234,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "c64e1a511749fdabac4feb1cbd0431916d5b9f794e73b33f63a0a58fce5a1eb7",
+      "journal_sha256": "5799312d89f983df8549c5a2fd2969bba0692dec51f516a9c0128cef1f161cbc",
+      "compile_log_sha256": "2faf3e37920959036e341f3c38e2501abe273fe5c69e2f38827ffba0d940dbbe",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 27.546
+    },
+    {
+      "suite": "execution_tester",
+      "expected": 64,
+      "observed": 64,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "e5e5bb9fa29a1d0d13ba465719623ecf84a0aeadab68c0b676bb3f25566dcb17",
+      "journal_sha256": "da25a7d0d45c08deb62f480bb6ef82070e32adea9139d7d658734256580588fb",
+      "compile_log_sha256": "b303971473a1a186e67455f5ea694f10130a7054f79f17af2bf9290112a784be",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 24.324
+    },
+    {
+      "suite": "controller",
+      "expected": 406,
+      "observed": 406,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "58b552987f2291b09870762a87a2774570405f179a8547f0690cf6ecda4c5aff",
+      "journal_sha256": "5e5de387aa0ba3aa6a8ba1cdf011bb2ad6a43e42e5f98d9df8d92efc031fac5b",
+      "compile_log_sha256": "bdd725e7521ee783c8a5eb5095204b14dcb79a128df7f679d055e229cbd14572",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 553.148
+    },
+    {
+      "suite": "management",
+      "expected": 403,
+      "observed": 403,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "66deee6eeb4a13c591047bcf93ff019519be207603d0a2e693192477f3770a8d",
+      "journal_sha256": "b85da9e36ef5c9377825e6130bf89f0da7c81a90cc772fe382bf456621d0eb50",
+      "compile_log_sha256": "4f2415fc6dcc74bed2bd0f58664dab4550f826522914ebcb897f0f43386c9e24",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 30.847
+    },
+    {
+      "suite": "services",
+      "expected": 372,
+      "observed": 372,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "d6f360361784cd6efba26065e45ac4f8982cddbfff6174268c5e5c5da0e945be",
+      "journal_sha256": "e4fe0bc1ea3ffe5ae683e2c37591404a2f7c0b18e9dd54d63fb1c04ab9a3df47",
+      "compile_log_sha256": "1159879a449b3a356dce19c6cf97318fa16593a07cd8bb623e5bff11d8aafb07",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 42.221
+    },
+    {
+      "suite": "migration",
+      "expected": 33,
+      "observed": 33,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "ccae92cedb9fe66746a9748deb73d2e78c4096ea505ad407f7ccfc2e9d3656ce",
+      "journal_sha256": "0a66b0754fbad9418acbd37f07d98c385447a787e6fc4de3fa7d7a7e848458e5",
+      "compile_log_sha256": "bba435856739b925bf168def8a70821a58ce0b4606426554b8f47b74b8ced206",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 23.683
+    },
+    {
+      "suite": "observe",
+      "expected": 52,
+      "observed": 52,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "6a4c224a5a2ed17fefe32258e40af5f3c2856cce07dc83c6eb9b74ccfca1bddb",
+      "journal_sha256": "6186d713f036a59285502257904986b4ffa8a804e32f9d594dc896272e805c25",
+      "compile_log_sha256": "91d63b7ec837a38c361cff90326d888f292080da498baaf1333737d28507b2d6",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 25.569
+    },
+    {
+      "suite": "broker_sessions",
+      "expected": 134,
+      "observed": 134,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "e0ec39e384b98b6c69259f4d509619a71ad8bec01bee8f3a83c20c2fc41e47ad",
+      "journal_sha256": "57752ac4c331f4d71934216ebe71c0eefb63606a2f94ab255d9a6d298487602b",
+      "compile_log_sha256": "ecc545ef809392ff1ad24051d8a290c1ca89942edc1dab4439b44a75040a8c38",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 28.508
+    },
+    {
+      "suite": "clock_provisioning",
+      "expected": 81,
+      "observed": 81,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "e32d2dc0b277ae380ea4ad724be0a9174a8aca718196a88fb871d00135355287",
+      "journal_sha256": "8b7f002af18ad369d6b1f204bf174ce220d07e3965478a942d248f4da723b1a4",
+      "compile_log_sha256": "f01b248c6d7be4047b00ad8076c24a0feac4fe9769ab97a0f59c1336455b3402",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 19.88
+    },
+    {
+      "suite": "clock_producer",
+      "expected": 85,
+      "observed": 85,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "7de726deabeb0085db41e9300ad6ed1e9c285f7e088c510fa78e041b7e11aa45",
+      "journal_sha256": "3f6e19a78cb64973a99e12d0c0b6f4ddf9073f3ced2d13088bc3e25aa614086b",
+      "compile_log_sha256": "d4b5adf3246f8dfbfb8f2a676fa0492909bb6836347446f75f1d3bef1eef4e2d",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 25.764
+    },
+    {
+      "suite": "clock_integration",
+      "expected": 97,
+      "observed": 97,
+      "failures": 0,
+      "expected_failures": 0,
+      "proof_revalidated": true,
+      "native_version": 6230,
+      "outcome": "PASS",
+      "summary_sha256": "ac965e205563cd12caf9ac9cbe85155c97944e8f10adc3e50acc05e72b640d37",
+      "journal_sha256": "0db7abb1970187397c08a0e60225f6947430b15d587e2a959cdc3cc9b46dff08",
+      "compile_log_sha256": "c7670edb8e1f0a937066d700f841643e2b2f9b5cd970444287b69e7ad2a109f4",
+      "protected_installed_metadata_equal": true,
+      "demo_tools_restored": true,
+      "wrapper_elapsed_seconds": 70.217
+    }
+  ],
+  "native_expected_total": 3788,
+  "native_observed_total": 3788,
+  "unexpected_native_failures": 0,
+  "intentional_smoke_red_failures": 1,
+  "current_source_proofs_accepted": 22,
+  "current_source_proofs_rejected": 0,
+  "former_seven_failures_now_passed": [
+    "operating_fix_first_recovery_single_lineage",
+    "clock_recovery_confirm_success",
+    "round20_item3_recovery_checkpoint_lineages_committed",
+    "round25_item2_exported_policy_decodes_to_committed_policy",
+    "round25_item2_exported_authority_links_match_committed_tip",
+    "clock_recovery_confirm_stale_refused_without_mutation",
+    "round25_item2_stale_refusal_leaves_journal_bytes_and_sequence_identical"
+  ],
+  "controller_assertions": [
+    {
+      "result": "PASSED",
+      "name": "actual_native_version"
+    },
+    {
+      "result": "PASSED",
+      "name": "config_preflight_init_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "invalid_proposal_is_not_committed_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "invalid_configuration_can_be_corrected_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "corrected_configuration_disk_restart_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "config_preflight_init_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "invalid_proposal_is_not_committed_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "invalid_configuration_can_be_corrected_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "corrected_configuration_disk_restart_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "config_preflight_init_2"
+    },
+    {
+      "result": "PASSED",
+      "name": "replacement_has_functioning_prior_configuration"
+    },
+    {
+      "result": "PASSED",
+      "name": "invalid_proposal_is_not_committed_2"
+    },
+    {
+      "result": "PASSED",
+      "name": "invalid_configuration_can_be_corrected_2"
+    },
+    {
+      "result": "PASSED",
+      "name": "corrected_configuration_disk_restart_2"
+    },
+    {
+      "result": "PASSED",
+      "name": "idle_controller_init"
+    },
+    {
+      "result": "PASSED",
+      "name": "idle_controller_configured"
+    },
+    {
+      "result": "PASSED",
+      "name": "idle_timer_does_not_append_full_execution_state"
+    },
+    {
+      "result": "PASSED",
+      "name": "idle_snapshot_freshness_is_separate_from_journal_sequence"
+    },
+    {
+      "result": "PASSED",
+      "name": "idle_snapshot_restart_has_new_owner_generation"
+    },
+    {
+      "result": "PASSED",
+      "name": "idle_restart_keeps_execution_journal_stable"
+    },
+    {
+      "result": "PASSED",
+      "name": "phase_receipt_controls_owned_journal"
+    },
+    {
+      "result": "PASSED",
+      "name": "early_history_failure_cannot_create_phase_receipt"
+    },
+    {
+      "result": "PASSED",
+      "name": "late_readiness_failure_retains_new_complete_native_receipt"
+    },
+    {
+      "result": "PASSED",
+      "name": "new_history_failure_cannot_requalify_previous_phase_receipt"
+    },
+    {
+      "result": "PASSED",
+      "name": "partial_history_cannot_advance_phase_receipt"
+    },
+    {
+      "result": "PASSED",
+      "name": "fresh_complete_history_recovers_phase_receipt"
+    },
+    {
+      "result": "PASSED",
+      "name": "material_change_cannot_be_normalized_into_phase_receipt"
+    },
+    {
+      "result": "PASSED",
+      "name": "phase_fixture_has_real_feed_strategy_bot_and_manual_evidence_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_adopts_exact_consent_across_fresh_uptime_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_rejects_stale_consent_without_adoption_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_rejects_changed_manual_selection_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_releases_only_new_consent_before_rejection_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "completed_rejection_reaches_controller_management_phases_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_manages_both_phases_across_advancing_native_observations_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "phase_progress_retains_independent_original_risk_and_manual_consent_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "phase_fixture_has_real_feed_strategy_bot_and_manual_evidence_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_adopts_exact_consent_across_fresh_uptime_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_rejects_stale_consent_without_adoption_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_rejects_changed_manual_selection_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_releases_only_new_consent_before_rejection_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "completed_rejection_reaches_controller_management_phases_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_manages_both_phases_across_advancing_native_observations_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "phase_progress_retains_independent_original_risk_and_manual_consent_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_owned_journal"
+    },
+    {
+      "result": "PASSED",
+      "name": "batch_internal_reconciliation_fills"
+    },
+    {
+      "result": "PASSED",
+      "name": "internal_events_join_state_transaction"
+    },
+    {
+      "result": "PASSED",
+      "name": "outbox_restart_clean_owner"
+    },
+    {
+      "result": "PASSED",
+      "name": "literal_disk_before_any_outbox_publication"
+    },
+    {
+      "result": "PASSED",
+      "name": "outbox_recovered_session"
+    },
+    {
+      "result": "PASSED",
+      "name": "payload_before_marker_keeps_durable_events"
+    },
+    {
+      "result": "PASSED",
+      "name": "outbox_restart_partial_marker"
+    },
+    {
+      "result": "PASSED",
+      "name": "committed_event_survives_before_publication"
+    },
+    {
+      "result": "PASSED",
+      "name": "append_before_ack_restart_never_duplicates"
+    },
+    {
+      "result": "PASSED",
+      "name": "outbox_ack_is_durable"
+    },
+    {
+      "result": "PASSED",
+      "name": "duplicate_native_callback_after_ack_no_publication"
+    },
+    {
+      "result": "PASSED",
+      "name": "inject_partial_event_tail"
+    },
+    {
+      "result": "PASSED",
+      "name": "partial_tail_preserved_and_proven_prefix_rebuilt"
+    },
+    {
+      "result": "PASSED",
+      "name": "snapshot_string_ids_committed_observe"
+    },
+    {
+      "result": "PASSED",
+      "name": "snapshot_activation_absent_is_explicit"
+    },
+    {
+      "result": "PASSED",
+      "name": "snapshot_exposes_aggregate_risk_and_missing_baseline_headroom"
+    },
+    {
+      "result": "PASSED",
+      "name": "snapshot_has_separate_commit_marker"
+    },
+    {
+      "result": "PASSED",
+      "name": "interrupted_snapshot_keeps_detectably_mixed_publication_pair"
+    },
+    {
+      "result": "PASSED",
+      "name": "snapshot_retry_advances_publication_without_execution_commit"
+    },
+    {
+      "result": "PASSED",
+      "name": "unexplained_protection_has_durable_ticket_block_without_send"
+    },
+    {
+      "result": "PASSED",
+      "name": "unchanged_protection_conflict_never_duplicates_event"
+    },
+    {
+      "result": "PASSED",
+      "name": "snapshot_activation_installed_expiry"
+    },
+    {
+      "result": "PASSED",
+      "name": "snapshot_activation_latch_reason"
+    },
+    {
+      "result": "PASSED",
+      "name": "snapshot_activation_staged_grants_no_slot"
+    },
+    {
+      "result": "PASSED",
+      "name": "history_only_owner"
+    },
+    {
+      "result": "PASSED",
+      "name": "history_only_entry_sent_without_live_capture"
+    },
+    {
+      "result": "PASSED",
+      "name": "uncaptured_full_lifecycle_is_durable"
+    },
+    {
+      "result": "PASSED",
+      "name": "history_only_actual_ticket_basis_reason_cash_millisecond_identity"
+    },
+    {
+      "result": "PASSED",
+      "name": "history_only_repeat_not_emitted_again"
+    },
+    {
+      "result": "PASSED",
+      "name": "manual_confirmation_owner"
+    },
+    {
+      "result": "PASSED",
+      "name": "manual_confirm_without_transient_event_still_durable"
+    },
+    {
+      "result": "PASSED",
+      "name": "manual_confirmation_observation_is_not_fabricated_deal"
+    },
+    {
+      "result": "PASSED",
+      "name": "manual_confirmation_repeat_no_send_no_duplicate"
+    },
+    {
+      "result": "PASSED",
+      "name": "manual_confirmation_literal_disk_recovery"
+    },
+    {
+      "result": "PASSED",
+      "name": "early_no_clock_owner"
+    },
+    {
+      "result": "PASSED",
+      "name": "initial_no_clock_no_position_event_can_commit"
+    },
+    {
+      "result": "PASSED",
+      "name": "initial_waiting_health_and_outbox_publish_without_clock"
+    },
+    {
+      "result": "PASSED",
+      "name": "early_event_preserves_null_utc_ticket_broker_basis"
+    },
+    {
+      "result": "PASSED",
+      "name": "early_snapshot_cannot_claim_mapped_utc"
+    },
+    {
+      "result": "PASSED",
+      "name": "baseline_controller_init_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "baseline_configuration_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "complete_flat_ledger_automatically_commits_daily_evidence"
+    },
+    {
+      "result": "PASSED",
+      "name": "baseline_controller_init_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "baseline_configuration_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "midnight_exposure_cannot_infer_daily_equity"
+    },
+    {
+      "result": "PASSED",
+      "name": "native_confirmed_official_baseline_uses_exact_the5ers_method"
+    },
+    {
+      "result": "PASSED",
+      "name": "official_starting_equity_preserved_and_floor_uses_higher_baseline"
+    },
+    {
+      "result": "PASSED",
+      "name": "receipt_owned_journal"
+    },
+    {
+      "result": "PASSED",
+      "name": "ambiguous_send_receipt_durable_without_fill_claim"
+    },
+    {
+      "result": "PASSED",
+      "name": "ambiguous_receipt_survives_literal_disk_restart"
+    },
+    {
+      "result": "PASSED",
+      "name": "send_deadline_owner_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "actual_send_at15seconds_remains_eligible"
+    },
+    {
+      "result": "PASSED",
+      "name": "send_deadline_owner_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "pre_admission_native16second_expiry_creates_no_attempt"
+    },
+    {
+      "result": "PASSED",
+      "name": "send_deadline_owner_2"
+    },
+    {
+      "result": "PASSED",
+      "name": "order_check_delay_crossing15seconds_is_definitive_no_send"
+    },
+    {
+      "result": "PASSED",
+      "name": "send_deadline_owner_3"
+    },
+    {
+      "result": "PASSED",
+      "name": "native_conversion_delay_cannot_send_after15seconds"
+    },
+    {
+      "result": "PASSED",
+      "name": "disconnected_start_retains_owned_observe_journal"
+    },
+    {
+      "result": "PASSED",
+      "name": "unavailable_start_has_no_verified_cutoff_or_requests"
+    },
+    {
+      "result": "PASSED",
+      "name": "disconnected_tick_is_recoverable_waiting"
+    },
+    {
+      "result": "PASSED",
+      "name": "reconnect_commits_actual_startup_cutoff_before_configuration"
+    },
+    {
+      "result": "PASSED",
+      "name": "known_wrong_binding_cannot_enter_reconnect_wait"
+    },
+    {
+      "result": "PASSED",
+      "name": "local_input_owned_journal"
+    },
+    {
+      "result": "PASSED",
+      "name": "local_input_bound_directory"
+    },
+    {
+      "result": "PASSED",
+      "name": "missing_service_cannot_supply_capability"
+    },
+    {
+      "result": "PASSED",
+      "name": "complete_local_service_roundtrip"
+    },
+    {
+      "result": "PASSED",
+      "name": "partial_service_marker_rejected"
+    },
+    {
+      "result": "PASSED",
+      "name": "service_checksum_rejected"
+    },
+    {
+      "result": "PASSED",
+      "name": "wrong_binding_service_rejected"
+    },
+    {
+      "result": "PASSED",
+      "name": "trailing_service_bytes_rejected"
+    },
+    {
+      "result": "PASSED",
+      "name": "native_control_confirmation_expires_after60seconds"
+    },
+    {
+      "result": "PASSED",
+      "name": "native_control_confirmation_at60seconds"
+    },
+    {
+      "result": "PASSED",
+      "name": "native_control_confirmation_is_single_use"
+    },
+    {
+      "result": "PASSED",
+      "name": "publication_pass_has_exact16record_cap"
+    },
+    {
+      "result": "PASSED",
+      "name": "publication_continues_from_durable_ack"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_consumer_init"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_consumer_configured_historical_map"
+    },
+    {
+      "result": "PASSED",
+      "name": "fresh_calendar_independent_clock_capability_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "fresh_calendar_independent_clock_capability_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "fresh_calendar_independent_clock_capability_2"
+    },
+    {
+      "result": "PASSED",
+      "name": "fresh_calendar_independent_clock_capability_3"
+    },
+    {
+      "result": "PASSED",
+      "name": "fresh_calendar_independent_clock_capability_4"
+    },
+    {
+      "result": "PASSED",
+      "name": "fresh_calendar_independent_clock_capability_5"
+    },
+    {
+      "result": "PASSED",
+      "name": "fresh_calendar_independent_clock_capability_6"
+    },
+    {
+      "result": "PASSED",
+      "name": "fresh_calendar_independent_clock_capability_7"
+    },
+    {
+      "result": "PASSED",
+      "name": "fresh_calendar_independent_clock_capability_8"
+    },
+    {
+      "result": "PASSED",
+      "name": "valid_service_acceptance_is_durable_before_capability"
+    },
+    {
+      "result": "PASSED",
+      "name": "identical_sequence_replay_preserves_original_clock_expiry"
+    },
+    {
+      "result": "PASSED",
+      "name": "corrupt_service_cannot_reset_or_advance_accepted_floor"
+    },
+    {
+      "result": "PASSED",
+      "name": "different_body_same_sequence_rejected_without_floor_reset"
+    },
+    {
+      "result": "PASSED",
+      "name": "future_service_does_not_poison_sequence_floor"
+    },
+    {
+      "result": "PASSED",
+      "name": "lower_service_sequence_rejected_after_invalid_payload"
+    },
+    {
+      "result": "PASSED",
+      "name": "valid_newer_service_recovers_without_reset"
+    },
+    {
+      "result": "PASSED",
+      "name": "service_floor_literal_disk_restart"
+    },
+    {
+      "result": "PASSED",
+      "name": "persisted_service_floor_rejects_replay_after_restart"
+    },
+    {
+      "result": "PASSED",
+      "name": "restart_newer_service_preserves_clock_acquisition_expiry"
+    },
+    {
+      "result": "PASSED",
+      "name": "round20_item3_newer_service_digest_tracks_newest_frame"
+    },
+    {
+      "result": "PASSED",
+      "name": "service_scope_reset_requires_native_confirmed_configuration"
+    },
+    {
+      "result": "PASSED",
+      "name": "confirmed_configuration_transition_opens_explicit_new_sequence_scope"
+    },
+    {
+      "result": "PASSED",
+      "name": "live_clock_expires_at_exact_native_snapshot_boundary"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_observe_init"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_competing_owner_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "near_close_reconnect_commits_cutoff_before200bar_backfill"
+    },
+    {
+      "result": "PASSED",
+      "name": "configuration_file_cannot_confirm_itself"
+    },
+    {
+      "result": "PASSED",
+      "name": "native_confirmed_versioned_configuration"
+    },
+    {
+      "result": "PASSED",
+      "name": "native_live_request_confirmed"
+    },
+    {
+      "result": "PASSED",
+      "name": "live_request_is_pending_without_release_producer"
+    },
+    {
+      "result": "PASSED",
+      "name": "startup_history_recovers_without_entry"
+    },
+    {
+      "result": "PASSED",
+      "name": "interleaved_startup_respects_feed_and_publication_work_caps"
+    },
+    {
+      "result": "PASSED",
+      "name": "duplicate_new_bar_callback_processed_once"
+    },
+    {
+      "result": "PASSED",
+      "name": "empty_rates_recover_without_state_deletion"
+    },
+    {
+      "result": "PASSED",
+      "name": "freshly_closed_setup_processed_once_in_observe"
+    },
+    {
+      "result": "PASSED",
+      "name": "tick_never_loads_service_or_network"
+    },
+    {
+      "result": "PASSED",
+      "name": "timer_absent_service_keeps_native_runtime_alive"
+    },
+    {
+      "result": "PASSED",
+      "name": "fixture_only_activation_dependency_injection"
+    },
+    {
+      "result": "PASSED",
+      "name": "daily_baseline_missing_blocks_entry_only"
+    },
+    {
+      "result": "PASSED",
+      "name": "native_pause_confirmation"
+    },
+    {
+      "result": "PASSED",
+      "name": "pause_preserves_effective_live_management"
+    },
+    {
+      "result": "PASSED",
+      "name": "native_observe_confirmation"
+    },
+    {
+      "result": "PASSED",
+      "name": "observe_stops_all_requests"
+    },
+    {
+      "result": "PASSED",
+      "name": "idle_successful_feed_observations_do_not_append_execution_state"
+    },
+    {
+      "result": "PASSED",
+      "name": "idle_volatile_health_advances_without_overwriting_committed_feed"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_literal_disk_restart"
+    },
+    {
+      "result": "PASSED",
+      "name": "controller_controls_and_feed_cursor_recovered"
+    },
+    {
+      "result": "PASSED",
+      "name": "restart_never_restores_activation_capability"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_interval_boundary_rejected_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_interval_boundary_rejected_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_interval_boundary_rejected_2"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_interval_boundary_rejected_3"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_interval_boundary_rejected_4"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_interval_boundary_rejected_5"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_explicit_gap_stays_unmapped"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_new_offset_requires_explicit_forward_evidence"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_populated_checkpoint_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_populated_init_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_populated_preservation_or_unresolved_refusal_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_populated_literal_restart"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_populated_checkpoint_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_populated_init_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_populated_preservation_or_unresolved_refusal_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_populated_checkpoint_2"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_populated_init_2"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_populated_preservation_or_unresolved_refusal_2"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_populated_checkpoint_3"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_populated_init_3"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_populated_preservation_or_unresolved_refusal_3"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_populated_literal_restart"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_init"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_initial_configuration"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_reject_without_mutation_0"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_reject_without_mutation_1"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_reject_without_mutation_2"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_reject_without_mutation_3"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_reject_without_mutation_4"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_reject_without_mutation_5"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_reject_without_mutation_6"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_reject_without_mutation_7"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_reject_without_mutation_8"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_reject_without_mutation_9"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_reject_without_mutation_10"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_reject_without_mutation_11"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_exposure_fixture_is_valid_snapshot"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_reject_without_mutation_12"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_refuses_requested_live_even_without_activation"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_restore_requested_observe"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_preserves_collection_and_service_floor"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_old_service_map_loses_clock_capability"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_requires_matching_newer_service"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_extension_literal_restart_without_send"
+    },
+    {
+      "result": "PASSED",
+      "name": "round20_item3_extension_service_digest_persists_across_restart"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_map_digest"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_lease_acquire_identity"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_lease_acquire_spans"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_lease_sample_digest_preimage"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_lease_cached_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_lease_slow_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_lease_skew_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_lease_wrong_offset_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_lease_bracket_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_lease_map_digest_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_init_challenge"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_challenge_fields"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_accept"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_now_anchor"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_now_3000_allowed"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_frozen_quote_3000_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_now_3001_blocked"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_fresh_frame_gap_preserved"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_fresh_pair_accepts"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_fresh_pair_now_ok"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_frozen_frame_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_pair_600000_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_ea_restart_new_challenge"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_marker_race_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_old_challenge_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_runtime_clock_jump_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_validate_runtime_init"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_lease_validate_ok"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_lease_validate_quote_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_lease_validate_unconfirmed_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_coverage_digest"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_coverage_append_first"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_coverage_overlap_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_coverage_chain_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_coverage_512_exhaustion_blocks"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_view_adjacent_rows_preserved"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_view_offset_conflict_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_bar_m5_ready"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_bar_internal_gap_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_bar_developing_h1_exempt"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_bar_h1_ready"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_proof_batch_name"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_proof_artifacts"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_proof_replay_coalesced"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_proof_missing_batch_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_proof_corrupt_batch_encodes"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_proof_corrupt_quote_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_proof_skipped_sequence_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_proof_batch_256_limit"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_recovery_stage_candidate"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_recovery_stage_lineage"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_recovery_conflict_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_controller_init"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_controller_configuration"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_controller_policy_authorized"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_controller_policy_preserves_configuration"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_controller_same_offset_refused_without_mutation"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_controller_bare_extension_refused_without_mutation"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_controller_restart_init"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_controller_restart_keeps_operating_guard"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_fix_recovery_stage_five_arg_refuses"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_fix_preserved_region_content_changes_digest"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_fix_preserved_bar_content_changes_digest"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_fix_preserved_collection_changes_digest"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_fix_preserved_text_markers"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_fix_consumed_region_inside_view_passes"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_fix_consumed_region_outside_view_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_fix_replay_http_date_parses"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_fix_replay_http_cache_detected"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_fix_replay_step_inside_window"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_fix_replay_step_at_expiry_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_fix_replay_coalesce_wrong_prior_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_fix_replay_coalesce_correct_prior"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_empty_checkpoint_has_no_authority"
+    },
+    {
+      "result": "PASSED",
+      "name": "operating_fix_first_recovery_single_lineage"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_recovery_init"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_recovery_configuration"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_recovery_policy_authorized"
+    },
+    {
+      "result": "PASSED",
+      "name": "round20_item3_policy_checkpoint_lineage_installed"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_recovery_challenge_read"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_recovery_marker_published"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_recovery_fixture_head_verified"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_recovery_short_root_home_fits_bound"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_recovery_timer_accepts_operating_frame"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_recovery_confirm_success"
+    },
+    {
+      "result": "PASSED",
+      "name": "round20_item3_recovery_checkpoint_lineages_committed"
+    },
+    {
+      "result": "PASSED",
+      "name": "round25_item2_exported_policy_decodes_to_committed_policy"
+    },
+    {
+      "result": "PASSED",
+      "name": "round25_item2_exported_authority_links_match_committed_tip"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_recovery_confirm_stale_refused_without_mutation"
+    },
+    {
+      "result": "PASSED",
+      "name": "round25_item2_stale_refusal_leaves_journal_bytes_and_sequence_identical"
+    },
+    {
+      "result": "PASSED",
+      "name": "round25_item2_stale_refusal_leaves_authorization_record_digest_identical"
+    },
+    {
+      "result": "PASSED",
+      "name": "clock_recovery_pending_order_refused_without_mutation"
+    },
+    {
+      "result": "PASSED",
+      "name": "round25_item2_pending_refusal_leaves_journal_bytes_and_sequence_identical"
+    },
+    {
+      "result": "PASSED",
+      "name": "round25_item2_pending_refusal_leaves_authorization_record_digest_identical"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_valid_passes"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_valid_ids"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_valid_binding"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_valid_closure"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_valid_evidence"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_review_age_zero_passes"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_missing_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_wrong_version_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_malformed_line_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_duplicate_field_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_unknown_field_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_missing_field_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_missing_review_age_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_missing_trust_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_binding_mismatch_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_binding_invalid_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_config_mismatch_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_build_mismatch_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_build_invalid_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_reference_mismatch_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_reference_invalid_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_generation_mismatch_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_generation_invalid_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_expired_at_now_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_expired_before_now_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_expires_invalid_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_certificate_not_passed_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_not_allowed_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_not_allowed_capital_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_review_age_loose_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_review_age_non_numeric_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_revoked_key_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_revoked_empty_element_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_stale_verifier_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_verifier_invalid_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_tampered_build_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_replay_binding_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_replay_build_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_replay_config_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "activation_replay_generation_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_trust_valid_passes"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_trust_crlf_accepted"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_trust_duplicate_ids_are_set_semantics"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_trust_revoked_before_verifier_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_trust_second_verifier_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_trust_unknown_field_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_trust_nonhex_verifier_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_trust_empty_revoked_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_trust_wrong_first_line_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_trust_blank_middle_line_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_trust_missing_verifier_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_trust_both_revoked_kinds_pass"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_id_valid_form_passes"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_id_separator_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_id_empty_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_id_128_passes"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_id_129_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_id_space_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_window_exactly_7_days_passes"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_window_7_days_plus_1_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_window_expired_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_selector_pure_legacy_selects_legacy"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_selector_frame_only_selects_operating"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_selector_checkpoint_only_selects_operating"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_selector_frame_and_checkpoint_selects_operating"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_flip_clean_trust_no_flip"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_flip_revoked_key"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_flip_revoked_capability"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_flip_verifier_change"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_flip_absent_trust_latches_with_missing_code"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_flip_malformed_trust_latches_with_malformed_code"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_flip_without_slot_never_latches"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_valid_passes"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_latched_refuses_with_flip_code"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_latched_without_slot_keeps_flip_code"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_expired_refuses"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_revoked_key_refuses"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_revoked_capability_refuses"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_verifier_mismatch_refuses"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_operating_clock_failure_refuses_with_operating_code"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_legacy_clock_failure_refuses_with_legacy_code"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_no_slot_is_observe_default"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_malformed_id_refuses"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_observe_request_is_observe_default"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_binding_mismatch_refuses"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_unconfirmed_config_refuses"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_live_window_is_install_only_not_evaluation_gate"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_panel_activation_stage_carries_full_hash_preview"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_panel_revoke_stageable_without_staged_capability"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_panel_activation_confirm_within_60s"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_panel_stage_before_cancel"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_panel_cancel_drops_staged_activation"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_loader_refuses_tester_mode"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_loader_mode_ok_outside_tester"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_controller_fixture_init"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_controller_direct_stage_activation_refused"
+    },
+    {
+      "result": "PASSED",
+      "name": "production_controller_review_refuses_in_tester"
+    }
+  ],
+  "controller_recovery_diagnostics": [
+    "first input generation=0 rows=0 proof_sequence=0 prior_lineages=0",
+    "first ok=true code=operating_coalesce_proof lineages=1 expected_id_match=true",
+    "controller stage=true code=",
+    "controller confirm=true code="
+  ],
+  "python": {
+    "passed": 3081,
+    "skipped": 22,
+    "failed": 0,
+    "seconds": 172.9,
+    "log_sha256": "1d4b0d9348112ad227cbb4bb1bbb7529f55de90aaa4e7ee8910b3f1d66de02ec",
+    "actual_controller_monitor_artifact_cases_passed": 4
+  },
+  "review": {
+    "independent_review": true,
+    "hung_fetch_issue_fixed_and_browser_red_green": true,
+    "actual_tester_controller_snapshot_monitor_bridge_verified": true,
+    "remaining_reported_critical_or_important_findings": 0
+  },
+  "preservation": {
+    "database_sha256": "bd9cd1a67dcf43df1c18aa75ab7cc52123ea9d7afc60aea6e7dd4690a21baac4",
+    "python_test_database_side_effect_restored": true,
+    "final_database_hash_matches": true,
+    "production_deployment_performed": false,
+    "production_account_orders_sent": false,
+    "operator_import_commit_performed": false,
+    "telegram_real_send_performed": false,
+    "trust_provisioning_performed": false,
+    "risk_and_strategy_changed": false
+  },
+  "limits": [
+    "Native results are Strategy Tester/fixture proof, not production Live liveness.",
+    "Actual production Review/Confirm/latch/staged/expiry transitions and trust provisioning remain separate deployment checks.",
+    "Browser/PowerShell installer checks used temporary fixtures; no production shortcut/EA installation changed.",
+    "Narrow copied-harness diagnostic runs were deliberately not release proof and are excluded from this final matrix.",
+    "Deep scratch callback diagnostics remain deferred; no latency bound ratified."
+  ]
+}

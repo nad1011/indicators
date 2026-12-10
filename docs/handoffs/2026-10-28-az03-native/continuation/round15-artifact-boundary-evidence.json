@@ -1,0 +1,54 @@
+﻿{
+    "runtime_build":  6230,
+    "absolute_paths_omitted":  true,
+    "schema":  "az03-native-path-boundary-observation-v1",
+    "invocation_nonce":  "049e2ed6f31c44afa9d8394fa4a1be31",
+    "observations":  [
+                         {
+                             "expected_name":  "1a265cd89419a51b3c8715009412d1279d858aee9035842b2c87313d94ccdeb4",
+                             "actual_name_utf16_units":  63,
+                             "actual_name":  "1a265cd89419a51b3c8715009412d1279d858aee9035842b2c87313d94ccdeb",
+                             "expected_path_utf16_units":  259,
+                             "actual_path_utf16_units":  258,
+                             "name_matches_first63":  true,
+                             "size":  873
+                         },
+                         {
+                             "expected_name":  "b899f7139706376ae9f9b2b39765d34edd9317fa762adcfe08b7a4463d93c10d",
+                             "actual_name_utf16_units":  63,
+                             "actual_name":  "b899f7139706376ae9f9b2b39765d34edd9317fa762adcfe08b7a4463d93c10",
+                             "expected_path_utf16_units":  259,
+                             "actual_path_utf16_units":  258,
+                             "name_matches_first63":  true,
+                             "size":  873
+                         },
+                         {
+                             "expected_name":  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                             "actual_name_utf16_units":  63,
+                             "actual_name":  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b85",
+                             "expected_path_utf16_units":  259,
+                             "actual_path_utf16_units":  258,
+                             "name_matches_first63":  true,
+                             "size":  0
+                         },
+                         {
+                             "expected_name":  "e50f133fe8609b29cb8ad76aaae8eaaf72f9e50c6883f09636c5c2c9c64d9422",
+                             "actual_name_utf16_units":  63,
+                             "actual_name":  "e50f133fe8609b29cb8ad76aaae8eaaf72f9e50c6883f09636c5c2c9c64d942",
+                             "expected_path_utf16_units":  259,
+                             "actual_path_utf16_units":  258,
+                             "name_matches_first63":  true,
+                             "size":  873
+                         },
+                         {
+                             "expected_name":  "ebbd08fd612e42400fd432a474c446d3b565f48e663209d9400cca9f8d3006c7",
+                             "actual_name_utf16_units":  63,
+                             "actual_name":  "ebbd08fd612e42400fd432a474c446d3b565f48e663209d9400cca9f8d3006c",
+                             "expected_path_utf16_units":  259,
+                             "actual_path_utf16_units":  258,
+                             "name_matches_first63":  true,
+                             "size":  10
+                         }
+                     ],
+    "fixture_only":  true
+}

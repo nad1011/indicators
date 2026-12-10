@@ -1,0 +1,7712 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://az03.local/contracts/az03-native-v1.schema.json",
+  "title": "AZ03 native v1 wire records",
+  "recordKinds": [
+    "event",
+    "bar",
+    "symbol_spec",
+    "clock_map",
+    "quote",
+    "setup",
+    "decision",
+    "account_snapshot",
+    "costs",
+    "plan",
+    "daily_evidence",
+    "position_state",
+    "intent",
+    "state",
+    "health",
+    "error",
+    "broker_history",
+    "daily_limit",
+    "readiness",
+    "manual_consent",
+    "service_snapshot"
+  ],
+  "oneOf": [
+    {
+      "$ref": "#/$defs/event"
+    },
+    {
+      "$ref": "#/$defs/bar"
+    },
+    {
+      "$ref": "#/$defs/symbol_spec"
+    },
+    {
+      "$ref": "#/$defs/clock_map"
+    },
+    {
+      "$ref": "#/$defs/quote"
+    },
+    {
+      "$ref": "#/$defs/setup"
+    },
+    {
+      "$ref": "#/$defs/decision"
+    },
+    {
+      "$ref": "#/$defs/account_snapshot"
+    },
+    {
+      "$ref": "#/$defs/costs"
+    },
+    {
+      "$ref": "#/$defs/plan"
+    },
+    {
+      "$ref": "#/$defs/daily_evidence"
+    },
+    {
+      "$ref": "#/$defs/position_state"
+    },
+    {
+      "$ref": "#/$defs/intent"
+    },
+    {
+      "$ref": "#/$defs/state"
+    },
+    {
+      "$ref": "#/$defs/health"
+    },
+    {
+      "$ref": "#/$defs/error"
+    },
+    {
+      "$ref": "#/$defs/broker_history"
+    },
+    {
+      "$ref": "#/$defs/daily_limit"
+    },
+    {
+      "$ref": "#/$defs/readiness"
+    },
+    {
+      "$ref": "#/$defs/manual_consent"
+    },
+    {
+      "$ref": "#/$defs/service_snapshot"
+    }
+  ],
+  "$defs": {
+    "binding": {
+      "type": "object",
+      "properties": {
+        "server": {
+          "type": "string",
+          "minLength": 1
+        },
+        "login": {
+          "type": "string",
+          "pattern": "^[0-9]+$(?![\\s\\S])"
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "magic": {
+          "type": "string",
+          "pattern": "^[0-9]+$(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "server",
+        "login",
+        "symbol",
+        "magic"
+      ],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "low": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "high": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "price": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "atr": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "allowed": {
+          "type": "boolean"
+        },
+        "original_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "known_at",
+        "low",
+        "high",
+        "price",
+        "atr",
+        "allowed",
+        "original_id"
+      ],
+      "additionalProperties": false
+    },
+    "identity_token": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "attempt": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "utc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "status": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "setup_id",
+        "utc",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "consumed_region": {
+      "type": "object",
+      "properties": {
+        "region_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "structure_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "utc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "low": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "entered": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "region_id",
+        "structure_id",
+        "utc",
+        "setup_id",
+        "evidence_id",
+        "low",
+        "high",
+        "entered"
+      ],
+      "additionalProperties": false
+    },
+    "event": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "event"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ticket": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "pattern": "^[0-9]+$(?![\\s\\S])"
+        },
+        "money": {
+          "type": "number"
+        },
+        "ticket_basis": {
+          "type": "string",
+          "enum": [
+            "position",
+            "order"
+          ]
+        },
+        "order_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$(?![\\s\\S])"
+        },
+        "position_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$(?![\\s\\S])"
+        },
+        "deal_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$(?![\\s\\S])"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "server_msc": {
+          "type": "integer"
+        },
+        "setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attempt_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail_json": {
+          "type": "string",
+          "minLength": 1
+        },
+        "proof_basis": {
+          "enum": [
+            "native_deal",
+            "native_sltp_observed",
+            "operational",
+            "decision",
+            "request"
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "name",
+        "ticket",
+        "money"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "proof_basis": {
+                "const": "native_sltp_observed"
+              }
+            },
+            "required": [
+              "proof_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "ticket_basis",
+              "position_id",
+              "reason",
+              "server_msc"
+            ]
+          },
+          "else": {
+            "if": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "ticket_basis"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "order_id"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "position_id"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "deal_id"
+                  ]
+                }
+              ]
+            },
+            "then": {
+              "type": "object",
+              "properties": {},
+              "required": [
+                "ticket_basis",
+                "order_id",
+                "position_id",
+                "deal_id",
+                "reason",
+                "server_msc"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "broker"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              },
+              "proof_basis": {
+                "enum": [
+                  "operational",
+                  "decision",
+                  "request"
+                ]
+              }
+            },
+            "required": [
+              "utc",
+              "proof_basis"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "proof_basis": {
+                "enum": [
+                  "operational",
+                  "decision",
+                  "request"
+                ]
+              }
+            },
+            "required": [
+              "proof_basis"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "ticket": {
+                "type": "string",
+                "pattern": "^[0-9]+$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "ticket"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "proof_basis": {
+                "const": "native_deal"
+              }
+            },
+            "required": [
+              "proof_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "ticket_basis",
+              "order_id",
+              "position_id",
+              "deal_id",
+              "reason",
+              "server_msc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "proof_basis": {
+                "const": "native_sltp_observed"
+              }
+            },
+            "required": [
+              "proof_basis"
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ticket_basis": {
+                    "const": "position"
+                  },
+                  "time_basis": {
+                    "const": "utc"
+                  }
+                },
+                "required": [
+                  "ticket_basis",
+                  "position_id",
+                  "reason",
+                  "server_msc"
+                ]
+              },
+              {
+                "not": {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "deal_id"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "proof_basis": {
+                "enum": [
+                  "operational",
+                  "decision",
+                  "request"
+                ]
+              }
+            },
+            "required": [
+              "proof_basis"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "ticket_basis"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "order_id"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "position_id"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {},
+                  "required": [
+                    "deal_id"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "bar": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "bar"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "server_open": {
+          "type": "integer"
+        },
+        "server_close": {
+          "type": "integer"
+        },
+        "utc_open": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "utc_close": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timeframe": {
+          "enum": [
+            "M1",
+            "M5",
+            "H1"
+          ]
+        },
+        "open": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "low": {
+          "type": "number"
+        },
+        "close": {
+          "type": "number"
+        },
+        "volume": {
+          "type": "number"
+        },
+        "spread": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quality_flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "server_open",
+        "server_close",
+        "utc_open",
+        "utc_close",
+        "timeframe",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "spread",
+        "quality_flags"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              },
+              "utc_open": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              },
+              "utc_close": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc",
+              "utc_open",
+              "utc_close"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              },
+              "utc_open": {
+                "type": "null"
+              },
+              "utc_close": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc",
+              "utc_open",
+              "utc_close"
+            ]
+          }
+        }
+      ]
+    },
+    "symbol_spec": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "symbol_spec"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "tick_size": {
+          "type": "number"
+        },
+        "tick_value": {
+          "type": "number"
+        },
+        "point": {
+          "type": "number"
+        },
+        "contract_size": {
+          "type": "number"
+        },
+        "volume_min": {
+          "type": "number"
+        },
+        "volume_max": {
+          "type": "number"
+        },
+        "volume_step": {
+          "type": "number"
+        },
+        "digits": {
+          "type": "integer"
+        },
+        "currency": {
+          "const": "USD"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "tick_size",
+        "tick_value",
+        "point",
+        "contract_size",
+        "volume_min",
+        "volume_max",
+        "volume_step",
+        "digits",
+        "currency"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
+    },
+    "clock_map": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "clock_map"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "server_from": {
+          "type": "integer"
+        },
+        "server_until": {
+          "type": "integer"
+        },
+        "offset_seconds": {
+          "type": "integer"
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "evidence_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "map_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/clock_row"
+          }
+        },
+        "ny_rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ny_row"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "server_from",
+        "server_until",
+        "offset_seconds",
+        "verified",
+        "evidence_id"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
+    },
+    "quote": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "quote"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "server_epoch": {
+          "type": "integer"
+        },
+        "bid": {
+          "type": "number"
+        },
+        "ask": {
+          "type": "number"
+        },
+        "spread": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "server_epoch",
+        "bid",
+        "ask",
+        "spread"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
+    },
+    "setup": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "setup"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "family": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parent_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "original_times": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+          }
+        },
+        "inversion_time": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "fvg_time": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "h1_evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "sweep_evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "region_evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "protection_evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "atr": {
+          "type": "number"
+        },
+        "stop": {
+          "type": "number"
+        },
+        "target": {
+          "type": "number"
+        },
+        "structure_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "region_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "ifvg": {
+          "$ref": "#/$defs/ifvg_source_evidence"
+        },
+        "entry": {
+          "type": "number"
+        },
+        "ob": {
+          "$ref": "#/$defs/ob_evidence"
+        },
+        "s04": {
+          "$ref": "#/$defs/s04_evidence"
+        },
+        "source_context": {
+          "$ref": "#/$defs/h1_context"
+        },
+        "opening": {
+          "$ref": "#/$defs/opening_source_evidence"
+        },
+        "shared": {
+          "$ref": "#/$defs/shared_source_evidence"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "source",
+        "family",
+        "parent_ids",
+        "priority",
+        "direction",
+        "original_times",
+        "inversion_time",
+        "fvg_time",
+        "h1_evidence",
+        "sweep_evidence",
+        "region_evidence",
+        "protection_evidence",
+        "atr",
+        "stop",
+        "target",
+        "structure_id",
+        "region_ids",
+        "entry"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
+    },
+    "decision": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "decision"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "allowed": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "h1": {
+          "$ref": "#/$defs/h1_decision_evidence"
+        },
+        "ob": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ob_evidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "raw_sweep": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ob_raw_sweep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "setup_id",
+        "stage",
+        "allowed",
+        "reason",
+        "evidence"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
+    },
+    "account_snapshot": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "account_snapshot"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "login": {
+          "type": "string",
+          "pattern": "^[0-9]+$(?![\\s\\S])"
+        },
+        "currency": {
+          "const": "USD"
+        },
+        "hedge": {
+          "type": "boolean"
+        },
+        "balance": {
+          "type": "number"
+        },
+        "equity": {
+          "type": "number"
+        },
+        "margin": {
+          "type": "number"
+        },
+        "free_margin": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "content_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "day": {
+          "type": "string",
+          "minLength": 1
+        },
+        "server_epoch": {
+          "type": "integer"
+        },
+        "observed_msc": {
+          "type": "integer"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "trade_allowed": {
+          "type": "boolean"
+        },
+        "expert_allowed": {
+          "type": "boolean"
+        },
+        "quote": {
+          "$comment": "Native-to-wire projection is determined only by quote_ready: false projects the unavailable native quote struct to JSON null with a nonempty quote_error code and message; true projects the full payload. Never infer readiness from empty IDs or bindings. Native structs and digest contents remain unchanged.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/quote"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "economics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/execution_economics"
+          }
+        },
+        "positions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/broker_position"
+          }
+        },
+        "orders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/broker_order"
+          }
+        },
+        "entry_ready": {
+          "type": "boolean"
+        },
+        "entry_error": {
+          "$ref": "#/$defs/broker_component_error"
+        },
+        "quote_ready": {
+          "type": "boolean"
+        },
+        "quote_error": {
+          "$ref": "#/$defs/broker_component_error"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "login",
+        "currency",
+        "hedge",
+        "balance",
+        "equity",
+        "margin",
+        "free_margin"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "content_digest"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "day"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "server_epoch"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "observed_msc"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "complete"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "connected"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "trade_allowed"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "expert_allowed"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "quote"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "economics"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "positions"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "orders"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "entry_ready"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "entry_error"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "quote_ready"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "quote_error"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "id",
+              "content_digest",
+              "day",
+              "server_epoch",
+              "observed_msc",
+              "complete",
+              "connected",
+              "trade_allowed",
+              "expert_allowed",
+              "quote",
+              "economics",
+              "positions",
+              "orders",
+              "entry_ready",
+              "entry_error",
+              "quote_ready",
+              "quote_error"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "quote_ready": {
+                "const": false
+              }
+            },
+            "required": [
+              "quote_ready"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "quote": {
+                "type": "null"
+              },
+              "quote_error": {
+                "$ref": "#/$defs/broker_component_failure"
+              }
+            },
+            "required": [
+              "quote",
+              "quote_error"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "quote": {
+                "$ref": "#/$defs/quote"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "costs": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "costs"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "spread": {
+          "type": "number"
+        },
+        "commission": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "slippage": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "financing": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proxy": {
+          "type": "boolean"
+        },
+        "economics_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "valid_from": {
+          "type": "integer"
+        },
+        "valid_until": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "spread",
+        "commission",
+        "slippage",
+        "financing",
+        "proxy"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "economics_id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "valid_from"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "valid_until"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "economics_id",
+              "valid_from",
+              "valid_until"
+            ]
+          }
+        }
+      ]
+    },
+    "plan": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "plan"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quote_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "entry": {
+          "type": "number"
+        },
+        "stop": {
+          "type": "number"
+        },
+        "target": {
+          "type": "number"
+        },
+        "lots": {
+          "type": "number"
+        },
+        "planned_price_loss": {
+          "type": "number"
+        },
+        "costs": {
+          "$ref": "#/$defs/costs"
+        },
+        "setup": {
+          "$ref": "#/$defs/setup"
+        },
+        "snapshot_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "economics_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "proof_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "server_epoch": {
+          "type": "integer"
+        },
+        "cost_reserve": {
+          "type": "number"
+        },
+        "required_margin": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "setup_id",
+        "quote_id",
+        "direction",
+        "entry",
+        "stop",
+        "target",
+        "lots",
+        "planned_price_loss",
+        "costs"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "setup"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "snapshot_id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "economics_id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "proof_digest"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "server_epoch"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "cost_reserve"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "required_margin"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "setup",
+              "snapshot_id",
+              "economics_id",
+              "proof_digest",
+              "server_epoch",
+              "cost_reserve",
+              "required_margin"
+            ]
+          }
+        }
+      ]
+    },
+    "daily_evidence": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "daily_evidence"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "day": {
+          "type": "string",
+          "minLength": 1
+        },
+        "starting_equity": {
+          "type": "number"
+        },
+        "daily_fraction": {
+          "type": "number"
+        },
+        "operational_buffer": {
+          "type": "number"
+        },
+        "total_floor": {
+          "type": "number"
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "method": {
+          "enum": [
+            "flat_ledger",
+            "the5ers_official"
+          ]
+        },
+        "history_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ledger_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "boundary_server": {
+          "type": "integer"
+        },
+        "valid_until_server": {
+          "type": "integer"
+        },
+        "starting_balance": {
+          "type": "number"
+        },
+        "current_ledger_balance": {
+          "type": "number"
+        },
+        "official": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "day",
+        "starting_equity",
+        "daily_fraction",
+        "operational_buffer",
+        "total_floor",
+        "verified",
+        "source_id"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "method"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "history_id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "ledger_digest"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "boundary_server"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "valid_until_server"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "starting_balance"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "current_ledger_balance"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "official"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "method",
+              "history_id",
+              "ledger_digest",
+              "boundary_server",
+              "valid_until_server",
+              "starting_balance",
+              "current_ledger_balance",
+              "official"
+            ]
+          }
+        }
+      ]
+    },
+    "position_state": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "position_state"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "ticket": {
+          "type": "string",
+          "pattern": "^[0-9]+$(?![\\s\\S])"
+        },
+        "setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "plan_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "entry": {
+          "type": "number"
+        },
+        "initial_stop": {
+          "type": "number"
+        },
+        "current_stop": {
+          "type": "number"
+        },
+        "target": {
+          "type": "number"
+        },
+        "lots": {
+          "type": "number"
+        },
+        "original_atr": {
+          "type": "number"
+        },
+        "prior_above_one": {
+          "type": "boolean"
+        },
+        "be_armed": {
+          "type": "boolean"
+        },
+        "last_bar_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "setup": {
+          "$ref": "#/$defs/setup"
+        },
+        "identifier": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "minLength": 1
+        },
+        "order_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "minLength": 1
+        },
+        "filled_lots": {
+          "type": "number"
+        },
+        "closed_lots": {
+          "type": "number"
+        },
+        "price_loss": {
+          "type": "number"
+        },
+        "management_start": {
+          "type": "integer"
+        },
+        "managed_close": {
+          "type": "integer"
+        },
+        "be_signal_close": {
+          "type": "integer"
+        },
+        "original_tick_size": {
+          "type": "number"
+        },
+        "be_policy": {
+          "$ref": "#/$defs/be_policy"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "ticket",
+        "setup_id",
+        "plan_id",
+        "direction",
+        "entry",
+        "initial_stop",
+        "current_stop",
+        "target",
+        "lots",
+        "original_atr",
+        "prior_above_one",
+        "be_armed",
+        "last_bar_id",
+        "setup"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "identifier"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "order_id"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "filled_lots"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "closed_lots"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "price_loss"
+                ],
+                "type": "object",
+                "properties": {}
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "identifier",
+              "order_id",
+              "filled_lots",
+              "closed_lots",
+              "price_loss"
+            ],
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {},
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "management_start"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "managed_close"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "be_signal_close"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "original_tick_size"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "be_policy"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "management_start",
+              "managed_close",
+              "be_signal_close",
+              "original_tick_size",
+              "be_policy"
+            ]
+          }
+        }
+      ]
+    },
+    "intent": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "intent"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ticket": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plan_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/plan"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "order_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "position_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_server": {
+          "type": "integer"
+        },
+        "requested_sl": {
+          "type": "number"
+        },
+        "requested_tp": {
+          "type": "number"
+        },
+        "observed_sl": {
+          "type": "number"
+        },
+        "observed_tp": {
+          "type": "number"
+        },
+        "snapshot_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"
+        },
+        "be_policy": {
+          "$ref": "#/$defs/be_policy"
+        },
+        "result_seen": {
+          "type": "boolean"
+        },
+        "send_returned": {
+          "type": "boolean"
+        },
+        "result_retcode": {
+          "type": "integer"
+        },
+        "result_comment": {
+          "type": "string"
+        },
+        "result_deal_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "result_request_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "setup_id",
+        "action",
+        "status",
+        "ticket",
+        "plan_id"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "plan"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "order_id"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "position_id"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "created_server"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "requested_sl"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "requested_tp"
+                ],
+                "type": "object",
+                "properties": {}
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "plan",
+              "order_id",
+              "position_id",
+              "created_server",
+              "requested_sl",
+              "requested_tp"
+            ],
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "entry"
+              }
+            },
+            "required": [
+              "action",
+              "plan"
+            ],
+            "type": "object"
+          },
+          "then": {
+            "properties": {
+              "plan": {
+                "$ref": "#/$defs/plan"
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "observed_sl"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "observed_tp"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "snapshot_digest"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "observed_sl",
+              "observed_tp",
+              "snapshot_digest"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "const": "protection_conflict"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "plan",
+              "order_id",
+              "position_id",
+              "created_server",
+              "requested_sl",
+              "requested_tp",
+              "observed_sl",
+              "observed_tp",
+              "snapshot_digest"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "result_seen"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "send_returned"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "result_retcode"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "result_comment"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "result_deal_id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "result_request_id"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "result_seen",
+              "send_returned",
+              "result_retcode",
+              "result_comment",
+              "result_deal_id",
+              "result_request_id"
+            ]
+          }
+        }
+      ]
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "state"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "positions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/position_state"
+          }
+        },
+        "consumed_regions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/consumed_region"
+          }
+        },
+        "attempts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/attempt"
+          }
+        },
+        "intents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intent"
+          }
+        },
+        "last_event_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "feed": {
+          "$ref": "#/$defs/feed_checkpoint"
+        },
+        "h1": {
+          "$ref": "#/$defs/h1_checkpoint"
+        },
+        "liquidity": {
+          "$ref": "#/$defs/liquidity_checkpoint"
+        },
+        "ifvg": {
+          "$ref": "#/$defs/ifvg_checkpoint"
+        },
+        "order_block": {
+          "$ref": "#/$defs/ob_checkpoint"
+        },
+        "journal": {
+          "$ref": "#/$defs/journal_metadata"
+        },
+        "strategy": {
+          "$ref": "#/$defs/strategy_checkpoint"
+        },
+        "manual": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/manual_record"
+          }
+        },
+        "controls": {
+          "$ref": "#/$defs/control_state"
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/component_state"
+          }
+        },
+        "event_sequence": {
+          "type": "integer"
+        },
+        "published_sequence": {
+          "type": "integer"
+        },
+        "pending_events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/event_record"
+          }
+        },
+        "controller": {
+          "$ref": "#/$defs/controller_checkpoint"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "positions",
+        "consumed_regions",
+        "attempts",
+        "intents",
+        "last_event_id",
+        "journal",
+        "feed",
+        "h1",
+        "liquidity",
+        "ifvg",
+        "order_block",
+        "strategy",
+        "manual",
+        "controls",
+        "components",
+        "event_sequence",
+        "published_sequence",
+        "pending_events",
+        "controller"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ],
+      "description": "Durable checkpoint wire inventory; actual native component Restore validates feed/pure semantics. Journal validates binding, execution ledger identity and append commitment. No numeric position policy cap."
+    },
+    "health": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "health"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "last_bar_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "durable_halt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "ready",
+        "reason",
+        "last_bar_id"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "error"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
+    },
+    "clock_row": {
+      "type": "object",
+      "properties": {
+        "server_from": {
+          "type": "integer"
+        },
+        "server_until": {
+          "type": "integer"
+        },
+        "utc_from": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "utc_until": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "offset_seconds": {
+          "type": "integer"
+        },
+        "provenance": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "server_from",
+        "server_until",
+        "utc_from",
+        "utc_until",
+        "offset_seconds",
+        "provenance",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "ny_row": {
+      "type": "object",
+      "properties": {
+        "utc_from": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "utc_until": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "offset_seconds": {
+          "type": "integer"
+        },
+        "provenance": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "utc_from",
+        "utc_until",
+        "offset_seconds",
+        "provenance",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "volume_revision": {
+      "type": "object",
+      "properties": {
+        "bar_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "original_volume": {
+          "type": "number"
+        },
+        "observed_volume": {
+          "type": "number"
+        },
+        "server_epoch": {
+          "type": "integer"
+        },
+        "sequence": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bar_id",
+        "original_volume",
+        "observed_volume",
+        "server_epoch",
+        "sequence"
+      ],
+      "additionalProperties": false
+    },
+    "feed_checkpoint": {
+      "type": "object",
+      "properties": {
+        "map_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "map_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "last_server_epoch": {
+          "type": "integer"
+        },
+        "blocked_reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "m5": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bar"
+          }
+        },
+        "h1": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bar"
+          }
+        },
+        "volume_revisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/volume_revision"
+          }
+        },
+        "next_revision_sequence": {
+          "type": "integer"
+        },
+        "last_acknowledged_revision": {
+          "type": "integer"
+        },
+        "volume_fingerprints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/volume_fingerprint"
+          }
+        },
+        "integrity_revision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/feed_integrity_revision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "map_id",
+        "map_version",
+        "symbol",
+        "last_server_epoch",
+        "blocked_reason",
+        "m5",
+        "h1",
+        "volume_revisions",
+        "next_revision_sequence",
+        "last_acknowledged_revision",
+        "volume_fingerprints"
+      ],
+      "additionalProperties": false
+    },
+    "volume_fingerprint": {
+      "type": "object",
+      "properties": {
+        "bar_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "observed_volume": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "bar_id",
+        "observed_volume"
+      ],
+      "additionalProperties": false
+    },
+    "feed_integrity_revision": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "enum": [
+            "row_id",
+            "quality_flags",
+            "spread",
+            "ohlc"
+          ]
+        },
+        "original": {
+          "$ref": "#/$defs/bar"
+        },
+        "observed": {
+          "$ref": "#/$defs/bar"
+        }
+      },
+      "required": [
+        "field",
+        "original",
+        "observed"
+      ],
+      "additionalProperties": false
+    },
+    "h1_zone": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "low": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "far_edge": {
+          "type": "number"
+        },
+        "near_edge": {
+          "type": "number"
+        },
+        "formation_known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "respect_known_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "formation_bars": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bar"
+          },
+          "maxItems": 3
+        },
+        "respect_bar": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/bar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "middle_prior_atr_exact": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:E[+-][0-9]+)?$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "middle_atr_sum": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)$(?![\\s\\S])"
+        },
+        "middle_atr_scale": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 17
+        },
+        "middle_atr_places": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 17
+        }
+      },
+      "required": [
+        "id",
+        "direction",
+        "low",
+        "high",
+        "far_edge",
+        "near_edge",
+        "formation_known_at",
+        "respect_known_at",
+        "formation_bars",
+        "respect_bar",
+        "middle_prior_atr_exact",
+        "middle_atr_sum",
+        "middle_atr_scale",
+        "middle_atr_places"
+      ],
+      "additionalProperties": false
+    },
+    "h1_closure": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "end": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "recognized": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "known_at",
+        "recognized"
+      ],
+      "additionalProperties": false
+    },
+    "h1_context": {
+      "type": "object",
+      "properties": {
+        "active": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pending": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_closure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_hours": {
+          "type": "integer"
+        },
+        "ema20": {
+          "type": "number"
+        },
+        "ema50": {
+          "type": "number"
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "long",
+                "short"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dual_direction": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "long",
+                "short"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "slope_direction": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "long",
+                "short"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "active",
+        "pending",
+        "closure",
+        "observed_at",
+        "observed_hours",
+        "ema20",
+        "ema50",
+        "direction",
+        "dual_direction",
+        "slope_direction"
+      ],
+      "additionalProperties": false
+    },
+    "h1_checkpoint": {
+      "type": "object",
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tick_size": {
+          "type": "number"
+        },
+        "decimal_places": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 17
+        },
+        "segment_hours": {
+          "type": "integer"
+        },
+        "atr_observed_hours": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "ranges": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]*)$(?![\\s\\S])"
+          },
+          "maxItems": 14
+        },
+        "range_places": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 17
+          },
+          "maxItems": 14
+        },
+        "prior_atr_sum": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)$(?![\\s\\S])"
+        },
+        "prior_atr_places": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 17
+        },
+        "prior_atr_ready": {
+          "type": "boolean"
+        },
+        "previous": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bar"
+          },
+          "maxItems": 2
+        },
+        "closures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "signature": {
+                "type": "string",
+                "minLength": 1
+              },
+              "count": {
+                "type": "string",
+                "pattern": "^(?:0|[1-9][0-9]*)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "signature",
+              "count"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "context": {
+          "$ref": "#/$defs/h1_context"
+        }
+      },
+      "required": [
+        "configured",
+        "symbol",
+        "tick_size",
+        "decimal_places",
+        "segment_hours",
+        "atr_observed_hours",
+        "ranges",
+        "range_places",
+        "prior_atr_sum",
+        "prior_atr_places",
+        "prior_atr_ready",
+        "previous",
+        "closures",
+        "context"
+      ],
+      "additionalProperties": false
+    },
+    "h1_decision_evidence": {
+      "type": "object",
+      "properties": {
+        "active": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pending": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "formation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previous_active": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "newest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_zone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/h1_closure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "touch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/bar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "active",
+        "pending",
+        "formation",
+        "previous_active",
+        "newest",
+        "closure",
+        "touch"
+      ],
+      "additionalProperties": false
+    },
+    "liquidity_level": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "side": {
+              "enum": [
+                "low",
+                "high"
+              ]
+            },
+            "price": {
+              "type": "number"
+            },
+            "known_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            "pivot_time": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            "index": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "side",
+            "price",
+            "known_at",
+            "pivot_time",
+            "index"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "side": {
+              "enum": [
+                "low",
+                "high"
+              ]
+            },
+            "price": {
+              "type": "number"
+            },
+            "known_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            "valid_until": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            "range_first_open": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            "observed_bars": {
+              "type": "integer"
+            },
+            "internal_gaps": {
+              "type": "integer"
+            },
+            "source": {
+              "enum": [
+                "previous_trading_day_low",
+                "previous_trading_day_high"
+              ]
+            },
+            "kind": {
+              "const": "observed_previous_day_extreme"
+            }
+          },
+          "required": [
+            "id",
+            "side",
+            "price",
+            "known_at",
+            "valid_until",
+            "range_first_open",
+            "observed_bars",
+            "internal_gaps",
+            "source",
+            "kind"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "liquidity_sweep": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "level": {
+              "$ref": "#/$defs/liquidity_level"
+            },
+            "known_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            "index": {
+              "type": "integer"
+            },
+            "low": {
+              "type": "number"
+            },
+            "high": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "level",
+            "known_at",
+            "index",
+            "low",
+            "high"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ifvg_zone": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "low": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "index": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "direction",
+        "low",
+        "high",
+        "known_at",
+        "index"
+      ],
+      "additionalProperties": false
+    },
+    "ifvg_checkpoint": {
+      "type": "object",
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tick_size": {
+          "type": "number"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "segment": {
+          "type": "integer"
+        },
+        "context_floor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previous": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bar"
+          },
+          "maxItems": 3
+        },
+        "ranges": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 14
+        },
+        "zones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ifvg_zone"
+          },
+          "maxItems": 31
+        },
+        "context": {
+          "$ref": "#/$defs/h1_context"
+        }
+      },
+      "required": [
+        "configured",
+        "symbol",
+        "tick_size",
+        "index",
+        "segment",
+        "context_floor",
+        "previous",
+        "ranges",
+        "zones",
+        "context"
+      ],
+      "additionalProperties": false
+    },
+    "liquidity_checkpoint": {
+      "type": "object",
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "day_present": {
+          "type": "boolean"
+        },
+        "day_published": {
+          "type": "boolean"
+        },
+        "ambiguous": {
+          "type": "boolean"
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "map_id": {
+          "type": "string"
+        },
+        "map_version": {
+          "type": "string"
+        },
+        "tick_size": {
+          "type": "number"
+        },
+        "day_low": {
+          "type": "number"
+        },
+        "day_high": {
+          "type": "number"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "segment": {
+          "type": "integer"
+        },
+        "first_open": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "day_start": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "day_end": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "day_last_close": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "day_observed": {
+          "type": "integer"
+        },
+        "day_gaps": {
+          "type": "integer"
+        },
+        "previous": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bar"
+          },
+          "maxItems": 4
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/liquidity_level"
+          },
+          "maxItems": 150
+        },
+        "published": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/liquidity_level"
+          },
+          "maxItems": 2
+        },
+        "ifvg_long": {
+          "$ref": "#/$defs/liquidity_sweep"
+        },
+        "ifvg_short": {
+          "$ref": "#/$defs/liquidity_sweep"
+        },
+        "ob_long": {
+          "$ref": "#/$defs/liquidity_sweep"
+        },
+        "ob_short": {
+          "$ref": "#/$defs/liquidity_sweep"
+        }
+      },
+      "required": [
+        "configured",
+        "day_present",
+        "day_published",
+        "ambiguous",
+        "symbol",
+        "map_id",
+        "map_version",
+        "tick_size",
+        "day_low",
+        "day_high",
+        "index",
+        "segment",
+        "first_open",
+        "day_start",
+        "day_end",
+        "day_last_close",
+        "day_observed",
+        "day_gaps",
+        "previous",
+        "levels",
+        "published",
+        "ifvg_long",
+        "ifvg_short",
+        "ob_long",
+        "ob_short"
+      ],
+      "additionalProperties": false
+    },
+    "ifvg_source_evidence": {
+      "type": "object",
+      "properties": {
+        "zone": {
+          "$ref": "#/$defs/ifvg_zone"
+        },
+        "sweep": {
+          "$ref": "#/$defs/liquidity_sweep"
+        },
+        "context": {
+          "$ref": "#/$defs/h1_context"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/source_region"
+            }
+          ]
+        },
+        "ifvg_region": {
+          "$ref": "#/$defs/source_region"
+        },
+        "sweep_region": {
+          "$ref": "#/$defs/source_region"
+        }
+      },
+      "required": [
+        "zone",
+        "sweep",
+        "context",
+        "origin",
+        "ifvg_region",
+        "sweep_region"
+      ],
+      "additionalProperties": false
+    },
+    "source_region": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "low": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "id",
+        "low",
+        "high",
+        "known_at"
+      ],
+      "additionalProperties": false
+    },
+    "s04_source_region": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "low": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "candle_time": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "first_open": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "id",
+        "low",
+        "high",
+        "known_at"
+      ],
+      "additionalProperties": false
+    },
+    "ob_raw_level": {
+      "type": "object",
+      "properties": {
+        "price": {
+          "type": "number"
+        },
+        "side": {
+          "enum": [
+            "low",
+            "high"
+          ]
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "range_first_open": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "price",
+        "side",
+        "known_at",
+        "range_first_open"
+      ],
+      "additionalProperties": false
+    },
+    "ob_raw_sweep": {
+      "type": "object",
+      "properties": {
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "index": {
+          "type": "integer"
+        },
+        "low": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "source": {
+          "const": "range6_sweep"
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "level": {
+          "$ref": "#/$defs/ob_raw_level"
+        }
+      },
+      "required": [
+        "direction",
+        "index",
+        "low",
+        "high",
+        "source",
+        "known_at",
+        "level"
+      ],
+      "additionalProperties": false
+    },
+    "ob_break_level": {
+      "type": "object",
+      "properties": {
+        "price": {
+          "type": "number"
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "range_first_open": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "price",
+        "known_at",
+        "range_first_open"
+      ],
+      "additionalProperties": false
+    },
+    "ob_evidence": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "index": {
+          "type": "integer"
+        },
+        "block": {
+          "$ref": "#/$defs/s04_source_region"
+        },
+        "origin": {
+          "$ref": "#/$defs/s04_source_region"
+        },
+        "formation_known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "displacement_close": {
+          "type": "number"
+        },
+        "displacement_atr": {
+          "type": "number"
+        },
+        "displacement_atr_exact": {
+          "type": "string",
+          "pattern": "^[0-9]+(?:\\.[0-9]+)?(?:E[+-]?[0-9]+)?$(?![\\s\\S])"
+        },
+        "displacement_body": {
+          "type": "number"
+        },
+        "break_level": {
+          "$ref": "#/$defs/ob_break_level"
+        },
+        "entry_level": {
+          "type": "number"
+        },
+        "entry_level_exact": {
+          "type": "string",
+          "minLength": 1
+        },
+        "touch_known_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "confirmation_known_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rule": {
+          "type": "object",
+          "properties": {
+            "entry": {
+              "const": "near"
+            }
+          },
+          "required": [
+            "entry"
+          ],
+          "additionalProperties": false
+        },
+        "sweep": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/liquidity_sweep"
+            },
+            {
+              "$ref": "#/$defs/ob_raw_sweep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "raw_sweep": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ob_raw_sweep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "direction",
+        "index",
+        "block",
+        "origin",
+        "formation_known_at",
+        "displacement_close",
+        "displacement_atr",
+        "displacement_atr_exact",
+        "displacement_body",
+        "break_level",
+        "entry_level",
+        "entry_level_exact",
+        "touch_known_at",
+        "confirmation_known_at",
+        "rule",
+        "sweep",
+        "raw_sweep"
+      ],
+      "additionalProperties": false
+    },
+    "s04_extremum": {
+      "type": "object",
+      "properties": {
+        "price": {
+          "type": "number"
+        },
+        "formed_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "price",
+        "formed_at"
+      ],
+      "additionalProperties": false
+    },
+    "s04_structure": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "new_displaced_order_block",
+            "new_formed_then_inverted_fvg"
+          ]
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "broken": {
+          "$ref": "#/$defs/s04_extremum"
+        },
+        "protected": {
+          "$ref": "#/$defs/s04_extremum"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "known_at",
+        "broken",
+        "protected"
+      ],
+      "additionalProperties": false
+    },
+    "s04_campaign_evidence": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "id",
+        "known_at"
+      ],
+      "additionalProperties": false
+    },
+    "s04_evidence": {
+      "type": "object",
+      "properties": {
+        "parent_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "original_regional_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/s04_source_region"
+          }
+        },
+        "regional": {
+          "$ref": "#/$defs/s04_source_region"
+        },
+        "buffer_atr": {
+          "type": "number"
+        },
+        "tick_size": {
+          "type": "number"
+        },
+        "structure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/s04_structure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "campaign_region": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/s04_source_region"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "campaign_evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/s04_campaign_evidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "campaign_policy": {
+          "anyOf": [
+            {
+              "const": "new_source_formation_full_risk_region"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "parent_id",
+        "original_regional_id",
+        "components",
+        "regional",
+        "buffer_atr",
+        "tick_size",
+        "structure",
+        "campaign_region",
+        "campaign_evidence",
+        "campaign_policy"
+      ],
+      "additionalProperties": false
+    },
+    "ob_used": {
+      "type": "object",
+      "properties": {
+        "candle_time": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        }
+      },
+      "required": [
+        "candle_time",
+        "direction"
+      ],
+      "additionalProperties": false
+    },
+    "ob_checkpoint": {
+      "type": "object",
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tick_size": {
+          "type": "number"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "segment": {
+          "type": "integer"
+        },
+        "previous": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bar"
+          }
+        },
+        "ranges": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "range_places": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "decimal_places": {
+          "type": "integer"
+        },
+        "zones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ob_evidence"
+          }
+        },
+        "sweeps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ob_raw_sweep"
+          }
+        },
+        "used": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ob_used"
+          }
+        },
+        "context": {
+          "$ref": "#/$defs/h1_context"
+        }
+      },
+      "required": [
+        "configured",
+        "symbol",
+        "tick_size",
+        "index",
+        "segment",
+        "previous",
+        "ranges",
+        "range_places",
+        "decimal_places",
+        "zones",
+        "sweeps",
+        "used",
+        "context"
+      ],
+      "additionalProperties": false
+    },
+    "opening_range": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "start": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "low": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "low_level": {
+          "type": "object",
+          "properties": {
+            "price": {
+              "type": "number"
+            },
+            "formed_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            "known_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "price",
+            "formed_at",
+            "known_at"
+          ],
+          "additionalProperties": false
+        },
+        "high_level": {
+          "type": "object",
+          "properties": {
+            "price": {
+              "type": "number"
+            },
+            "formed_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            "known_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "price",
+            "formed_at",
+            "known_at"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "start",
+        "known_at",
+        "low",
+        "high",
+        "low_level",
+        "high_level"
+      ],
+      "additionalProperties": false
+    },
+    "opening_structure": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "const": "completed_session_range_break_or_rejection"
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "broken": {
+          "type": "object",
+          "properties": {
+            "price": {
+              "type": "number"
+            },
+            "formed_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            "known_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "price",
+            "formed_at",
+            "known_at"
+          ],
+          "additionalProperties": false
+        },
+        "protected": {
+          "type": "object",
+          "properties": {
+            "price": {
+              "type": "number"
+            },
+            "formed_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            "known_at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "price",
+            "formed_at",
+            "known_at"
+          ],
+          "additionalProperties": false
+        },
+        "atr": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "direction",
+        "known_at",
+        "broken",
+        "protected",
+        "atr"
+      ],
+      "additionalProperties": false
+    },
+    "trend_context": {
+      "type": "object",
+      "properties": {
+        "observed_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "structure_known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "dual_direction": {
+          "anyOf": [
+            {
+              "enum": [
+                "long",
+                "short"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "slope_direction": {
+          "anyOf": [
+            {
+              "enum": [
+                "long",
+                "short"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ema20": {
+          "type": "number"
+        },
+        "ema50": {
+          "type": "number"
+        },
+        "observed_hours": {
+          "type": "integer"
+        },
+        "context_kind": {
+          "const": "observed_h1_ema_trend"
+        }
+      },
+      "required": [
+        "observed_at",
+        "structure_known_at",
+        "dual_direction",
+        "slope_direction",
+        "ema20",
+        "ema50",
+        "observed_hours",
+        "context_kind"
+      ],
+      "additionalProperties": false
+    },
+    "m5_protective_pivot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "side": {
+          "enum": [
+            "low",
+            "high"
+          ]
+        },
+        "price": {
+          "type": "number"
+        },
+        "pivot_time": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "formed_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "center_open": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "center_low": {
+          "type": "number"
+        },
+        "center_high": {
+          "type": "number"
+        },
+        "timeframe": {
+          "const": "M5"
+        }
+      },
+      "required": [
+        "id",
+        "side",
+        "price",
+        "pivot_time",
+        "known_at",
+        "index",
+        "formed_at",
+        "center_open",
+        "center_low",
+        "center_high",
+        "timeframe"
+      ],
+      "additionalProperties": false
+    },
+    "m5_protection": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "const": "m5_center_to_source"
+        },
+        "low": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "first_open": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "known_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+        },
+        "pivot": {
+          "$ref": "#/$defs/m5_protective_pivot"
+        }
+      },
+      "required": [
+        "name",
+        "low",
+        "high",
+        "first_open",
+        "known_at",
+        "pivot"
+      ],
+      "additionalProperties": false
+    },
+    "opening_source_evidence": {
+      "type": "object",
+      "properties": {
+        "range": {
+          "$ref": "#/$defs/opening_range"
+        },
+        "structure": {
+          "$ref": "#/$defs/opening_structure"
+        },
+        "trend": {
+          "$ref": "#/$defs/trend_context"
+        },
+        "regional": {
+          "$ref": "#/$defs/s04_source_region"
+        },
+        "campaign_evidence": {
+          "$ref": "#/$defs/s04_campaign_evidence"
+        }
+      },
+      "required": [
+        "range",
+        "structure",
+        "trend",
+        "regional",
+        "campaign_evidence"
+      ],
+      "additionalProperties": false
+    },
+    "shared_source_evidence": {
+      "type": "object",
+      "properties": {
+        "source_family": {
+          "enum": [
+            "s04",
+            "opening"
+          ]
+        },
+        "shared_parent_setup_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "regional_mode": {
+          "enum": [
+            "union",
+            "m5_protective_full_leg"
+          ]
+        },
+        "m5_protection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/m5_protection"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "source_family",
+        "shared_parent_setup_id",
+        "regional_mode",
+        "m5_protection"
+      ],
+      "additionalProperties": false
+    },
+    "journal_metadata": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "owner_generation": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema",
+        "sequence",
+        "owner_generation"
+      ],
+      "additionalProperties": false,
+      "description": "Binary journal v1 commits a full checkpoint. Codec validity does not confer executable checkpoint or ownership authority."
+    },
+    "opening_window_checkpoint": {
+      "type": "object",
+      "properties": {
+        "phase": {
+          "type": "integer"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "range": {
+          "$ref": "#/$defs/opening_range"
+        }
+      },
+      "required": [
+        "phase",
+        "count",
+        "range"
+      ],
+      "additionalProperties": false
+    },
+    "opening_checkpoint": {
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "integer"
+        },
+        "last_close": {
+          "type": "integer"
+        },
+        "ranges": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/opening_window_checkpoint"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "day",
+        "last_close",
+        "ranges",
+        "windows"
+      ],
+      "additionalProperties": false
+    },
+    "strategy_checkpoint": {
+      "type": "object",
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "spec": {
+          "$ref": "#/$defs/symbol_spec"
+        },
+        "map": {
+          "$ref": "#/$defs/clock_map"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "segment": {
+          "type": "integer"
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bar"
+          }
+        },
+        "opening": {
+          "$ref": "#/$defs/opening_checkpoint"
+        },
+        "pivots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/m5_protective_pivot"
+          }
+        },
+        "selected": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/setup"
+          }
+        }
+      },
+      "required": [
+        "configured",
+        "spec",
+        "map",
+        "index",
+        "segment",
+        "history",
+        "opening",
+        "pivots",
+        "selected"
+      ],
+      "additionalProperties": false
+    },
+    "execution_economics": {
+      "type": "object",
+      "properties": {
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "valid_from": {
+          "type": "integer"
+        },
+        "valid_until": {
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/symbol_spec"
+        },
+        "volume_limit": {
+          "type": "number"
+        },
+        "commission_per_lot": {
+          "type": "number"
+        },
+        "future_swap_per_lot": {
+          "type": "number"
+        },
+        "deviation_per_lot": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "symbol",
+        "id",
+        "source_id",
+        "valid_from",
+        "valid_until",
+        "spec",
+        "volume_limit",
+        "commission_per_lot",
+        "future_swap_per_lot",
+        "deviation_per_lot"
+      ],
+      "additionalProperties": false
+    },
+    "broker_position": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "minLength": 1
+        },
+        "identifier": {
+          "type": "string",
+          "minLength": 1
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "magic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "economics_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "opened_server": {
+          "type": "integer"
+        },
+        "lots": {
+          "type": "number"
+        },
+        "entry": {
+          "type": "number"
+        },
+        "stop": {
+          "type": "number"
+        },
+        "target": {
+          "type": "number"
+        },
+        "accrued_swap": {
+          "type": "number"
+        },
+        "quote": {
+          "$comment": "Native-to-wire projection is determined only by quote_ready: false projects the unavailable native quote struct to JSON null with a nonempty quote_error code and message; true projects the full payload. Never infer readiness from empty IDs or bindings. Native structs and digest contents remain unchanged.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/quote"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "remaining_price_loss": {
+          "type": "number"
+        },
+        "future_cost_reserve": {
+          "type": "number"
+        },
+        "margin": {
+          "type": "number"
+        },
+        "spec": {
+          "$comment": "Native-to-wire projection is determined only by spec_ready: false projects the unavailable native spec struct to JSON null with a nonempty spec_error code and message; true projects the full payload. Never infer readiness from empty IDs or bindings. Native structs and digest contents remain unchanged.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/symbol_spec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quote_ready": {
+          "type": "boolean"
+        },
+        "spec_ready": {
+          "type": "boolean"
+        },
+        "valuation_ready": {
+          "type": "boolean"
+        },
+        "quote_error": {
+          "$ref": "#/$defs/broker_component_error"
+        },
+        "spec_error": {
+          "$ref": "#/$defs/broker_component_error"
+        },
+        "valuation_error": {
+          "$ref": "#/$defs/broker_component_error"
+        }
+      },
+      "required": [
+        "ticket",
+        "identifier",
+        "symbol",
+        "magic",
+        "direction",
+        "economics_id",
+        "opened_server",
+        "lots",
+        "entry",
+        "stop",
+        "target",
+        "accrued_swap",
+        "quote",
+        "remaining_price_loss",
+        "future_cost_reserve",
+        "margin",
+        "spec",
+        "quote_ready",
+        "spec_ready",
+        "valuation_ready",
+        "quote_error",
+        "spec_error",
+        "valuation_error"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "quote_ready": {
+                "const": false
+              }
+            },
+            "required": [
+              "quote_ready"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "quote": {
+                "type": "null"
+              },
+              "quote_error": {
+                "$ref": "#/$defs/broker_component_failure"
+              }
+            },
+            "required": [
+              "quote",
+              "quote_error"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "quote": {
+                "$ref": "#/$defs/quote"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "spec_ready": {
+                "const": false
+              }
+            },
+            "required": [
+              "spec_ready"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "spec": {
+                "type": "null"
+              },
+              "spec_error": {
+                "$ref": "#/$defs/broker_component_failure"
+              }
+            },
+            "required": [
+              "spec",
+              "spec_error"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "spec": {
+                "$ref": "#/$defs/symbol_spec"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "broker_order": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "minLength": 1
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lots": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ticket",
+        "symbol",
+        "lots"
+      ],
+      "additionalProperties": false
+    },
+    "cash_deal": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "open",
+            "close",
+            "cash",
+            "fee",
+            "swap",
+            "deposit",
+            "withdrawal"
+          ]
+        },
+        "position_id": {
+          "type": "string"
+        },
+        "direction": {
+          "enum": [
+            "",
+            "long",
+            "short"
+          ]
+        },
+        "server_epoch": {
+          "type": "integer"
+        },
+        "server_msc": {
+          "type": "integer"
+        },
+        "cash": {
+          "type": "number"
+        },
+        "lots": {
+          "type": "number"
+        },
+        "order_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "magic": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "price": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "position_id",
+        "direction",
+        "server_epoch",
+        "server_msc",
+        "cash",
+        "lots"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "order_id"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "symbol"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "magic"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "reason"
+                ],
+                "type": "object",
+                "properties": {}
+              },
+              {
+                "required": [
+                  "price"
+                ],
+                "type": "object",
+                "properties": {}
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "order_id",
+              "symbol",
+              "magic",
+              "reason",
+              "price"
+            ],
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ]
+    },
+    "broker_history": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "broker_history"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "coverage_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ledger_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "from_server": {
+          "type": "integer"
+        },
+        "until_server": {
+          "type": "integer"
+        },
+        "synchronized": {
+          "type": "boolean"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "flat_at_start": {
+          "type": "boolean"
+        },
+        "opening_balance": {
+          "type": "number"
+        },
+        "deals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cash_deal"
+          }
+        },
+        "orders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/history_order"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "coverage_id",
+        "ledger_digest",
+        "from_server",
+        "until_server",
+        "synchronized",
+        "complete",
+        "flat_at_start",
+        "opening_balance",
+        "deals"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        }
+      ]
+    },
+    "daily_limit": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "daily_limit"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "day": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshot_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "history_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ledger_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "method": {
+          "enum": [
+            "flat_ledger",
+            "the5ers_official"
+          ]
+        },
+        "boundary_server": {
+          "type": "integer"
+        },
+        "valid_until_server": {
+          "type": "integer"
+        },
+        "starting_balance": {
+          "type": "number"
+        },
+        "starting_equity": {
+          "type": "number"
+        },
+        "daily_fraction": {
+          "type": "number"
+        },
+        "total_floor": {
+          "type": "number"
+        },
+        "operational_buffer": {
+          "type": "number"
+        },
+        "loss_floor": {
+          "type": "number"
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "official": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "day",
+        "snapshot_id",
+        "history_id",
+        "ledger_digest",
+        "method",
+        "boundary_server",
+        "valid_until_server",
+        "starting_balance",
+        "starting_equity",
+        "daily_fraction",
+        "total_floor",
+        "operational_buffer",
+        "loss_floor"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "source_id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "official"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "source_id",
+              "official"
+            ]
+          }
+        }
+      ]
+    },
+    "input_evidence": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "last_bar_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "map_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "map_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "completed_server": {
+          "type": "integer"
+        },
+        "observed_msc": {
+          "type": "integer"
+        },
+        "stable": {
+          "type": "boolean"
+        },
+        "synchronized": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "binding",
+        "id",
+        "last_bar_id",
+        "map_id",
+        "map_version",
+        "completed_server",
+        "observed_msc",
+        "stable",
+        "synchronized"
+      ],
+      "additionalProperties": false
+    },
+    "calendar_event": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "currency": {
+          "type": "string",
+          "minLength": 1
+        },
+        "from_utc": {
+          "type": "integer"
+        },
+        "until_utc": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "currency",
+        "from_utc",
+        "until_utc"
+      ],
+      "additionalProperties": false
+    },
+    "calendar_evidence": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "from_utc": {
+          "type": "integer"
+        },
+        "until_utc": {
+          "type": "integer"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/calendar_event"
+          }
+        }
+      },
+      "required": [
+        "binding",
+        "id",
+        "source_id",
+        "from_utc",
+        "until_utc",
+        "events"
+      ],
+      "additionalProperties": false
+    },
+    "ownership_evidence": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "held": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "binding",
+        "id",
+        "generation",
+        "held"
+      ],
+      "additionalProperties": false
+    },
+    "reconciliation_evidence": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshot_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "owner_generation": {
+          "type": "integer"
+        },
+        "state_sequence": {
+          "type": "integer"
+        },
+        "position_tickets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "pending_intents": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "binding",
+        "id",
+        "snapshot_digest",
+        "owner_generation",
+        "state_sequence",
+        "position_tickets",
+        "pending_intents"
+      ],
+      "additionalProperties": false
+    },
+    "readiness": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "readiness"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshot_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshot_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state_digest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clock": {
+          "$ref": "#/$defs/clock_map"
+        },
+        "inputs": {
+          "$ref": "#/$defs/input_evidence"
+        },
+        "calendar": {
+          "$ref": "#/$defs/calendar_evidence"
+        },
+        "ownership": {
+          "$ref": "#/$defs/ownership_evidence"
+        },
+        "reconciliation": {
+          "$ref": "#/$defs/reconciliation_evidence"
+        },
+        "daily": {
+          "$ref": "#/$defs/daily_limit"
+        },
+        "observe": {
+          "type": "boolean"
+        },
+        "evaluated_msc": {
+          "type": "integer"
+        },
+        "live_clock_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "live_clock_expires_server": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "snapshot_id",
+        "snapshot_digest",
+        "state_digest",
+        "clock",
+        "inputs",
+        "calendar",
+        "ownership",
+        "reconciliation",
+        "daily",
+        "observe",
+        "evaluated_msc"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "time_basis": {
+                "const": "utc"
+              }
+            },
+            "required": [
+              "time_basis"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "utc": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "utc"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "live_clock_id"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "required": [
+                  "live_clock_expires_server"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {},
+            "required": [
+              "live_clock_id",
+              "live_clock_expires_server"
+            ]
+          }
+        }
+      ]
+    },
+    "broker_component_error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "broker_component_failure": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "history_order": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "minLength": 1
+        },
+        "position_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "minLength": 1
+        },
+        "magic": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "minLength": 1
+        },
+        "symbol": {
+          "type": "string"
+        },
+        "direction": {
+          "type": "string"
+        },
+        "comment": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "created_server": {
+          "type": "integer"
+        },
+        "initial_lots": {
+          "type": "number"
+        },
+        "remaining_lots": {
+          "type": "number"
+        },
+        "stop": {
+          "type": "number"
+        },
+        "target": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ticket",
+        "position_id",
+        "magic",
+        "symbol",
+        "direction",
+        "comment",
+        "status",
+        "created_server",
+        "initial_lots",
+        "remaining_lots",
+        "stop",
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "be_policy": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reserve_per_lot": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "binding",
+        "id",
+        "source_id",
+        "version",
+        "reserve_per_lot"
+      ],
+      "additionalProperties": false
+    },
+    "manual_consent": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "manual_consent"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ticket": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "minLength": 1
+        },
+        "identifier": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "minLength": 1
+        },
+        "magic": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "long",
+            "short"
+          ]
+        },
+        "lots": {
+          "type": "number"
+        },
+        "entry": {
+          "type": "number"
+        },
+        "current_stop": {
+          "type": "number"
+        },
+        "target": {
+          "type": "number"
+        },
+        "initial_stop": {
+          "type": "number"
+        },
+        "original_atr": {
+          "type": "number"
+        },
+        "original_tick_size": {
+          "type": "number"
+        },
+        "confirmed_server": {
+          "type": "integer"
+        },
+        "expires_server": {
+          "type": "integer"
+        },
+        "confirmed": {
+          "type": "boolean"
+        },
+        "be_policy": {
+          "$ref": "#/$defs/be_policy"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "utc",
+        "time_basis",
+        "id",
+        "symbol",
+        "ticket",
+        "identifier",
+        "magic",
+        "direction",
+        "lots",
+        "entry",
+        "current_stop",
+        "target",
+        "initial_stop",
+        "original_atr",
+        "original_tick_size",
+        "confirmed_server",
+        "expires_server",
+        "confirmed",
+        "be_policy"
+      ],
+      "additionalProperties": false
+    },
+    "manual_record": {
+      "type": "object",
+      "properties": {
+        "consent": {
+          "$ref": "#/$defs/manual_consent"
+        },
+        "status": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "amendment_id": {
+          "type": "string"
+        },
+        "amendment_phase": {
+          "type": "string"
+        },
+        "adopted_server": {
+          "type": "integer"
+        },
+        "managed_close": {
+          "type": "integer"
+        },
+        "amendment_close": {
+          "type": "integer"
+        },
+        "earned": {
+          "type": "boolean"
+        },
+        "expected_stop": {
+          "type": "number"
+        },
+        "pending_sl": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "consent",
+        "status",
+        "reason",
+        "amendment_id",
+        "amendment_phase",
+        "adopted_server",
+        "managed_close",
+        "amendment_close",
+        "earned",
+        "expected_stop",
+        "pending_sl"
+      ],
+      "additionalProperties": false
+    },
+    "local_configuration": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "build_hash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reference_hash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clock": {
+          "$ref": "#/$defs/clock_map"
+        },
+        "economics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/execution_economics"
+          }
+        },
+        "anchor": {
+          "$ref": "#/$defs/broker_history"
+        },
+        "be_policy": {
+          "$ref": "#/$defs/be_policy"
+        },
+        "confirmed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "binding",
+        "id",
+        "version",
+        "source_id",
+        "build_hash",
+        "reference_hash",
+        "clock",
+        "economics",
+        "anchor",
+        "be_policy",
+        "confirmed"
+      ],
+      "additionalProperties": false
+    },
+    "control_state": {
+      "type": "object",
+      "properties": {
+        "requested_mode": {
+          "enum": [
+            "Observe",
+            "Live"
+          ]
+        },
+        "pause_entries": {
+          "type": "boolean"
+        },
+        "configuration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/local_configuration"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "baseline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/daily_evidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "requested_mode",
+        "pause_entries",
+        "configuration",
+        "baseline"
+      ],
+      "additionalProperties": false
+    },
+    "component_state": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "capability": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "recovery": {
+          "type": "string"
+        },
+        "first_server": {
+          "type": "integer"
+        },
+        "last_server": {
+          "type": "integer"
+        },
+        "last_good_server": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "capability",
+        "status",
+        "reason",
+        "recovery",
+        "first_server",
+        "last_server",
+        "last_good_server"
+      ],
+      "additionalProperties": false
+    },
+    "event_record": {
+      "type": "object",
+      "properties": {
+        "sequence": {
+          "type": "integer"
+        },
+        "journal_sequence": {
+          "type": "integer"
+        },
+        "event": {
+          "$ref": "#/$defs/event"
+        }
+      },
+      "required": [
+        "sequence",
+        "journal_sequence",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    "controller_checkpoint": {
+      "type": "object",
+      "properties": {
+        "pending_m5": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bar"
+          }
+        },
+        "pending_h1": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bar"
+          }
+        },
+        "startup_server": {
+          "type": "integer"
+        },
+        "last_strategy_close": {
+          "type": "integer"
+        },
+        "service_sequence": {
+          "type": "integer"
+        },
+        "service_digest": {
+          "type": "string"
+        },
+        "service_config_id": {
+          "type": "string"
+        },
+        "service_config_version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pending_m5",
+        "pending_h1",
+        "startup_server",
+        "last_strategy_close",
+        "service_sequence",
+        "service_digest",
+        "service_config_id",
+        "service_config_version"
+      ],
+      "additionalProperties": false
+    },
+    "service_snapshot": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "az03-native-v1"
+        },
+        "kind": {
+          "const": "service_snapshot"
+        },
+        "schema": {
+          "const": 1
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "produced_server": {
+          "type": "integer"
+        },
+        "expires_server": {
+          "type": "integer"
+        },
+        "clock_status": {
+          "enum": [
+            "ready",
+            "absent",
+            "stale",
+            "blocked"
+          ]
+        },
+        "calendar_status": {
+          "enum": [
+            "ready",
+            "absent",
+            "stale",
+            "blocked"
+          ]
+        },
+        "clock": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/clock_map"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "calendar": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/calendar_evidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "utc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.(?!000000)[0-9]{6})?(?:Z|\\+00:00)$(?![\\s\\S])"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "enum": [
+            "utc",
+            "broker"
+          ]
+        },
+        "clock_proof_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clock_source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clock_source_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "config_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "config_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clock_observed_server": {
+          "type": "integer"
+        },
+        "clock_expires_server": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "schema",
+        "binding",
+        "id",
+        "sequence",
+        "produced_server",
+        "expires_server",
+        "clock_status",
+        "calendar_status",
+        "clock",
+        "calendar"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "clock_status": {
+                "const": "ready"
+              }
+            },
+            "required": [
+              "clock_status"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "clock": {
+                "$ref": "#/$defs/clock_map"
+              },
+              "clock_source_id": {
+                "const": "cloudflare_trace+google_generate_204"
+              },
+              "clock_source_version": {
+                "const": "az03-clock-v1"
+              }
+            },
+            "required": [
+              "clock",
+              "clock_proof_id",
+              "clock_source_id",
+              "clock_source_version",
+              "config_id",
+              "config_version",
+              "clock_observed_server",
+              "clock_expires_server"
+            ]
+          }
+        }
+      ]
+    },
+    "snapshot_publication": {
+      "description": "Volatile snapshot heartbeat; execution sequence may stay unchanged. Accept only the matching snapshot_commit. Retain the previous accepted identity, reject replay, regression, binding change and journal rollback, and mark more than 10 seconds without identity progress stale using reader-local monotonic receipt time.",
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "owner_generation": {
+          "description": "Positive durable ownership generation; increases on ownership restart.",
+          "type": "integer"
+        },
+        "publication_sequence": {
+          "description": "Positive counter increasing for every publication attempt within an owner session; may reset after a newer owner generation.",
+          "type": "integer"
+        },
+        "published_uptime_msc": {
+          "description": "Nonnegative local monotonic publication uptime in milliseconds, not UTC; must not regress within one owner generation.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema",
+        "sequence",
+        "owner_generation",
+        "publication_sequence",
+        "published_uptime_msc"
+      ],
+      "additionalProperties": true
+    },
+    "snapshot_commit": {
+      "description": "Exact snapshot body identity and SHA256 of UTF8 body bytes. Event/outbox commit markers retain their existing separate contract.",
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "owner_generation": {
+          "type": "integer"
+        },
+        "publication_sequence": {
+          "type": "integer"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "[0-9a-f]{64}"
+        }
+      },
+      "required": [
+        "schema",
+        "sequence",
+        "owner_generation",
+        "publication_sequence",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "delivery": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "attempted",
+            "sent",
+            "rejected",
+            "uncertain"
+          ]
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "telegram_message_id": {
+          "type": "string",
+          "pattern": "^(?:[0-9]+)?$(?![\\s\\S])"
+        },
+        "next_retry_server": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "status",
+        "attempts",
+        "telegram_message_id",
+        "next_retry_server"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "sent"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
+          "then": {
+            "properties": {
+              "telegram_message_id": {
+                "type": "string",
+                "pattern": "^[0-9]+$(?![\\s\\S])"
+              },
+              "attempts": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "type": "object"
+          }
+        }
+      ]
+    }
+  }
+}

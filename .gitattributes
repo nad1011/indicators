@@ -1,0 +1,3 @@
+# Research manifests and archived indicators use byte-exact SHA256 hashes.
+# Keep source bytes unchanged across Git add/checkout on Windows and Unix.
+* -text whitespace=cr-at-eol

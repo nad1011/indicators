@@ -1,0 +1,1 @@
+{"nonce":"c2b2ef11653c4032b81f7b5f222ae5b0","binding":"AZ03-Test/c2b2ef11653c4032b81f7b5f222ae5b0/","failed":0,"case_count":35,"execution_context":"tester","cases":{"actual_native_version":6283,"broker_sessions_writer":{"synthetic_fixture":true,"retained":"broker-sessions-fixture","passed":true}}}

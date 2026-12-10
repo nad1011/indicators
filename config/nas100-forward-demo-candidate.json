@@ -1,0 +1,24 @@
+{
+  "candidate_id": "e9ba7f0b4bc28d8f4b9d583a",
+  "config": {
+    "family": "sweep_mss_ifvg",
+    "threshold": 65,
+    "session": "NY_cash",
+    "direction": "both",
+    "h1": "aligned",
+    "smt": "no_bonus",
+    "target_r": 3.0,
+    "hours": 24,
+    "flat_hour": 16,
+    "breakeven_r": 0.5
+  },
+  "risk_fraction": 0.01,
+  "initial_equity_usd": 10000,
+  "historical_equity_drawdown_limit_pct": 10,
+  "historical_cap_passed": true,
+  "retrospective": true,
+  "independently_validated": false,
+  "simulator_implementation_hash": "e5e84b20f61c09eeac60257155429b84d9af26eee067ff1b366d12dd5afec2e4",
+  "data_cutoff": "2026-10-06T17:20:00+00:00",
+  "order_execution_enabled": false
+}

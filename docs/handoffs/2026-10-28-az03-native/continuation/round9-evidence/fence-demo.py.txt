@@ -1,0 +1,94 @@
+"""TEST FIXTURE only: actual Windows CLI, synthetic credentials and broker."""
+import json
+import os
+import subprocess
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+checkout = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(checkout / "src"), str(checkout / "tests")]
+from test_az03_native_migration_strict import book, envelope, REFERENCE, startup
+from az03_native.migration import binding_directory_hash
+
+root = checkout / ".tmp/round9-fence-demo"
+root.mkdir(exist_ok=False)
+home, state, clock = book.__wrapped__(root)
+env = {**os.environ, "ProgramData": str(root / "ProgramData"),
+       "APPDATA": str(root / "AppData"), "LOCALAPPDATA": str(root / "LocalAppData"),
+       "PYTHONDONTWRITEBYTECODE": "1"}
+script = checkout / "scripts/migrate_az03_native.py"
+clockpath = root / "clock.json"
+clockpath.write_text(json.dumps(clock))
+artifact, brokerpath, attestation = [root / n for n in ("artifact.json", "broker.json", "startup.json")]
+steps = []
+
+def run(label, *args):
+    proc = subprocess.run([sys.executable, str(script), *map(str, args)], env=env,
+                          capture_output=True, text=True, timeout=30)
+    steps.append(dict(case=label, exit_code=proc.returncode, stdout=proc.stdout.strip(), stderr=proc.stderr.strip()))
+    assert not proc.stderr, steps[-1]
+    return proc
+
+proc = run("prepare", "prepare", "--home", home, "--reference", REFERENCE,
+           "--clock-map", clockpath, "--output", artifact)
+assert proc.returncode == 0, steps
+before = {p.name: p.read_bytes() for p in home.iterdir() if p.is_file()}
+binding = json.loads(artifact.read_text())["binding"]
+native = root / "ProgramData/MetaQuotes/Terminal/Common/Files/AZ03-Native" / binding_directory_hash(binding)
+
+def unchanged():
+    assert {p.name: p.read_bytes() for p in home.iterdir() if p.is_file()} == before
+    assert not native.exists()
+
+def refresh_broker():
+    now = datetime.now(UTC)
+    broker = envelope()
+    broker["observed_utc"] = now.isoformat()
+    broker["clock"].update(utc=now.isoformat(), server_epoch=int(now.timestamp()) + 10800)
+    day = datetime.fromtimestamp(broker["clock"]["server_epoch"], UTC).date().isoformat()
+    broker["server_day"] = day
+    broker["daily"].update(server_day=day, captured_utc=now.isoformat(), expires_utc=(now + timedelta(hours=1)).isoformat())
+    brokerpath.write_text(json.dumps(broker))
+
+refresh_broker()
+base = ["apply-observe", "--home", home, "--artifact", artifact, "--broker", brokerpath]
+proc = run("missing_attestation_refused", *base)
+assert proc.returncode == 1 and "observe startup refused" in proc.stdout
+unchanged()
+for label, value in [("list", []), ("string", "bad"), ("number", 42)]:
+    attestation.write_text(json.dumps(value))
+    proc = run("nondict_" + label + "_refused", *base, "--observe-startup", attestation)
+    assert proc.returncode == 1 and "Observe startup self-attach procedure" in proc.stdout
+    unchanged()
+attestation.write_text(json.dumps(startup(confirmed=datetime.now(UTC) - timedelta(hours=2))))
+proc = run("stale_attestation_refused", *base, "--observe-startup", attestation)
+assert proc.returncode == 1 and "stale" in proc.stdout
+unchanged()
+attestation.write_text(json.dumps(startup(confirmed=datetime.now(UTC))))
+refresh_broker()
+proc = run("fresh_attestation_staged", *base, "--observe-startup", attestation)
+assert proc.returncode == 0, steps
+assert json.loads((home / "migration-handoff.json").read_text())["state"] == "staged"
+assert json.loads((home / "config.json").read_text())["execution_owner"] == "handoff_pending"
+assert (native / "migration.staged.json").exists() and not (native / "migration.receipt.json").exists()
+staged_before = (home / "migration-handoff.json").read_bytes()
+proc = run("fresh_on_fenced_refused", *base, "--observe-startup", attestation)
+assert proc.returncode == 1 and "fenced" in proc.stdout
+assert (home / "migration-handoff.json").read_bytes() == staged_before
+attestation.write_text(json.dumps(startup(kind="running_ea_migration", confirmed=datetime.now(UTC))))
+refresh_broker()
+proc = run("running_resume_staged", *base, "--observe-startup", attestation)
+assert proc.returncode == 0, steps
+assert (home / "migration-handoff.json").read_bytes() == staged_before
+proc = run("cannot_finalize_without_MT5_commit", "finalize-observe", "--home", home, "--receipt-root", native)
+assert proc.returncode == 1 and "journal-bound receipt" in proc.stdout
+assert not (native / "migration.receipt.json").exists()
+result = dict(schema="az03-round9-windows-fence-demo-v1", synthetic_fixture=True,
+              real_mt5_liveness_proven=False, production_root_touched=False,
+              committed_native=False, live_enabled=False, generated_utc=datetime.now(UTC).isoformat(),
+              steps=steps, checks=dict(refusals_leave_home_unfenced=True,
+              fresh_stages_only_in_redirected_ProgramData=True, fresh_on_fenced_refused=True,
+              running_resume_idempotent=True, finalize_requires_MT5_commit=True))
+(root / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+print(json.dumps(result, indent=2))

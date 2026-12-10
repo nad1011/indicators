@@ -1,0 +1,20 @@
+{
+  "suite": "risk",
+  "nonce": "e7774f7ae7c24bc381d7c115bafe744c",
+  "case_count": 112,
+  "failed": 0,
+  "runtime_build": 6230,
+  "runtime_sha256": "b38c89a602b3ef1eef4fa6a9e157ed277b24dac210f0dd04401c02e372ed1b98",
+  "original_summary_sha256": "48ce7d3ed39ab7778cf7ff67deaa072d66c2d62ff9b69fc8723e18064ebaae3e",
+  "compile": {
+    "bootstrap_compile_log": {
+      "result": "Result: 0 errors, 0 warnings, 464 ms elapsed, cpu='X64 Regular'",
+      "sha256": "26926127293f3286f478796863b754d8c6c3fdead65cd6a95108ceef8ece6038"
+    },
+    "compile_log": {
+      "result": "Result: 0 errors, 0 warnings, 4939 ms elapsed, cpu='X64 Regular'",
+      "sha256": "7cf12b1aa75b760cb4ff1a18f17401523bf700f030feb4c917cabaac54c50791"
+    }
+  },
+  "note": "Accepted original local provenance retained privately. Summary is not portable install/release proof."
+}

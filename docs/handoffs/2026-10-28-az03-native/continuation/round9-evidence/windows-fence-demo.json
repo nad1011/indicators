@@ -1,0 +1,78 @@
+{
+  "schema": "az03-round9-windows-fence-demo-v1",
+  "synthetic_fixture": true,
+  "real_mt5_liveness_proven": false,
+  "production_root_touched": false,
+  "committed_native": false,
+  "live_enabled": false,
+  "generated_utc": "2026-10-30T04:10:01.338400+00:00",
+  "steps": [
+    {
+      "case": "prepare",
+      "exit_code": 0,
+      "stdout": "prepared C:\\Dev\\indicators\\.worktrees\\az03-native\\.tmp\\round9-fence-demo\\artifact.json hash=e7421149023a0920ff52626be95e08c74b923b62d6d0fccb9728794eb5aa72e9; native import remains pending",
+      "stderr": ""
+    },
+    {
+      "case": "missing_attestation_refused",
+      "exit_code": 1,
+      "stdout": "refused: observe startup refused: no running Observe EA is established; stop before apply-observe, complete the Observe startup self-attach procedure in docs/az03-mql5-ea.md: Observe startup self-attach procedure, and supply a fresh --observe-startup attestation for the bound EA: no attestation supplied",
+      "stderr": ""
+    },
+    {
+      "case": "nondict_list_refused",
+      "exit_code": 1,
+      "stdout": "refused: observe startup refused: no running Observe EA is established; stop before apply-observe, complete the Observe startup self-attach procedure in docs/az03-mql5-ea.md: Observe startup self-attach procedure, and supply a fresh --observe-startup attestation for the bound EA: startup attestation must be a JSON object, got list; write the attestation exactly as specified in the Observe startup self-attach procedure",
+      "stderr": ""
+    },
+    {
+      "case": "nondict_string_refused",
+      "exit_code": 1,
+      "stdout": "refused: observe startup refused: no running Observe EA is established; stop before apply-observe, complete the Observe startup self-attach procedure in docs/az03-mql5-ea.md: Observe startup self-attach procedure, and supply a fresh --observe-startup attestation for the bound EA: startup attestation must be a JSON object, got str; write the attestation exactly as specified in the Observe startup self-attach procedure",
+      "stderr": ""
+    },
+    {
+      "case": "nondict_number_refused",
+      "exit_code": 1,
+      "stdout": "refused: observe startup refused: no running Observe EA is established; stop before apply-observe, complete the Observe startup self-attach procedure in docs/az03-mql5-ea.md: Observe startup self-attach procedure, and supply a fresh --observe-startup attestation for the bound EA: startup attestation must be a JSON object, got int; write the attestation exactly as specified in the Observe startup self-attach procedure",
+      "stderr": ""
+    },
+    {
+      "case": "stale_attestation_refused",
+      "exit_code": 1,
+      "stdout": "refused: observe startup refused: no running Observe EA is established; stop before apply-observe, complete the Observe startup self-attach procedure in docs/az03-mql5-ea.md: Observe startup self-attach procedure, and supply a fresh --observe-startup attestation for the bound EA: attestation confirmation is stale; re-check the running Observe EA and write a fresh attestation",
+      "stderr": ""
+    },
+    {
+      "case": "fresh_attestation_staged",
+      "exit_code": 0,
+      "stdout": "staged handoff hash=e7421149023a0920ff52626be95e08c74b923b62d6d0fccb9728794eb5aa72e9; Live stays DISABLED",
+      "stderr": ""
+    },
+    {
+      "case": "fresh_on_fenced_refused",
+      "exit_code": 1,
+      "stdout": "refused: observe startup refused: no running Observe EA is established; stop before apply-observe, complete the Observe startup self-attach procedure in docs/az03-mql5-ea.md: Observe startup self-attach procedure, and supply a fresh --observe-startup attestation for the bound EA: a fresh_install_self_attach attestation requires an unfenced legacy home, but this home is already fenced (migration-handoff, migration-transaction, migration-backups, or a handoff_pending/native config); resume an interrupted fence only with a fresh running_ea_migration attestation, never by deleting the handoff or halt/ledger files",
+      "stderr": ""
+    },
+    {
+      "case": "running_resume_staged",
+      "exit_code": 0,
+      "stdout": "staged handoff hash=e7421149023a0920ff52626be95e08c74b923b62d6d0fccb9728794eb5aa72e9; Live stays DISABLED",
+      "stderr": ""
+    },
+    {
+      "case": "cannot_finalize_without_MT5_commit",
+      "exit_code": 1,
+      "stdout": "refused: native journal-bound receipt required: missing or oversized migration input",
+      "stderr": ""
+    }
+  ],
+  "checks": {
+    "refusals_leave_home_unfenced": true,
+    "fresh_stages_only_in_redirected_ProgramData": true,
+    "fresh_on_fenced_refused": true,
+    "running_resume_idempotent": true,
+    "finalize_requires_MT5_commit": true
+  }
+}

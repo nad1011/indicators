@@ -1,0 +1,97 @@
+{
+  "schema": "az03-round26-windows-compile-blocker-v1",
+  "source_commit": "cb11d424efadd76fbf435a2331baaaf72d6ca293",
+  "status": "CODE_INCOMPLETE_NATIVE_INTEGRATION_PENDING",
+  "compiler_version": "5.0.0.6230",
+  "compiler_sha256": "cf2750bde55d98a1f3b4e56bcdd4f59300d0cff5caa6760985f7ef2c2cc12229",
+  "reference_manifest_sha256": "84796537bc88b7db84faa9a8b8fdb262c9d1cba02478242ad3774111d328330a",
+  "native_source_closure_sha256": "8c686e7c504f98f6428c6aac5bf0ba157973d4da0fd7b517839cad1ed447bf91",
+  "product_compilations": [
+    {
+      "deployed": false,
+      "log_sha256": "e8a8c336c81200dd64f9f6d7f277b7299c28ba4cab6a46ef89adcc71680ab820",
+      "result": "Result: 0 errors, 0 warnings, 21311 ms elapsed, cpu='X64 Regular'",
+      "source": "Experts\\AZ03.mq5",
+      "executed": false
+    },
+    {
+      "deployed": false,
+      "log_sha256": "aedc8fe8e66fe3e9cd0ad88f431ebb028f69c9362ca2634ef9f9324c41e6b8ca",
+      "result": "Result: 0 errors, 0 warnings, 6703 ms elapsed, cpu='X64 Regular'",
+      "source": "Services\\AZ03Network.mq5",
+      "executed": false
+    }
+  ],
+  "common_harness_compilation": {
+    "binding": "compile_only_placeholders_not_runtime_authorization",
+    "deployed": false,
+    "log_sha256": "630cf9fd9e0e300941eac9637f8fc34a6c69a0389d01cb878cf114416dc3c5f7",
+    "executed": false,
+    "result": "Result: 1 errors, 0 warnings",
+    "source_commit": "cb11d424efadd76fbf435a2331baaaf72d6ca293"
+  },
+  "compile_blocker": {
+    "file": "mt5/Tests/AZ03/ControllerCases.mqh",
+    "line": 1052,
+    "column": 23,
+    "diagnostic": "ControllerCases.mqh(1052,23) : error 199: wrong parameters count, 5 passed, but 6 requires",
+    "compiler_signature_information": "bool AZReadCommittedOperatingCheckpoint(const string,AZOperatingClockCheckpoint&,long&,long&,string&,AZError&)",
+    "actual_call": "bool r25_tip_read2=AZReadCommittedOperatingCheckpoint(controller.Directory(),r25_tip_after,r25_seq_after,r25_dig_after,error);",
+    "missing_argument": "r25_gen_after",
+    "required_position": "between r25_seq_after and r25_dig_after",
+    "declared_generation_variable": "r25_gen_after=0",
+    "source_fix_owner": "implementation machine; no fix applied in Windows lane"
+  },
+  "registry_prediction_only": {
+    "suites": 22,
+    "total_cases": 3726,
+    "controller": 344,
+    "clock_integration": 97,
+    "sha256": "88f8f0b976d42ae4bb99d52f3e9dfc212ed6aa09996e642e658cbf552a1da172",
+    "git_blob": "2e9d6e644aaebe8be59fe1e82201db4d8a3aa362"
+  },
+  "native_runtime": {
+    "attempted_suites": 0,
+    "observed_summary_case_count": null,
+    "proofs_generated": 0,
+    "proof_revalidation": "NOT_RUN",
+    "status": "NOT_RUN_COMMON_HARNESS_COMPILE_BLOCKED",
+    "integration_confirm_and_timing": "UNVERIFIED",
+    "six_new_controller_assertions": "UNVERIFIED",
+    "previous_closure_native_proof_reused": false
+  },
+  "full_windows_python_independent_check": {
+    "passed": 3014,
+    "skipped": 22,
+    "failed": 0,
+    "exit": 0,
+    "seconds": 154.87,
+    "log_sha256": "9c2d8722860c96567bf1aec9baeea974ed4af0f9e6b015663791f38b67a20bbe",
+    "scope": "Independent Python check only. Does not satisfy native compile/runtime gates."
+  },
+  "callback_disposition": {
+    "accepted_fixture_30000ms_bound": false,
+    "review_recommendation": "Option B: measure per-phase costs before accepting the latency.",
+    "instrumentation_owner": "implementation machine; Windows lane remains review/test only",
+    "diagnostic_build_created": false,
+    "production_callback_bound_approved": false
+  },
+  "preservation": {
+    "source_fixtures_registry_runner_unchanged": true,
+    "demo_tools_unchanged": true,
+    "research_database": {
+      "final_hash_matches": true,
+      "test_side_effect_restored": true,
+      "database_original_sha256": "bd9cd1a67dcf43df1c18aa75ab7cc52123ea9d7afc60aea6e7dd4690a21baac4"
+    },
+    "production_terminal_started": false
+  },
+  "actions": {
+    "product_deployed": false,
+    "migration_committed": false,
+    "trust_changed": false,
+    "live_enabled": false,
+    "real_telegram_sent": false,
+    "real_account_trade_requests": false
+  }
+}

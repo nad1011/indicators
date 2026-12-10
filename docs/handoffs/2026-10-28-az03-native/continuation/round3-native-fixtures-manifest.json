@@ -1,0 +1,382 @@
+{
+  "synthetic_fixture_only": true,
+  "zip_sha256": "ed74ab43bfec71e6f2c8a751c2fd382b40bb52449a262e96b1ec7a82460a8d34",
+  "files": {
+    "monitor/events.jsonl": {
+      "sha256": "b93a3839ce5bba1ce5274d23dc369ab172c90bcb599622ada6f8fd22b7defdf0",
+      "size": 29711
+    },
+    "monitor/outbox/00000000000000000001.json": {
+      "sha256": "89b63e760a0cd2ccf4840369b4624b7dd772fdea5d3954de7895a9615ec3575b",
+      "size": 772
+    },
+    "monitor/outbox/00000000000000000001.json.commit": {
+      "sha256": "90ea89e8fadd2232395e535d12bfb0dfe9eb40d27a0dc901adcbcac0ae51fa3a",
+      "size": 101
+    },
+    "monitor/outbox/00000000000000000002.json": {
+      "sha256": "0538b81554d239efcdeffd6182ec6f0b585f6cb1832bd7961c5194d4ee79d78a",
+      "size": 728
+    },
+    "monitor/outbox/00000000000000000002.json.commit": {
+      "sha256": "02c3ba6ed4c033b2b01bc978a8fc6c0ca839b276d60fdb3258d7d0344c24544c",
+      "size": 101
+    },
+    "monitor/outbox/00000000000000000003.json": {
+      "sha256": "d82d736e6bf356a7c571aac85ef6833ca161abcfc90700091561f47d178035f9",
+      "size": 723
+    },
+    "monitor/outbox/00000000000000000003.json.commit": {
+      "sha256": "5f8ab00427b0153e7a1f37ea19d14ab8a14f7172a3c5c34232012b60d32fdda5",
+      "size": 101
+    },
+    "monitor/outbox/00000000000000000004.json": {
+      "sha256": "68383ab0c7994b277a33e1d72622ee554b65b88131b2a8f8429ef91edb547212",
+      "size": 728
+    },
+    "monitor/outbox/00000000000000000004.json.commit": {
+      "sha256": "40ac0d3593747c72ab63ab262a64a53c67587f5d049702b738aca1b45d8e3719",
+      "size": 101
+    },
+    "monitor/outbox/00000000000000000005.json": {
+      "sha256": "0d1636814e189d1622fc91b7a246a3e5885095dd9e246862f20578803b7888aa",
+      "size": 713
+    },
+    "monitor/outbox/00000000000000000005.json.commit": {
+      "sha256": "583bc8401889343a39b686bb42616f640cec33967f205173030c46b18037c712",
+      "size": 101
+    },
+    "monitor/outbox/00000000000000000006.json": {
+      "sha256": "b26db985cc52610f2f913291ae5d935de089f727bf06f17ecddd0c3a7f875583",
+      "size": 741
+    },
+    "monitor/outbox/00000000000000000006.json.commit": {
+      "sha256": "7bcf9a6aaa9eb69d3f2dc565a5b8be818243185c456c33bd4bd1bac9a33a2ea0",
+      "size": 101
+    },
+    "monitor/outbox/00000000000000000007.json": {
+      "sha256": "a6946e4f11d84a24e5721cf5e97d4fdfc79a3b8001a29795709d8af02a1df62f",
+      "size": 723
+    },
+    "monitor/outbox/00000000000000000007.json.commit": {
+      "sha256": "d4684b13fb89cab8e58d3b36bbcf2b84ef869006ff66bca6325e7d34d86099ef",
+      "size": 101
+    },
+    "monitor/outbox/00000000000000000008.json": {
+      "sha256": "964ee702f11e8675854c62f4a379edeaf060e3055067f8dcc7f084b0613d33c0",
+      "size": 748
+    },
+    "monitor/outbox/00000000000000000008.json.commit": {
+      "sha256": "2793d7a2934f6f7f8f864b99332d450aafcb3cecb2f0cbec241dc5dbd9d04bc3",
+      "size": 101
+    },
+    "monitor/outbox/00000000000000000009.json": {
+      "sha256": "c331934bb29c3c5473ef531df48252df78e4e917cd41e31fda8592b69a0288a1",
+      "size": 728
+    },
+    "monitor/outbox/00000000000000000009.json.commit": {
+      "sha256": "e6fc1d13448fbb59db9db62c39acaa51d23955ef2af51a7125c33b60b63ddbe8",
+      "size": 101
+    },
+    "monitor/outbox/00000000000000000010.json": {
+      "sha256": "fc3483f7dec795d2c4792671b7fd4d954d8acf7c68ab1752d755d77bef442df6",
+      "size": 745
+    },
+    "monitor/outbox/00000000000000000010.json.commit": {
+      "sha256": "8729f4c8547aad5e4876bcc0b79fabfe84c1d39690a22165efe9ac204eaaafab",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000011.json": {
+      "sha256": "2fd3767fdd9172657274f13ac3eaac495770b01edad6a136efbaf887d4c9b966",
+      "size": 734
+    },
+    "monitor/outbox/00000000000000000011.json.commit": {
+      "sha256": "0ee0207c755772ec14723934a64bda9a61348c4d141d276a3efbe4f79065c548",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000012.json": {
+      "sha256": "47f04e6a8a6dfa93d920661daa458b982f022f98e572c744e35173280dd2dcc8",
+      "size": 740
+    },
+    "monitor/outbox/00000000000000000012.json.commit": {
+      "sha256": "a80559d5d7254df9744fe03d182262938e5e2073ac68b4700265971b073914bd",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000013.json": {
+      "sha256": "e679505a0854873250cf7ced042c8723989651415b32270e09b545d1bba2a11e",
+      "size": 726
+    },
+    "monitor/outbox/00000000000000000013.json.commit": {
+      "sha256": "f38ae1654416239216b2b2a21bb9721866ca56750e5fae4623dc439185abe8ca",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000014.json": {
+      "sha256": "f1b92640252d245b5b70895ced9b8cd9776b7d3205661e5a890e193f07e900f8",
+      "size": 722
+    },
+    "monitor/outbox/00000000000000000014.json.commit": {
+      "sha256": "c57d2646704a9d34dcf2eb851682946b3b9b102c521226b500161e174bc01583",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000015.json": {
+      "sha256": "f200dbe3757036b047202fab93e0f6e5e02ce2fad183ec4d6213c20d1cd35803",
+      "size": 731
+    },
+    "monitor/outbox/00000000000000000015.json.commit": {
+      "sha256": "06104fb1dcbbe6b9207058a5c43174b09ed76b026ee9ecf5a2f127ee48ea0b32",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000016.json": {
+      "sha256": "a855d70252ddcbaf34defd62b16d1485ff89fdd11269e381c6c30dfc27b1cdcb",
+      "size": 744
+    },
+    "monitor/outbox/00000000000000000016.json.commit": {
+      "sha256": "d353db17d6759ef0bce03e07e8ee2efb1d3da551c7d8ecfcf21713ee64e4c753",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000017.json": {
+      "sha256": "6c8f1909df2b2f88cfb2c62458299486367893228056f77907d1d1d54b481117",
+      "size": 728
+    },
+    "monitor/outbox/00000000000000000017.json.commit": {
+      "sha256": "35d208b20a376f51af7393435ffbb547487cfa6f7fc84ae283b7df325f38dc2b",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000018.json": {
+      "sha256": "022b42dda908346253f7711c09c5f1bc753cad3a7d240ba0055a55ae7cb400dc",
+      "size": 753
+    },
+    "monitor/outbox/00000000000000000018.json.commit": {
+      "sha256": "91e5468b965a86ae2ea9c3f76c0ed8920589a2d1cd6d60c496e3bd549f43e7e1",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000019.json": {
+      "sha256": "43a6f2e8b1a84844c11b2696fd986d9dd270a40452ce726199c0ba87ce6a7b50",
+      "size": 722
+    },
+    "monitor/outbox/00000000000000000019.json.commit": {
+      "sha256": "af19c371386bc32e2ff7e41279825c28a96bb6fc95a32e4c23d698686254343b",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000020.json": {
+      "sha256": "8e4c49ec6fa383ec05d04946cbbd297b425149f6c9d04004454b7b309d69b232",
+      "size": 740
+    },
+    "monitor/outbox/00000000000000000020.json.commit": {
+      "sha256": "dd24abc9e3fec44488f39ced2b5d66f7b29bd4ed59441764e04cec5302e20ff6",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000021.json": {
+      "sha256": "6c5aa1c020ab20cea3d5cbf73d20ef642d685f686b88f078a449f28bc66ba800",
+      "size": 744
+    },
+    "monitor/outbox/00000000000000000021.json.commit": {
+      "sha256": "ca7e301e432454078ea268948a7dc6cb2066b2d4199dfc28018679d14a823e9b",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000022.json": {
+      "sha256": "fa7a9f1bab86bc9cbcc00a0f98030668a86b2b98658dd0add8e4cacf5986a8a2",
+      "size": 770
+    },
+    "monitor/outbox/00000000000000000022.json.commit": {
+      "sha256": "e999ce3045b969cda291ec155af310e8f78a324159a22a1dc458a7aadcc9a26e",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000023.json": {
+      "sha256": "160b9ba15543afdf0d6e70b85ed64d3e9d97575bf83a2e8f7b7989ecca079698",
+      "size": 745
+    },
+    "monitor/outbox/00000000000000000023.json.commit": {
+      "sha256": "f33f7f39628fbd164e88f6d994172aa935805f2ff8e34212ea267504e983b6be",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000024.json": {
+      "sha256": "24bf5fc53d3dd2e7764e98f0dcfef23966d36c1cc2f87d3a5c5e3c5f75bdb3b7",
+      "size": 740
+    },
+    "monitor/outbox/00000000000000000024.json.commit": {
+      "sha256": "fdf8c4e9863d97e2b831fb8eb584b66ba508a88c843507910c9711f1bd930a4b",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000025.json": {
+      "sha256": "0cc516f21f187d6500e3b5aaa01ac9881910fd07820947e3874b1839a74b3047",
+      "size": 728
+    },
+    "monitor/outbox/00000000000000000025.json.commit": {
+      "sha256": "a40b62c618fe31c6adc74ed0d53f0ab445f1f6a3d9cdc2d5f59e8c98821dc7d2",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000026.json": {
+      "sha256": "98a0b667c0a62d6f347243758f29a472497eb0a63be7df9a0906615bae6b06ab",
+      "size": 734
+    },
+    "monitor/outbox/00000000000000000026.json.commit": {
+      "sha256": "ae00892afcd92c33520033430f5baae832fb442140c6df521270b3a597832300",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000027.json": {
+      "sha256": "d28f124928c306ad644772521a2585126369f01e8d00087b51bc487f2c57b88c",
+      "size": 740
+    },
+    "monitor/outbox/00000000000000000027.json.commit": {
+      "sha256": "21282c8c8a6dbd3d9304eedebebd92e02595af8d70ead713e2ad73c078d71828",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000028.json": {
+      "sha256": "7ac2132631f1916d3873d222cb7a8d4050162a1c1c0d239ecdb11b8f967307e6",
+      "size": 748
+    },
+    "monitor/outbox/00000000000000000028.json.commit": {
+      "sha256": "0e8118446f80378f637d806cc65b20f081222e53f431bec64b44b2e1bf3877e6",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000029.json": {
+      "sha256": "3bf3cd948f9ea8c22d8936a2983943325c63706bbe3ddc1839d22e148c8cd6c3",
+      "size": 744
+    },
+    "monitor/outbox/00000000000000000029.json.commit": {
+      "sha256": "fa4be2d2536afc1574f8b187f36e19bc52fd04e1208c1ba538cf7855cdac3b24",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000030.json": {
+      "sha256": "deee9dccebf72063a7523cf161c1e485008d274b29fb232b0c1fafeb8dd178b5",
+      "size": 743
+    },
+    "monitor/outbox/00000000000000000030.json.commit": {
+      "sha256": "c034bcee4a1c2f3b021f23cc81ec59c84966657f2252cb2a21f14e4839c2e220",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000031.json": {
+      "sha256": "8a854b9c4a127b1b900ad95aab46c710c95bc1d689042a74e2be322c9fb4297a",
+      "size": 740
+    },
+    "monitor/outbox/00000000000000000031.json.commit": {
+      "sha256": "d127869104d2565ef30673de414815f5f6e7f2bd64d948ce89fef0e82efe53d4",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000032.json": {
+      "sha256": "86f53eebac49978717432809d999a4232f9409b3123ed07f16d00a43e85b99e8",
+      "size": 728
+    },
+    "monitor/outbox/00000000000000000032.json.commit": {
+      "sha256": "26c16f88d658037720af4f6b8d20000dc15ba6fa95c9ceae9bb5e705ae8f2562",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000033.json": {
+      "sha256": "90cb171e360237cd4043f284e177d72a59b20301f1baa3e554e15e04902e68f8",
+      "size": 759
+    },
+    "monitor/outbox/00000000000000000033.json.commit": {
+      "sha256": "afc7779700e96a038f146edbfca2687fbffd4e810377331ea5d728aac085b0c2",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000034.json": {
+      "sha256": "e66003bc00b937eb07eeb4e2435507eedec7265171080935de9584be2adf937c",
+      "size": 734
+    },
+    "monitor/outbox/00000000000000000034.json.commit": {
+      "sha256": "83791772ca095e109ab4ceb6dd404a3afbb3367ceda394f63724464eb240f75b",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000035.json": {
+      "sha256": "2137321d424671963b4d65e7e8c6e3939ca580700db5afbcfb752543c1f3d5c8",
+      "size": 748
+    },
+    "monitor/outbox/00000000000000000035.json.commit": {
+      "sha256": "08823619d9b1cfce3182c1d41d00cfc9dc16e419f6ea099c9e4100344b4b404c",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000036.json": {
+      "sha256": "7059db46e88c39d546df6ed87ce58666b8ee9ad94d36112ee67ba7cb86d78e46",
+      "size": 744
+    },
+    "monitor/outbox/00000000000000000036.json.commit": {
+      "sha256": "94281e49daa31f64671b722a8c86325ced46e559be6c742648d78da37677bfee",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000037.json": {
+      "sha256": "c3d99c46cc1efb381d887c2be242653edd5f5f4371fd4ad385afdba9b845347a",
+      "size": 757
+    },
+    "monitor/outbox/00000000000000000037.json.commit": {
+      "sha256": "8ec9f198a155b4e696f346d86be23e284bfc39e0c32ebe1dfd67276ebd95b5e7",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000038.json": {
+      "sha256": "a8868283c82aebd967d584eb8c7418529b867b815f02cb1f1a5ed9d57dfcdaf4",
+      "size": 743
+    },
+    "monitor/outbox/00000000000000000038.json.commit": {
+      "sha256": "4b588c57e7c606ba3df95695a769f3182f258b04da2a18770da56349e3221c78",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000039.json": {
+      "sha256": "43864b3294ae31e9fe5e9a553e999e7147ec2628149864d2547053db47e4cf7f",
+      "size": 792
+    },
+    "monitor/outbox/00000000000000000039.json.commit": {
+      "sha256": "e96f337e78d60f63c4a299faafacb0daed770a30076a97e4b313fa2574c42596",
+      "size": 102
+    },
+    "monitor/outbox/00000000000000000040.json": {
+      "sha256": "72989c19db9200e9cf1775468e011f320261ad94f4c12da926d24d64303ccd32",
+      "size": 761
+    },
+    "monitor/outbox/00000000000000000040.json.commit": {
+      "sha256": "c164c0c629baf95d1822c94ee1e9088b8ea0bd76f82ce07dcbfa3b818e471fd7",
+      "size": 102
+    },
+    "monitor/snapshot.commit.json": {
+      "sha256": "75c2c4aed7ae41a7ed0e74df7fd13c95f8e6bf919cea281bce119524468397b5",
+      "size": 148
+    },
+    "monitor/snapshot.json": {
+      "sha256": "b749d178edca4fd9dd59c61cd5298d81217cbdbe58eb0b806ec30ac023ad54a7",
+      "size": 4360
+    },
+    "observe/manifest.commit.json": {
+      "sha256": "f88b882188ce2fb0b4466e6b96a5dccd462944f0feee0b1daa06c1b4a5d27c08",
+      "size": 88
+    },
+    "observe/manifest.json": {
+      "sha256": "ed6a7c4e9b4ee4e400ebca9bcd55c219870618878c499557122b5c0018068013",
+      "size": 606
+    },
+    "observe/migration.receipt.commit.json": {
+      "sha256": "0538f1dcaeb4e4626cd2dd2d1c189f78a451fec462ad623b1d0959f5b3485073",
+      "size": 88
+    },
+    "observe/migration.receipt.json": {
+      "sha256": "3dc0f24614f25a2c64104224568b8b9dabb0b20e2087d1380a04951a04a27547",
+      "size": 919
+    },
+    "observe/records.jsonl": {
+      "sha256": "1c7dccac6fdd37be5739d932e0871849697741ba129c650482a7899281ceaf9d",
+      "size": 14564
+    },
+    "services/9814/service.status.json": {
+      "sha256": "c107f95a199849b9161d5c5a59bb89d624ea493110697fb9065f426fdf57db58",
+      "size": 507
+    },
+    "services/9814/service.status.json.commit": {
+      "sha256": "b025a739e127a6a4980770d611a362c3222892bff9316880de9b80a2d8bacfd8",
+      "size": 101
+    },
+    "services/9815/service.status.json": {
+      "sha256": "bf33714b73ef86aa7d994eea18ce0c6742dd68a71f0fa78f119351db54544257",
+      "size": 451
+    },
+    "services/9815/service.status.json.commit": {
+      "sha256": "d0f4bc33558dd727288af9e29fa2112986ca99e72b06b1db7f2e9cec5f2fa02c",
+      "size": 101
+    },
+    "services/9816/service.status.json": {
+      "sha256": "ad2284d8a082e7b69d13e731018c146ab280249673e0c1753cc661ae9d04b679",
+      "size": 507
+    },
+    "services/9816/service.status.json.commit": {
+      "sha256": "f0070930824d131334ada6e30cce6874863b6cd5887147174919cdf783af58eb",
+      "size": 101
+    }
+  }
+}

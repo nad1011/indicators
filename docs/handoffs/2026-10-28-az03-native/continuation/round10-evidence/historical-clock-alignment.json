@@ -1,0 +1,308 @@
+{
+  "captured_utc": "2026-10-30T06:04:08.445054+00:00",
+  "timeframe_seconds": 300,
+  "diagnostic_only": true,
+  "clock_map_generated": false,
+  "configuration_applied": false,
+  "offsets_predeclared_seconds": [
+    0,
+    3600,
+    7200,
+    10800,
+    14400
+  ],
+  "native_raw_m5_count": 2000,
+  "native_raw_h1_count": 128,
+  "native_h1_server_from": 1792695600,
+  "native_h1_server_until": 1793350800,
+  "daily_alignment": [
+    {
+      "utc_day": "2026-10-21",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 254,
+      "return_correlation": -0.09160030470613911
+    },
+    {
+      "utc_day": "2026-10-22",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 257,
+      "return_correlation": 0.03849836250055884
+    },
+    {
+      "utc_day": "2026-10-23",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 236,
+      "return_correlation": 0.05236895728620251
+    },
+    {
+      "utc_day": "2026-10-26",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 259,
+      "return_correlation": 0.112829380583938
+    },
+    {
+      "utc_day": "2026-10-27",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 257,
+      "return_correlation": 0.10978289575448441
+    },
+    {
+      "utc_day": "2026-10-28",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 257,
+      "return_correlation": 0.17160953732690157
+    },
+    {
+      "utc_day": "2026-10-29",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 257,
+      "return_correlation": 0.01785992649669741
+    },
+    {
+      "utc_day": "2026-10-30",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 52,
+      "return_correlation": -0.2672593553809581
+    },
+    {
+      "utc_day": "2026-10-21",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 254,
+      "return_correlation": -0.0884174989702681
+    },
+    {
+      "utc_day": "2026-10-22",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 257,
+      "return_correlation": 0.09295994756173681
+    },
+    {
+      "utc_day": "2026-10-23",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 248,
+      "return_correlation": 0.062300953144959065
+    },
+    {
+      "utc_day": "2026-10-26",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 259,
+      "return_correlation": 0.034830763997910234
+    },
+    {
+      "utc_day": "2026-10-27",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 257,
+      "return_correlation": -0.08158179613025317
+    },
+    {
+      "utc_day": "2026-10-28",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 257,
+      "return_correlation": -0.004514880559787526
+    },
+    {
+      "utc_day": "2026-10-29",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 257,
+      "return_correlation": 0.0035045332686109635
+    },
+    {
+      "utc_day": "2026-10-30",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 64,
+      "return_correlation": 0.0697072627958798
+    },
+    {
+      "utc_day": "2026-10-20",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 7,
+      "return_correlation": null
+    },
+    {
+      "utc_day": "2026-10-21",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 260,
+      "return_correlation": 0.04393451677988775
+    },
+    {
+      "utc_day": "2026-10-22",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 260,
+      "return_correlation": 0.0890486468960616
+    },
+    {
+      "utc_day": "2026-10-23",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 250,
+      "return_correlation": -0.05032975530878758
+    },
+    {
+      "utc_day": "2026-10-25",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 10,
+      "return_correlation": null
+    },
+    {
+      "utc_day": "2026-10-26",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 262,
+      "return_correlation": -0.011865766262675829
+    },
+    {
+      "utc_day": "2026-10-27",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 260,
+      "return_correlation": -0.06425752362574062
+    },
+    {
+      "utc_day": "2026-10-28",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 260,
+      "return_correlation": 0.1402744587418671
+    },
+    {
+      "utc_day": "2026-10-29",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 260,
+      "return_correlation": 0.05743596089938338
+    },
+    {
+      "utc_day": "2026-10-30",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 66,
+      "return_correlation": 0.18037013066523724
+    },
+    {
+      "utc_day": "2026-10-20",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 19,
+      "return_correlation": null
+    },
+    {
+      "utc_day": "2026-10-21",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 270,
+      "return_correlation": 0.9989608045663159
+    },
+    {
+      "utc_day": "2026-10-22",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 270,
+      "return_correlation": 0.9987373400756278
+    },
+    {
+      "utc_day": "2026-10-23",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 248,
+      "return_correlation": 0.9978510544724529
+    },
+    {
+      "utc_day": "2026-10-25",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 21,
+      "return_correlation": null
+    },
+    {
+      "utc_day": "2026-10-26",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 272,
+      "return_correlation": 0.9984169936412797
+    },
+    {
+      "utc_day": "2026-10-27",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 270,
+      "return_correlation": 0.9989792804980452
+    },
+    {
+      "utc_day": "2026-10-28",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 270,
+      "return_correlation": 0.9987632282359334
+    },
+    {
+      "utc_day": "2026-10-29",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 270,
+      "return_correlation": 0.9995363958420467
+    },
+    {
+      "utc_day": "2026-10-30",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 66,
+      "return_correlation": 0.9976505728717521
+    },
+    {
+      "utc_day": "2026-10-20",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 23,
+      "return_correlation": null
+    },
+    {
+      "utc_day": "2026-10-21",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 259,
+      "return_correlation": 0.05033708757088268
+    },
+    {
+      "utc_day": "2026-10-22",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 259,
+      "return_correlation": 0.06236183315945098
+    },
+    {
+      "utc_day": "2026-10-23",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 236,
+      "return_correlation": -0.021846702851993294
+    },
+    {
+      "utc_day": "2026-10-25",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 21,
+      "return_correlation": null
+    },
+    {
+      "utc_day": "2026-10-26",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 261,
+      "return_correlation": -0.02769673492167919
+    },
+    {
+      "utc_day": "2026-10-27",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 259,
+      "return_correlation": -0.042301761196426646
+    },
+    {
+      "utc_day": "2026-10-28",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 259,
+      "return_correlation": 0.12364584400279233
+    },
+    {
+      "utc_day": "2026-10-29",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 259,
+      "return_correlation": 0.052568146780611315
+    },
+    {
+      "utc_day": "2026-10-30",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 55,
+      "return_correlation": 0.3127505099865865
+    }
+  ],
+  "limitations": "CME futures versus broker CFD; diagnostic correlation is not independent price certification or a general broker DST rule. No future offset inferred.",
+  "reference_acquisition": {
+    "source": "https://query1.finance.yahoo.com/v8/finance/chart/NQ%3DF?range=1mo&interval=5m",
+    "captured_utc": "2026-10-30T05:48:19.011731+00:00",
+    "status": 200,
+    "date": "Fri, 30 Oct 2026 05:48:18 GMT",
+    "sha256": "0e705819773a6d8495f4758cd257c3939b1c5c482d34f6a9c69e946c10404e7c",
+    "bytes": 354155,
+    "bars": 7488,
+    "last_epoch": 1793338698
+  },
+  "native_raw_local_sha256": "f130216ad320006779cf2e4735a6c5b1cc4fe0722c763bc2fff9a9debb989d58"
+}

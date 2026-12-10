@@ -1,0 +1,386 @@
+{
+  "schema": "az03.clock.bounded-diagnostic.v1",
+  "captured_utc": "2026-10-30T06:55:07.807777+00:00",
+  "predeclared_candidates_seconds": [
+    0,
+    3600,
+    7200,
+    10800,
+    14400
+  ],
+  "source_sha256": "4e56d1f7c70a4c77f860fda44f0c628981a82ee83ec106668e16bfb1d052879d",
+  "daily_alignment": [
+    {
+      "utc_day": "2026-10-19",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 195,
+      "correlation": 0.015697613411337692,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-20",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 257,
+      "correlation": 0.01591074903219791,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-21",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 257,
+      "correlation": -0.08895534459125563,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-22",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 257,
+      "correlation": 0.03849836250055884,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-23",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 236,
+      "correlation": 0.05236895728620251,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-26",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 259,
+      "correlation": 0.112829380583938,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-27",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 257,
+      "correlation": 0.10978289575448441,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-28",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 257,
+      "correlation": 0.17160953732690157,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-29",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 257,
+      "correlation": 0.01785992649669741,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-30",
+      "candidate_offset_seconds": 0,
+      "paired_returns": 66,
+      "correlation": -0.19803742488067297,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-19",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 195,
+      "correlation": -0.0007471647977453522,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-20",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 257,
+      "correlation": -0.09900860275697193,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-21",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 257,
+      "correlation": -0.08658387623864947,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-22",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 257,
+      "correlation": 0.09295994756173681,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-23",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 248,
+      "correlation": 0.062300953144959065,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-26",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 259,
+      "correlation": 0.034830763997910234,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-27",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 257,
+      "correlation": -0.08158179613025317,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-28",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 257,
+      "correlation": -0.004514880559787526,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-29",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 257,
+      "correlation": 0.0035045332686109635,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-30",
+      "candidate_offset_seconds": 3600,
+      "paired_returns": 78,
+      "correlation": 0.10460889992938421,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-19",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 208,
+      "correlation": -0.0019472859570301502,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-20",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 260,
+      "correlation": -0.03291019106487193,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-21",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 260,
+      "correlation": 0.04393451677988775,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-22",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 260,
+      "correlation": 0.0890486468960616,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-23",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 250,
+      "correlation": -0.05032975530878758,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-25",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 10,
+      "correlation": -0.3971554093448267,
+      "small_session_stub": true
+    },
+    {
+      "utc_day": "2026-10-26",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 262,
+      "correlation": -0.011865766262675829,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-27",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 260,
+      "correlation": -0.06425752362574062,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-28",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 260,
+      "correlation": 0.1402744587418671,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-29",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 260,
+      "correlation": 0.05743596089938338,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-30",
+      "candidate_offset_seconds": 7200,
+      "paired_returns": 80,
+      "correlation": 0.15447650582397252,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-19",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 230,
+      "correlation": 0.9986364783644811,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-20",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 270,
+      "correlation": 0.9990058390027146,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-21",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 270,
+      "correlation": 0.9989608045663159,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-22",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 270,
+      "correlation": 0.9987373400756278,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-23",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 248,
+      "correlation": 0.9978510544724529,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-25",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 21,
+      "correlation": 0.9975442435740867,
+      "small_session_stub": true
+    },
+    {
+      "utc_day": "2026-10-26",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 272,
+      "correlation": 0.9984169936412797,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-27",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 270,
+      "correlation": 0.9989792804980452,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-28",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 270,
+      "correlation": 0.9987632282359334,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-29",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 270,
+      "correlation": 0.9995363958420467,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-30",
+      "candidate_offset_seconds": 10800,
+      "paired_returns": 80,
+      "correlation": 0.9978861558324166,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-19",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 231,
+      "correlation": 0.026223261007217197,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-20",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 259,
+      "correlation": -0.04132301710567543,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-21",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 259,
+      "correlation": 0.05033708757088268,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-22",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 259,
+      "correlation": 0.06236183315945098,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-23",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 236,
+      "correlation": -0.021846702851993294,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-25",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 21,
+      "correlation": -0.4025581266973648,
+      "small_session_stub": true
+    },
+    {
+      "utc_day": "2026-10-26",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 261,
+      "correlation": -0.02769673492167919,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-27",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 259,
+      "correlation": -0.042301761196426646,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-28",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 259,
+      "correlation": 0.12364584400279233,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-29",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 259,
+      "correlation": 0.052568146780611315,
+      "small_session_stub": false
+    },
+    {
+      "utc_day": "2026-10-30",
+      "candidate_offset_seconds": 14400,
+      "paired_returns": 69,
+      "correlation": 0.2681727429135106,
+      "small_session_stub": false
+    }
+  ],
+  "notes": "All candidates and small session stubs retained. Correlation is alignment evidence, not broker price truth or a general/future DST rule. No clock map or configuration applied."
+}

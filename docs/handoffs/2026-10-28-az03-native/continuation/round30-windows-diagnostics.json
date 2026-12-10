@@ -1,0 +1,304 @@
+{
+  "schema": "az03-round30-windows-diagnostics-v1",
+  "tested_source_commit": "83d4d4e57cf5382960e8985fe6e994441937bc83",
+  "scope": "Isolated current invocation only; daily Tester journals contain earlier runs. Synthetic fixture mode=Live is not production Live.",
+  "root_cause_status": "UNCONFIRMED. Recovery helper and its pure fixture unchanged vs parent. Missing recovery Stage/Confirm error codes; no attribution to clock selector without evidence.",
+  "runs": [
+    {
+      "tag": "round30-affected-controller01",
+      "diagnostics": [
+        {
+          "journal_wall_time": "17:16:32.439",
+          "message": "p4 phase seed stage=open order=0 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:16:32.449",
+          "message": "p4 phase seed stage=enter order=0 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:16:32.451",
+          "message": "p4 phase seed stage=reconcile order=0 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:16:32.454",
+          "message": "p4 phase seed stage=adopt order=0 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:16:32.454",
+          "message": "p4 phase seed stage=feed_configure order=0 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:16:32.457",
+          "message": "p4 phase seed stage=feed_ready order=0 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:16:32.457",
+          "message": "p4 phase seed stage=strategy_init order=0 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:16:32.519",
+          "message": "p4 phase seed stage=strategy_step order=0 ran=1 ok=1 fail_i=-1 code="
+        },
+        {
+          "journal_wall_time": "17:16:32.520",
+          "message": "p4 phase seed stage=strategy_save order=0 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:16:32.943",
+          "message": "p4 phase seed stage=commit order=0 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:16:33.379",
+          "message": "p4 elapsed tag=phase-init mono_start=3595406 mono_end=3595843 mono_ms=437 micro_ms=435.876"
+        },
+        {
+          "journal_wall_time": "17:16:33.379",
+          "message": "p4 phase init order=0 ok=true code= dir_len=108"
+        },
+        {
+          "journal_wall_time": "17:16:33.379",
+          "message": "p4 phase activation order=0 ok=true code="
+        },
+        {
+          "journal_wall_time": "17:16:38.811",
+          "message": "p4 phase timer order=0 ok=true code= service_loads=1"
+        },
+        {
+          "journal_wall_time": "17:16:44.690",
+          "message": "p4 phase tick order=0 tick=first-drive ok=true code= hist_advances=0 phase_sends=0 service_loads=1 health=ready=true reason=components_ready callback_ms=5880.013000 mode=Live server_epoch=1767666899 components=[service=ready/phase-service;account=ready/native_inventory;clock=ready/fixture-current-clock;inputs=ready/ready;reconciliation=waiting/input_evidence_missing_or_stale;calendar=ready/calendar-proof;baseline=waiting/daily_baseline_missing_or_expired;release=ready/phase-fixture-release;observe_collection=waiting/observe_configuration;broker_sessions=waiting/broker_driver_configuration;telemetry=ready/local_committed_prefix] state=journal_seq=12 strategy_configured=true last_strategy_close=1767666600 service_seq=1 pending_m5=0 feed_last_close=1767666600 positions=[1001:stop=950.000000/init=950.000000/atr=4.000000] manual=[watching:target=1234.000000/atr=4.000000]"
+        },
+        {
+          "journal_wall_time": "17:16:59.507",
+          "message": "p4 phase tick order=0 tick=1 ok=true code= hist_before=0 hist_after=0 phase_sends_before=0 phase_sends_after=0 sends1001=0 sends3000=0 sends3002=0 service_loads=1 health=ready=false reason=input_evidence_missing_or_stale callback_ms=4463.398000 mode=Live server_epoch=1767666900 components=[service=ready/phase-service;account=ready/native_inventory;clock=ready/fixture-current-clock;inputs=waiting/stabilizing;reconciliation=ready/native_order_deal_proof;calendar=ready/calendar-proof;baseline=waiting/daily_baseline_missing_or_expired;release=ready/phase-fixture-release;observe_collection=waiting/observe_configuration;broker_sessions=waiting/broker_driver_configuration;telemetry=ready/local_committed_prefix] state=journal_seq=15 strategy_configured=true last_strategy_close=1767666600 service_seq=1 pending_m5=0 feed_last_close=1767666600 positions=[1001:stop=950.000000/init=950.000000/atr=4.000000] manual=[watching:target=1234.000000/atr=4.000000;released:target=1234.000000/atr=76.107143]"
+        },
+        {
+          "journal_wall_time": "17:17:24.853",
+          "message": "p4 phase tick order=0 tick=2 ok=true code= hist_before=2 hist_after=0 phase_sends_before=0 phase_sends_after=2 sends1001=1 sends3000=1 sends3002=0 service_loads=1 health=ready=true reason=components_ready callback_ms=25345.377000 mode=Live server_epoch=1767666904 components=[service=ready/phase-service;account=ready/native_inventory;clock=ready/fixture-current-clock;inputs=ready/ready;reconciliation=ready/native_order_deal_proof;calendar=ready/calendar-proof;baseline=waiting/daily_baseline_missing_or_expired;release=ready/phase-fixture-release;observe_collection=waiting/observe_configuration;broker_sessions=waiting/broker_driver_configuration;telemetry=ready/local_committed_prefix;bot_be=ready/native_management;manual_be=ready/explicit_consent_management] state=journal_seq=24 strategy_configured=true last_strategy_close=1767666900 service_seq=1 pending_m5=0 feed_last_close=1767666900 positions=[1001:stop=1010.000000/init=950.000000/atr=4.000000] manual=[be_set:target=1234.000000/atr=4.000000;released:target=1234.000000/atr=76.107143]"
+        },
+        {
+          "journal_wall_time": "17:17:24.855",
+          "message": "p4 phase seed stage=open order=1 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:17:24.866",
+          "message": "p4 phase seed stage=enter order=1 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:17:24.868",
+          "message": "p4 phase seed stage=reconcile order=1 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:17:24.871",
+          "message": "p4 phase seed stage=adopt order=1 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:17:24.871",
+          "message": "p4 phase seed stage=feed_configure order=1 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:17:24.874",
+          "message": "p4 phase seed stage=feed_ready order=1 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:17:24.874",
+          "message": "p4 phase seed stage=strategy_init order=1 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:17:24.935",
+          "message": "p4 phase seed stage=strategy_step order=1 ran=1 ok=1 fail_i=-1 code="
+        },
+        {
+          "journal_wall_time": "17:17:24.935",
+          "message": "p4 phase seed stage=strategy_save order=1 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:17:25.342",
+          "message": "p4 phase seed stage=commit order=1 ran=1 ok=1 code="
+        },
+        {
+          "journal_wall_time": "17:17:25.768",
+          "message": "p4 elapsed tag=phase-init mono_start=3647796 mono_end=3648218 mono_ms=422 micro_ms=425.621"
+        },
+        {
+          "journal_wall_time": "17:17:25.768",
+          "message": "p4 phase init order=1 ok=true code= dir_len=108"
+        },
+        {
+          "journal_wall_time": "17:17:25.768",
+          "message": "p4 phase activation order=1 ok=true code="
+        },
+        {
+          "journal_wall_time": "17:17:31.100",
+          "message": "p4 phase timer order=1 ok=true code= service_loads=1"
+        },
+        {
+          "journal_wall_time": "17:17:35.722",
+          "message": "p4 phase tick order=1 tick=first-drive ok=true code= hist_advances=0 phase_sends=0 service_loads=1 health=ready=true reason=components_ready callback_ms=4621.797000 mode=Live server_epoch=1767666899 components=[service=ready/phase-service;account=ready/native_inventory;clock=ready/fixture-current-clock;inputs=ready/ready;reconciliation=waiting/input_evidence_missing_or_stale;calendar=ready/calendar-proof;baseline=waiting/daily_baseline_missing_or_expired;release=ready/phase-fixture-release;observe_collection=waiting/observe_configuration;broker_sessions=waiting/broker_driver_configuration;telemetry=ready/local_committed_prefix] state=journal_seq=12 strategy_configured=true last_strategy_close=1767666600 service_seq=1 pending_m5=0 feed_last_close=1767666600 positions=[1001:stop=950.000000/init=950.000000/atr=4.000000] manual=[watching:target=1234.000000/atr=4.000000]"
+        },
+        {
+          "journal_wall_time": "17:17:50.585",
+          "message": "p4 phase tick order=1 tick=1 ok=true code= hist_before=0 hist_after=0 phase_sends_before=0 phase_sends_after=0 sends1001=0 sends3000=0 sends3002=0 service_loads=1 health=ready=false reason=input_evidence_missing_or_stale callback_ms=4688.577000 mode=Live server_epoch=1767666900 components=[service=ready/phase-service;account=ready/native_inventory;clock=ready/fixture-current-clock;inputs=waiting/stabilizing;reconciliation=ready/native_order_deal_proof;calendar=ready/calendar-proof;baseline=waiting/daily_baseline_missing_or_expired;release=ready/phase-fixture-release;observe_collection=waiting/observe_configuration;broker_sessions=waiting/broker_driver_configuration;telemetry=ready/local_committed_prefix] state=journal_seq=15 strategy_configured=true last_strategy_close=1767666600 service_seq=1 pending_m5=0 feed_last_close=1767666600 positions=[1001:stop=950.000000/init=950.000000/atr=4.000000] manual=[watching:target=1234.000000/atr=4.000000;released:target=1234.000000/atr=76.107143]"
+        },
+        {
+          "journal_wall_time": "17:18:16.389",
+          "message": "p4 phase tick order=1 tick=2 ok=true code= hist_before=2 hist_after=0 phase_sends_before=0 phase_sends_after=2 sends1001=1 sends3000=1 sends3002=0 service_loads=1 health=ready=true reason=components_ready callback_ms=25803.484000 mode=Live server_epoch=1767666904 components=[service=ready/phase-service;account=ready/native_inventory;clock=ready/fixture-current-clock;inputs=ready/ready;reconciliation=ready/native_order_deal_proof;calendar=ready/calendar-proof;baseline=waiting/daily_baseline_missing_or_expired;release=ready/phase-fixture-release;observe_collection=waiting/observe_configuration;broker_sessions=waiting/broker_driver_configuration;telemetry=ready/local_committed_prefix;bot_be=ready/native_management;manual_be=ready/explicit_consent_management] state=journal_seq=24 strategy_configured=true last_strategy_close=1767666900 service_seq=1 pending_m5=0 feed_last_close=1767666900 positions=[1001:stop=1010.000000/init=950.000000/atr=4.000000] manual=[be_set:target=1234.000000/atr=4.000000;released:target=1234.000000/atr=76.107143]"
+        },
+        {
+          "journal_wall_time": "17:18:16.645",
+          "message": "p4 localinput begin mono=3699109"
+        },
+        {
+          "journal_wall_time": "17:18:16.646",
+          "message": "p4 elapsed tag=localinput-configure mono_start=3699109 mono_end=3699109 mono_ms=0 micro_ms=0.001"
+        },
+        {
+          "journal_wall_time": "17:18:16.646",
+          "message": "p4 servicebin tag=localinput-absent-before exists=false size=-1 dir_len=108"
+        },
+        {
+          "journal_wall_time": "17:18:16.646",
+          "message": "p4 localinput absent-load begin mono=3699109"
+        },
+        {
+          "journal_wall_time": "17:18:16.646",
+          "message": "p4 elapsed tag=localinput-absent-load mono_start=3699109 mono_end=3699109 mono_ms=0 micro_ms=0.016"
+        },
+        {
+          "journal_wall_time": "17:18:16.646",
+          "message": "p4 servicebin tag=localinput-absent-after exists=false size=-1 dir_len=108"
+        },
+        {
+          "journal_wall_time": "17:18:16.646",
+          "message": "p4 localinput absent-load end ok=true code=local_input_absent"
+        },
+        {
+          "journal_wall_time": "17:18:16.650",
+          "message": "p4 servicebin tag=localinput-roundtrip-before exists=true size=746 dir_len=108"
+        },
+        {
+          "journal_wall_time": "17:18:16.651",
+          "message": "p4 elapsed tag=localinput-roundtrip-load mono_start=3699109 mono_end=3699109 mono_ms=0 micro_ms=0.128"
+        },
+        {
+          "journal_wall_time": "17:18:16.651",
+          "message": "p4 servicebin tag=localinput-roundtrip-after exists=true size=746 dir_len=108"
+        },
+        {
+          "journal_wall_time": "17:18:16.651",
+          "message": "p4 localinput load tag=roundtrip file=true ok=true code=local_input_absent id=local-given"
+        },
+        {
+          "journal_wall_time": "17:18:16.655",
+          "message": "p4 servicebin tag=localinput-partial-before exists=true size=744 dir_len=108"
+        },
+        {
+          "journal_wall_time": "17:18:16.655",
+          "message": "p4 elapsed tag=localinput-partial-load mono_start=3699109 mono_end=3699109 mono_ms=0 micro_ms=0.085"
+        },
+        {
+          "journal_wall_time": "17:18:16.655",
+          "message": "p4 servicebin tag=localinput-partial-after exists=true size=744 dir_len=108"
+        },
+        {
+          "journal_wall_time": "17:18:16.655",
+          "message": "p4 localinput load tag=partial file=true ok=false code=local_input_partial"
+        },
+        {
+          "journal_wall_time": "17:18:16.660",
+          "message": "p4 servicebin tag=localinput-checksum-before exists=true size=699 dir_len=108"
+        },
+        {
+          "journal_wall_time": "17:18:16.660",
+          "message": "p4 elapsed tag=localinput-checksum-load mono_start=3699109 mono_end=3699109 mono_ms=0 micro_ms=0.082"
+        },
+        {
+          "journal_wall_time": "17:18:16.660",
+          "message": "p4 servicebin tag=localinput-checksum-after exists=true size=699 dir_len=108"
+        },
+        {
+          "journal_wall_time": "17:18:16.660",
+          "message": "p4 localinput load tag=checksum file=true ok=false code=local_input_checksum"
+        },
+        {
+          "journal_wall_time": "17:18:16.666",
+          "message": "p4 servicebin tag=localinput-wrongbinding-before exists=true size=756 dir_len=108"
+        },
+        {
+          "journal_wall_time": "17:18:16.666",
+          "message": "p4 elapsed tag=localinput-wrongbinding-load mono_start=3699125 mono_end=3699125 mono_ms=0 micro_ms=0.102"
+        },
+        {
+          "journal_wall_time": "17:18:16.666",
+          "message": "p4 servicebin tag=localinput-wrongbinding-after exists=true size=756 dir_len=108"
+        },
+        {
+          "journal_wall_time": "17:18:16.666",
+          "message": "p4 localinput load tag=wrongbinding file=true ok=false code=service_invalid"
+        },
+        {
+          "journal_wall_time": "17:18:16.672",
+          "message": "p4 servicebin tag=localinput-trailing-before exists=true size=750 dir_len=108"
+        },
+        {
+          "journal_wall_time": "17:18:16.672",
+          "message": "p4 elapsed tag=localinput-trailing-load mono_start=3699125 mono_end=3699125 mono_ms=0 micro_ms=0.085"
+        },
+        {
+          "journal_wall_time": "17:18:16.672",
+          "message": "p4 servicebin tag=localinput-trailing-after exists=true size=750 dir_len=108"
+        },
+        {
+          "journal_wall_time": "17:18:16.672",
+          "message": "p4 localinput load tag=trailing file=true ok=false code=local_input_partial"
+        },
+        {
+          "journal_wall_time": "17:18:16.809",
+          "message": "p4 localinput end mono=3699265"
+        }
+      ],
+      "fatal_errors": [],
+      "last_assertion": {
+        "journal_wall_time": "17:23:54.768",
+        "result": "PASSED",
+        "assertion": "production_controller_review_refuses_in_tester"
+      },
+      "failed_assertions_with_timestamps": [
+        {
+          "journal_wall_time": "17:23:53.678",
+          "result": "FAILED",
+          "assertion": "operating_fix_first_recovery_single_lineage"
+        },
+        {
+          "journal_wall_time": "17:23:54.754",
+          "result": "FAILED",
+          "assertion": "clock_recovery_confirm_success"
+        },
+        {
+          "journal_wall_time": "17:23:54.760",
+          "result": "FAILED",
+          "assertion": "round20_item3_recovery_checkpoint_lineages_committed"
+        },
+        {
+          "journal_wall_time": "17:23:54.760",
+          "result": "FAILED",
+          "assertion": "round25_item2_exported_policy_decodes_to_committed_policy"
+        },
+        {
+          "journal_wall_time": "17:23:54.760",
+          "result": "FAILED",
+          "assertion": "round25_item2_exported_authority_links_match_committed_tip"
+        },
+        {
+          "journal_wall_time": "17:23:54.760",
+          "result": "FAILED",
+          "assertion": "clock_recovery_confirm_stale_refused_without_mutation"
+        },
+        {
+          "journal_wall_time": "17:23:54.761",
+          "result": "FAILED",
+          "assertion": "round25_item2_stale_refusal_leaves_journal_bytes_and_sequence_identical"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,350 @@
+"""Declared completed H1 value-location filters on independent monthly accounts."""
+
+import gzip
+import hashlib
+import itertools
+import json
+import math
+from collections import Counter
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+from build_trade_journal_report import csv_file
+from run_continuity_reclaim_monthly import report_html
+from run_earned_target_monthly import monthly_account
+from run_h1_m5_capacity import END, SOURCE_HASH, START, load, write
+from run_h1_m5_daily_three_search import COSTS, SWAP, restore
+from run_h1_session_continuity_study import summarize
+from run_monthly_reset_journal import cycle_journal
+
+from indicators.continuity_reclaim import month_statistics
+from indicators.domain import Setup, canonical_json, stable_id
+from indicators.h1_m5_limit_entry import ContextTimeline
+from indicators.h1_value_location import ValueRule, filter_source
+from indicators.monthly_reset import month_windows
+from indicators.regional_stop import RegionalRule, transform
+from indicators.research_search import CandleSeries
+
+OUT = Path("reports/nas100/h1-value-location-monthly")
+SOURCE = Path("reports/nas100/h1-session-continuity/continuity-signals.json.gz")
+DATABASE = Path("data/processed/nas100-five-year.sqlite")
+
+
+def configurations():
+    policies = [
+        ("direct", ValueRule(control=True, minimum_body_atr=None)),
+        ("body0.5", ValueRule(control=True, minimum_body_atr=0.5)),
+        ("value6_half", ValueRule(lookback=6)),
+        ("value12_half", ValueRule()),
+        ("value12_three_quarters", ValueRule(maximum_location=0.75)),
+        ("value12_strong", ValueRule(maximum_location=0.75, minimum_body_atr=0.5)),
+    ]
+    return [
+        dict(
+            source="continuity_fast24",
+            entry_mode="direct",
+            entry_policy=policy,
+            quality_rule=rule,
+            regional_mode="swing",
+            lookback=6,
+            buffer_atr=0.05,
+            stop_mode="regional",
+            target_r=2.25,
+            maximum_positions=3,
+            support_mode=support,
+            trailing=trailing,
+            minimum_extension_r=None if policy == "direct" and support == "none" else 1,
+            spread_floor_points=1.52,
+        )
+        for (policy, rule), (support, trailing) in itertools.product(
+            policies, [("none", False), ("breakout", False), ("either", True)]
+        )
+    ]
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    if (OUT / "declaration.json").exists():
+        raise ValueError("declared run cannot be overwritten")
+    windows, configs = month_windows(START, END), configurations()
+    paths = [
+        Path(__file__),
+        *[
+            Path(f"scripts/{name}.py")
+            for name in (
+                "run_earned_target_monthly",
+                "build_trade_journal_report",
+                "run_h1_session_continuity_study",
+                "run_continuity_reclaim_monthly",
+                "run_monthly_reset_journal",
+                "run_h1_m5_capacity",
+                "run_h1_m5_daily_three_search",
+            )
+        ],
+        *[
+            Path(f"src/indicators/{name}.py")
+            for name in (
+                "h1_value_location",
+                "h1_session_continuity",
+                "continuity_reclaim",
+                "earned_account",
+                "earned_management",
+                "h1_m5_reclaim_confirmation",
+                "h1_m5_limit_entry",
+                "h1_m5_management",
+                "h1_m5_margin_audit",
+                "regional_account",
+                "regional_stop",
+                "trade_journal_report",
+                "monthly_reset",
+                "research_search",
+                "research",
+                "domain",
+                "calendar",
+            )
+        ],
+        Path("src/indicators/ui/trade_journal.html"),
+        Path("src/indicators/ui/monthly_distribution.js"),
+    ]
+    hashes = {p.as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+    source_hash = hashlib.sha256(SOURCE.read_bytes()).hexdigest()
+    write(
+        OUT / "declaration.json",
+        dict(
+            created_at=datetime.now(UTC),
+            database_sha256=SOURCE_HASH,
+            signal_source_sha256={SOURCE.as_posix(): source_hash},
+            code_sha256=hashes,
+            configurations=configs,
+            account_count=len(configs) * len(COSTS),
+            windows=windows,
+            cost_levels=COSTS,
+            swap_proxy=SWAP,
+            spread_floor_points=1.52,
+            initial_equity=10000,
+            floor=9000,
+            sizing="1% entry equity for SL and modeled fill fees; no future financing reserve",
+            selection=(
+                "frozen inversion with declared completed H1 observed-range "
+                "location, aligned current H1 and directional body"
+            ),
+            same_clock_order="unchanged original parent ID, before outcomes",
+            hypothesis=(
+                "Entry within the favorable half or three-quarters of a known H1 "
+                "range may reduce late directional IFVG entries"
+            ),
+            threshold_arithmetic=(
+                "exact decimal body/close/management, archived regional buffer retained"
+            ),
+            open_end_policy="mark_to_market_no_carry_no_fake_exit",
+            limitations=[
+                "Reused exploratory history; no unused holdout or fitted tiers",
+                "1.52-point floor sensitivity assumption, not verified historical broker spread",
+                "Gap/financing losses may exceed risk/floor; no loss clipping",
+                "Observed NY weekdays including zero and deficient days",
+                "Commission zero and swap/margin proxies unvalidated live",
+            ],
+        ),
+    )
+    bars, h1, spec = load(DATABASE)
+    series = CandleSeries(bars)
+    series.bars = [replace(b, spread=max(b.spread, math.ceil(1.52 / spec.point))) for b in bars]
+    with gzip.open(SOURCE, "rt", encoding="utf-8") as stream:
+        saved = restore(json.load(stream))
+    parents = [Setup(**s) for s in saved["setups"] if START <= s["inversion_time"] < END]
+    timeline = ContextTimeline(saved["context_events"])
+    cache, decision_files, region_skips, evidence_by_policy = {}, {}, [], {}
+    for cfg in configs[::3]:
+        policy, rule = cfg["entry_policy"], cfg["quality_rule"]
+        filtered = filter_source(parents, series, h1, timeline, spec, rule)
+        decisions, confirmed = filtered["decisions"], filtered["setups"]
+        selected, counts = [], Counter()
+        evidence_by_policy[policy] = {
+            d["parent_setup_id"]: d["evidence"] for d in decisions if d["allowed"]
+        }
+        for child in confirmed:
+            try:
+                selected.append(transform(child, bars, spec, RegionalRule("swing", 6, 0.05)))
+            except ValueError as exc:
+                region_skips.append(dict(policy=policy, id=child.setup_id, reason=str(exc)))
+        path = OUT / f"{policy}-decisions.jsonl.gz"
+        with gzip.open(path, "wt", encoding="utf-8") as stream:
+            for decision in decisions:
+                counts[decision["reason"]] += 1
+                counts["allowed"] += bool(decision["allowed"])
+                stream.write(canonical_json(decision) + "\n")
+        cache[policy] = selected
+        decision_files[policy] = dict(
+            file=path.name,
+            sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+            counts=counts,
+            regional_selected=len(selected),
+        )
+    write(OUT / "regional-skips.json", region_skips)
+    groups, rows = [], []
+    for cfg in configs:
+        ident = stable_id("h1-value-location-monthly-v1", cfg)
+        support = (
+            "TP cố định2.25R"
+            if cfg["support_mode"] == "none"
+            else "TP4R sau >1R + breakout"
+            if cfg["support_mode"] == "breakout"
+            else "TP4R sau >1R + support; trailing khóa >2R"
+        )
+        name = f"{cfg['entry_policy']} / {support}"
+        rule = cfg["quality_rule"]
+        geometry = "SL sau6nến M5 hoàn tất tại entry"
+        constraints = (
+            ""
+            if rule.control
+            else f" Vùng H1 gồm {rule.lookback} nến đã đóng; observation đầu không quá 24h."
+            f" Vị trí close thuận hướng trong {100 * rule.maximum_location:g}% vùng H1."
+            " Cấu trúc H1 cùng hướng không quá 24h; snapshot H1 đã đóng phải khớp giờ hiện tại."
+        )
+        if rule.minimum_body_atr is not None:
+            constraints += (
+                " Thân inversion ≥.5ATR gốc."
+                if rule.minimum_body_atr
+                else " Thân inversion cùng hướng, không bắt buộc ≥.5ATR."
+            )
+        group = dict(
+            id=ident,
+            code=f"V{len(groups) + 1:02d}",
+            name=name,
+            rules=(
+                "H1 hoàn tất cùng hướng, M5 IFVG; entry open M5 sau nến xác nhận. "
+                + geometry
+                + "+.05ATR; "
+                + support
+                + "."
+                + constraints
+                + " Risk1%equity gồm SL/phí khớp; BE sau nến trước >1R rồi sweep/rejection"
+                " hoặc pullback FVG mạnh. Không chốt một phần/hạn giữ lệnh."
+                " Tối đa3vị thế; reset mỗi tháng10,000USD/sàn9,000USD gồm floating."
+                " Spreadfloor1.52điểm là giả định độ nhạy."
+            ),
+            accounts={},
+        )
+        for costs in COSTS:
+            aid = stable_id("h1-value-location-account-v1", cfg, costs)
+            months, trades, daily = [], [], {}
+            raw_path = OUT / f"{aid}-cycles.jsonl.gz"
+            with gzip.open(raw_path, "wt", encoding="utf-8") as stream:
+                for window in windows:
+                    result = monthly_account(
+                        cache[cfg["entry_policy"]],
+                        series,
+                        spec,
+                        costs,
+                        window,
+                        cfg,
+                    )
+                    month, public = cycle_journal(result, cfg, window)
+                    for raw, trade in zip(result["trades"], public, strict=True):
+                        evidence = evidence_by_policy[cfg["entry_policy"]][
+                            raw["setup"].details["parent_setup_id"]
+                        ]
+                        if not rule.control:
+                            trade["entry_reason"] += (
+                                f" Vùng H1 đã đóng {evidence['range_count']} nến,"
+                                f" biên {evidence['range_low']:g}–{evidence['range_high']:g};"
+                                " vị trí close thuận hướng "
+                                f"{100 * evidence['directional_location']:.2f}%."
+                                f" Thân inversion {evidence['directional_body']:g} điểm."
+                            )
+                        for update, note in zip(
+                            raw["management_updates"],
+                            trade["management"],
+                            strict=True,
+                        ):
+                            ev = update["evidence"]
+                            if "minimum_extension_r" in ev:
+                                note["note"] += (
+                                    f" Nến đóng đạt {ev['extension_close_r']:.3f}R gross."
+                                )
+                    months.append(month)
+                    trades.extend(public)
+                    daily.update(result["daily_counts"])
+                    stream.write(canonical_json(dict(window=window, result=result)) + "\n")
+            summary = summarize(months, trades, daily) | month_statistics(months)
+            data = dict(
+                account_id=aid,
+                account_mode="monthly_reset",
+                strategy=name,
+                config=cfg,
+                cost=costs.name,
+                currency="USD",
+                timezone="America/New_York",
+                months=months,
+                trades=trades,
+                summary=summary,
+                source=raw_path.as_posix(),
+                source_sha256=hashlib.sha256(raw_path.read_bytes()).hexdigest(),
+                selection=decision_files[cfg["entry_policy"]],
+            )
+            write(OUT / f"{aid}.json", data)
+            csv_file(
+                OUT / f"{aid}-months.csv", months, [k for k in months[0] if k != "entry_rejections"]
+            )
+            csv_file(
+                OUT / f"{aid}-trades.csv",
+                trades,
+                [k for k in trades[0] if k not in ("management", "regional_evidence")]
+                if trades
+                else ["cycle_month", "id", "profit_money"],
+            )
+            group["accounts"][costs.name] = dict(
+                id=aid,
+                file=f"{aid}.json",
+                monthly_csv=f"{aid}-months.csv",
+                trade_csv=f"{aid}-trades.csv",
+                summary=summary,
+            )
+            rows.append(
+                dict(code=group["code"], id=aid, config=cfg, cost=costs.name, summary=summary)
+            )
+            write(OUT / "progress.json", dict(completed=len(rows), accounts=36, latest=rows[-1]))
+            print(
+                f"{len(rows)}/36 {group['code']}/{costs.name}: {len(trades)} entries; "
+                f"mean {summary['average_monthly_r']:+.3f}R; "
+                f"median {summary['median_monthly_r']:+.3f}R; "
+                f"days>=3 {summary['fraction_days_at_least_three']:.1%}; "
+                f"floor breaches {summary['floor_breach_months']}",
+                flush=True,
+            )
+        groups.append(group)
+    write(
+        OUT / "index.json",
+        dict(
+            created_at=datetime.now(UTC),
+            account_mode="monthly_reset",
+            currency="USD",
+            strategies=groups,
+            strategy_count=18,
+            accounts=36,
+        ),
+    )
+    write(OUT / "scoreboard.json", dict(rows=rows))
+    (OUT / "report.html").write_text(report_html(), encoding="utf-8")
+    write(
+        OUT / "manifest.json",
+        dict(
+            run_id="nas100-h1-value-location-monthly-2026-10-07",
+            created_at=datetime.now(UTC),
+            start=START,
+            end=END,
+            account_mode="monthly_reset",
+            configurations=18,
+            accounts=36,
+            performance_status="research_comparison_not_viable_claim",
+        ),
+    )
+    assert all(hashlib.sha256(Path(p).read_bytes()).hexdigest() == h for p, h in hashes.items())
+    assert hashlib.sha256(SOURCE.read_bytes()).hexdigest() == source_hash
+    assert hashlib.sha256(DATABASE.read_bytes()).hexdigest() == SOURCE_HASH
+    print("DONE H1 value location monthly study", flush=True)
+
+
+if __name__ == "__main__":
+    main()

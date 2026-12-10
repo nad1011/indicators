@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AZ03 Native Monitor — Read Only</title>
+<style nonce="__CSP_NONCE__">
+:root{color-scheme:dark;--bg:#10151d;--panel:#19212d;--muted:#a7b5c9;--line:#314055}
+*{box-sizing:border-box}body{font:14px system-ui,sans-serif;background:var(--bg);color:#edf2fa;margin:0}
+main{max-width:1500px;margin:auto;padding:22px}header{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 14px}p{color:var(--muted);line-height:1.5}
+section,.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;margin:16px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:16px}
+.grid .card{margin:0}strong{font-size:25px;display:block}.muted{color:var(--muted)}
+.blocker{color:#ffc1bb;margin:7px 0;overflow-wrap:anywhere}.badge{color:#b5dcff;border:1px solid #52749a;padding:5px 10px;border-radius:20px}
+button,select,input{font:inherit;background:#24344b;color:#fff;border:1px solid #526780;border-radius:5px;padding:8px}
+input{max-width:100%;width:280px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}
+td,th{padding:10px;text-align:left;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}th{color:var(--muted);font-weight:500}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;line-height:1.5}.hidden{display:none}
+@media(max-width:600px){main{padding:12px}section,.card{padding:13px}h1{font-size:21px}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>AZ03 · Native Monitor</h1><span class="badge">Chỉ theo dõi · Read Only</span><button id="refresh">Cập nhật</button></header>
+<p>EA quản lý giao dịch trong MT5. Chế độ, tạm dừng entry và nhận quản lý BE được xác nhận tại MT5.</p>
+<div class="grid">
+<div class="card">Chế độ đang có hiệu lực<strong id="mode">—</strong><span id="requested" class="muted"></span></div>
+<div class="card">Equity · USD<strong id="equity">—</strong><span id="balance" class="muted"></span></div>
+<div class="card">Dư địa / rủi ro tài khoản<pre id="risk">—</pre></div>
+</div>
+<section><h2>Quyền Live & thời hạn</h2><strong id="activation-state">unknown</strong><p id="activation-alert" role="status">Chưa có dữ liệu activation từ EA</p></section>
+<section><h2>Trạng thái & điều kiện giao dịch</h2><div id="blockers"></div><pre id="snapshot">Đang tải…</pre><div id="readiness"></div></section>
+<section><h2>Vị thế toàn tài khoản & BE từng lệnh</h2><div id="positions" class="scroll"></div></section>
+<section><h2>Lệnh chờ & yêu cầu đang đối chiếu</h2><div id="orders" class="scroll"></div><pre id="intents"></pre></section>
+<section><h2>Telegram & service</h2><pre id="notifications">Chưa có dữ liệu service</pre></section>
+<section><h2>Lịch sử deal</h2><label>Khoảng xem <select id="days"><option value="7">7</option><option value="30">30</option><option value="90">90</option></select> ngày</label><p id="coverage">Từng deal khớp lệnh; không phải thống kê round-trip hay winrate.</p><div id="deals" class="scroll"></div></section>
+<section><h2>Tín hiệu, lý do bỏ entry & log</h2><label>Lọc <input id="search" type="search" placeholder="Setup, ticket, lý do…"></label><p id="event-coverage"></p><pre id="events"></pre></section>
+<p>Thời gian broker giữ nhãn broker. Chỉ timestamp UTC rõ ràng mới được đổi sang giờ trình duyệt. Dashboard có thể tắt độc lập với EA và native service.</p>
+</main>
+<script nonce="__CSP_NONCE__">
+const byId=id=>document.getElementById(id);
+const text=value=>value===null||value===undefined?'—':typeof value==='object'?JSON.stringify(value):String(value);
+const number=value=>typeof value==='number'?value.toLocaleString('vi-VN',{maximumFractionDigits:2}):'—';
+let last=null,busy=false;
+function table(id,rows,columns){
+  const host=byId(id);host.replaceChildren();
+  if(!rows.length){host.textContent='Không có dữ liệu trong mục này';return;}
+  const grid=document.createElement('table'),head=document.createElement('tr'),body=document.createElement('tbody');
+  columns.forEach(([name])=>{const cell=document.createElement('th');cell.textContent=name;head.append(cell);});grid.append(head);
+  rows.forEach(row=>{const line=document.createElement('tr');if(row.ticket!==undefined)line.dataset.ticket=String(row.ticket);
+    columns.forEach(([,key])=>{const cell=document.createElement('td');cell.textContent=text(row[key]);line.append(cell);});body.append(line);});
+  grid.append(body);host.append(grid);
+}
+function stamp(value,basis){
+  if(!value)return '—';
+  if(basis==='utc'&&typeof value==='string'&&/(Z|\+00:00)$/.test(value))return new Date(value).toLocaleString()+' · UTC → local';
+  return text(value)+' · broker';
+}
+function events(){const query=byId('search').value.toLocaleLowerCase();byId('events').textContent=(last?.events||[]).filter(row=>JSON.stringify(row).toLocaleLowerCase().includes(query)).map(row=>JSON.stringify(row)).join('\n')||'Không có kết quả trong phần log đang hiển thị';
+  byId('event-coverage').textContent='Đang lọc tối đa 150 sự kiện gần nhất.'+(last?.events_truncated?' Các sự kiện cũ hơn đã được lược khỏi phần hiển thị.':'');}
+function render(s){
+  last=s;const d=s.data||{},a=d.account||{};byId('mode').textContent=text(d.effective_mode);
+  const activation=s.activation||{},current=activation.available===true&&s.valid===true&&!s.stale;
+  byId('activation-state').textContent=current?text(activation.activation_state):'unknown';
+  const warning=activation.alert==='expired'?'Quyền Live đã hết hạn':activation.alert==='expiring_soon'?'Quyền Live sắp hết hạn':'Thời hạn activation';
+  byId('activation-alert').textContent=current?
+    warning+' · còn '+text(activation.seconds_to_expiry)+' giây · ngưỡng cảnh báo '+text(activation.warn_before_seconds)+' giây'+(activation.reason?' · '+text(activation.reason):''):
+    'Dữ liệu activation chưa có hoặc quá hạn; chưa xác nhận trạng thái hiện tại';
+  byId('requested').textContent='Yêu cầu: '+text(d.requested_mode)+(d.pause_entries?' · Đang tạm dừng entry':'');
+  byId('equity').textContent=number(a.equity);byId('balance').textContent='Balance '+number(a.balance)+' · '+text(a.currency);
+  byId('risk').textContent=JSON.stringify({...(d.account_risk||{}),daily_floor_usd:d.daily_floor_usd,total_floor_usd:d.total_floor_usd},null,2);
+  byId('snapshot').textContent=JSON.stringify({valid:s.valid,stale:s.stale,days:s.days,age_seconds:s.age_seconds,last_success:s.last_success,
+    server:d.server_epoch,time_basis:d.time_basis,utc_local:stamp(d.utc,'utc'),M5_server:d.latest_m5_server,H1_server:d.latest_h1_server,
+    callback_ms:d.callback_ms,input_wait_seconds:d.input_wait_seconds,release_ready:d.release_ready},null,2);
+  const blockers=byId('blockers');blockers.replaceChildren();
+  const errors=[...(s.errors||[])];if(s.stale)errors.unshift('Dữ liệu quá hạn; chưa xác nhận EA đang cập nhật');if(!s.valid)errors.unshift('Snapshot chưa hợp lệ');
+  errors.forEach(error=>{const row=document.createElement('div');row.className='blocker';row.textContent=text(error);blockers.append(row);});
+  table('readiness',d.components||[],[['Thành phần','name'],['Khả năng','capability'],['Trạng thái','status'],['Lý do','reason'],['Phục hồi','recovery']]);
+  const positions=new Map();(d.positions||[]).forEach(p=>{
+    let status='Chưa đủ dữ liệu BE';
+    if(p.be_signal_close_server>0){
+      if(!Number.isFinite(p.sl)||!Number.isFinite(p.original_sl))status='Có tín hiệu BE · SL hiện tại/gốc chưa rõ';
+      else status=p.sl!==p.original_sl?'SL đã thay đổi sau tín hiệu BE':'Có tín hiệu BE · chờ đối chiếu';
+    }
+    else if(p.earned===true)status='Đã >1R · chờ sweep/rejection';
+    else if(p.earned===false)status='Chưa có tín hiệu BE';
+    positions.set(p.ticket,{...p,source:'AZ03',be_status:status,
+      signal_broker:p.be_signal_close_server>0?p.be_signal_close_server+' · broker':null,
+      managed_broker:p.managed_close_server>0?p.managed_close_server+' · broker':null});});
+  (d.account_positions||[]).forEach(p=>positions.set(p.ticket,{...p,...(positions.get(p.ticket)||{}),source:positions.has(p.ticket)?'AZ03':'Toàn tài khoản'}));
+  (d.manual||[]).forEach(p=>{if(positions.has(p.ticket))positions.set(p.ticket,{...positions.get(p.ticket),be_status:p.status,be_reason:p.reason});});
+  table('positions',[...positions.values()],[['ID','ticket'],['Nguồn','source'],['Symbol','symbol'],['Hướng','direction'],['Lot','lots'],['Entry','entry'],['SL','sl'],['TP','tp'],['Risk giá USD','price_risk_usd'],['Close >1R','earned'],['BE','be_status'],['Tín hiệu BE','signal_broker'],['Close đã quản lý','managed_broker'],['Policy BE','be_policy_id'],['Lý do BE','be_reason']]);
+  table('orders',d.orders||[],[['ID','ticket'],['Symbol','symbol'],['Lot','lots']]);byId('intents').textContent=JSON.stringify(d.intents||[],null,2);
+  byId('notifications').textContent=JSON.stringify(s.services||{valid:false,errors:['Chưa có snapshot độc lập từ native service']},null,2);
+  table('deals',s.deals||[],[['Deal / ticket','ticket'],['Deal ID','deal_id'],['Vị thế','position_id'],['Lý do','reason'],['P&L','profit'],['Money','money'],['Commission','commission'],['Fee','fee'],['Swap','swap'],['UTC','utc'],['Broker ms','server_msc']]);
+  byId('coverage').textContent='Từng deal khớp lệnh; không phải round-trip hay winrate.'+(s.deals_truncated?' Lịch sử bị giới hạn; đang hiển thị phần dữ liệu gần nhất.':'');events();
+}
+async function load(){
+  if(busy)return;busy=true;
+  const controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),5000);
+  try{const response=await fetch('/api/snapshot?days='+encodeURIComponent(byId('days').value),{cache:'no-store',signal:controller.signal});
+    if(!response.ok)throw Error('HTTP '+response.status);render(await response.json());
+  }catch(error){const row=document.createElement('div');row.className='blocker';row.textContent='Không đọc được monitoring: '+text(error.message);byId('blockers').replaceChildren(row);
+    byId('snapshot').textContent='Kết nối monitoring gián đoạn; dữ liệu đang xem có thể quá hạn';
+    byId('activation-state').textContent='unknown';byId('activation-alert').textContent='Dữ liệu activation quá hạn; kết nối monitoring gián đoạn';
+  }finally{clearTimeout(deadline);busy=false;}
+}
+byId('refresh').addEventListener('click',load);byId('days').addEventListener('change',load);byId('search').addEventListener('input',events);
+load();setInterval(load,2000);
+</script>
+</body>
+</html>
